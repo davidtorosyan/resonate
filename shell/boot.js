@@ -4,19 +4,19 @@
 // as soon as it's added, converted in the background (one song after another: the Reader tray); the
 // avatar (top right) opens the account menu. nav.js ran first, so whose data the device shows is
 // settled before anything here reads it.
-import { spaceChanged, handing } from "../nav.js?v=132";
-import { mountTuner, tunerHtml } from "./tuner.js?v=132";
-import { mountSongs, mountNextUp, openSong, setOpener } from "./songlist.js?v=132";
-import { mountSongView } from "./songview.js?v=132";
-import { mountTray } from "./tray.js?v=132";
-import { mountAccount } from "./account-menu.js?v=132";
-import { ic, fic, device, overlayOpen, setUnderWay } from "./chrome.js?v=132";
-import { fadeIn } from "./motion.js?v=132";
-import { mountPlaces } from "./places.js?v=132";
-import { mountRemote } from "./remote.js?v=132";
-import { songInfo } from "../catalog.js?v=132";
-import { readFlag } from "../omr/jobs.js?v=132";
-import { activeSpace, activeDb } from "../space.js?v=132";
+import { spaceChanged, handing } from "../nav.js?v=133";
+import { mountTuner, tunerHtml } from "./tuner.js?v=133";
+import { mountSongs, mountNextUp, openSong, setOpener } from "./songlist.js?v=133";
+import { mountSongView } from "./songview.js?v=133";
+import { mountTray } from "./tray.js?v=133";
+import { mountAccount } from "./account-menu.js?v=133";
+import { ic, fic, device, overlayOpen, setUnderWay } from "./chrome.js?v=133";
+import { fadeIn } from "./motion.js?v=133";
+import { mountPlaces } from "./places.js?v=133";
+import { mountRemote } from "./remote.js?v=133";
+import { songInfo } from "../catalog.js?v=133";
+import { readFlag } from "../omr/jobs.js?v=133";
+import { activeSpace, activeDb } from "../space.js?v=133";
 
 // An email link at the root, handed to account.html (nav.js): nothing here starts. (nav.js waits
 // forever then, which holds this module back in Chromium — not in WebKit, which runs a module whose
@@ -128,6 +128,14 @@ if (want === "sing" || want === "score") {
     else songs.open();
   });
 } else if (want === "record" || want === "voice" || want === "assistants") places.open(want);
+// A reload with a song open opens it again (this tab's: sessionStorage), with the modules the device keeps.
+const REOPEN = "resonate.shell.reopen";
+if (!want && !reprocessId && !testPdf) {
+  let id = null;
+  try { id = sessionStorage.getItem(REOPEN); } catch {}
+  if (id) songInfo(id).catch(() => null).then((info) => { if (info) openSong(id); });
+}
+addEventListener("pagehide", () => { try { if (song.current) sessionStorage.setItem(REOPEN, song.current); else sessionStorage.removeItem(REOPEN); } catch {} });
 
 // Back from the back/forward cache (a song page's Back): the page as left — sheets closed.
 addEventListener("pageshow", (e) => { if (e.persisted) location.reload(); });

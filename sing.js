@@ -2,26 +2,26 @@
 // line with their lyrics; after a count-in you sing along, and each score
 // note is graded on the pitch you held during its own time slot (any octave).
 
-import { parseMusicXml, readScoreFile, notesForVerse, lyricLines } from "./musicxml.js?v=132";
-import { noteName as nameOf, BLACK, fold, median, centsLabel, transposeKey, keyName, spellTransposed } from "./music.js?v=132";
-import { openMic, createReader, soundGone, ANALYSIS_LAG, FFT_SIZE, MIN_RMS } from "./pitch.js?v=132";
-import { gradeTake, gradeLive, takeScore, timingTendency, MAX_SHIFT, GOOD_CENTS, OK_CENTS } from "./grade.js?v=132";
-import { analyzeLines, lineDelta, feedback, rhythmText, roundResult, runResult, securedText } from "./coach.js?v=132";
-import * as P from "./practice.js?v=132";
-import { knotsFromTaps, mergeKnots, makeTiming, splitPauses, MIN_GAP } from "./timing.js?v=132";
-import { startCapture, playVoice } from "./capture.js?v=132";
-import { loadPiano, pianoReady, playPiano, holdPiano, playClick, clickWave, CLICK_GAIN, scheduleAhead, keepAlive, ownContext, sleepAudio } from "./piano.js?v=132";
-import { makeFeatures, findClicks, tolOn } from "./rhythm.js?v=132";
-import * as TR from "./takerhythm.js?v=132";
-import * as E from "./ear.js?v=132";
-import { listSongs, getSong, addSong, persistent, getTake, putTake, putClip, getClip, listClips } from "./library.js?v=132";
-import { SAMPLES, songXml, songRev, songInfo } from "./catalog.js?v=132";
-import { forgetSong } from "./forget.js?v=132";
-import { activeProfile } from "./profiles.js?v=132";
-import { fitOptions, fitKey, fitToRange } from "./fit.js?v=132";
-import { DATA_KEYS } from "./space.js?v=132";
-import { spaceChanged } from "./nav.js?v=132";
-import { shareSong, takeStarted, lineDone, takeEnded, remote, paintRemote } from "./assist.js?v=132";
+import { parseMusicXml, readScoreFile, notesForVerse, lyricLines } from "./musicxml.js?v=133";
+import { noteName as nameOf, BLACK, fold, median, centsLabel, transposeKey, keyName, spellTransposed } from "./music.js?v=133";
+import { openMic, createReader, soundGone, ANALYSIS_LAG, FFT_SIZE, MIN_RMS } from "./pitch.js?v=133";
+import { gradeTake, gradeLive, takeScore, timingTendency, MAX_SHIFT, GOOD_CENTS, OK_CENTS } from "./grade.js?v=133";
+import { analyzeLines, lineDelta, feedback, rhythmText, roundResult, runResult, securedText } from "./coach.js?v=133";
+import * as P from "./practice.js?v=133";
+import { knotsFromTaps, mergeKnots, makeTiming, splitPauses, MIN_GAP } from "./timing.js?v=133";
+import { startCapture, playVoice } from "./capture.js?v=133";
+import { loadPiano, pianoReady, playPiano, holdPiano, playClick, clickWave, CLICK_GAIN, scheduleAhead, keepAlive, ownContext, sleepAudio } from "./piano.js?v=133";
+import { makeFeatures, findClicks, tolOn } from "./rhythm.js?v=133";
+import * as TR from "./takerhythm.js?v=133";
+import * as E from "./ear.js?v=133";
+import { listSongs, getSong, addSong, persistent, getTake, putTake, putClip, getClip, listClips } from "./library.js?v=133";
+import { SAMPLES, songXml, songRev, songInfo } from "./catalog.js?v=133";
+import { forgetSong } from "./forget.js?v=133";
+import { activeProfile } from "./profiles.js?v=133";
+import { fitOptions, fitKey, fitToRange } from "./fit.js?v=133";
+import { DATA_KEYS } from "./space.js?v=133";
+import { spaceChanged } from "./nav.js?v=133";
+import { shareSong, takeStarted, lineDone, takeEnded, remote, paintRemote } from "./assist.js?v=133";
 
 const $ = (id) => document.getElementById(id);
 const canvas = $("lane");
@@ -2769,6 +2769,7 @@ async function earDone() {
   res.frames = frames; res.endT = endT; res.gateUntil = run.gateUntil; // (the lab draws them)
   res.bpm = earLineBpm(run.ph); // (the speed it was heard at: "You sang it at ♩=62" when the singer's was well off it)
   earShow(run.ph, "line", res);
+  labSave(run.ph, res);
   earCount("line");
   earEnd(think);
   earReveal();
@@ -3122,36 +3123,79 @@ function sungNotes(frames, from = -Infinity) {
   close();
   return out;
 }
-// The result the lab shows: this line's latest attempt this visit (one from the store has no frames).
-function labRes() { const sh = earActive() ? earShown() : null; return sh && !sh.old && sh.res?.frames ? sh.res : null; }
+// The result the lab shows: this line's latest attempt — this visit's, else the one saved (labSave: the curve and
+// what was found in localStorage, the recording in the library's voices as "<song>#lab|<line>").
+const LAB_KEY = "resonate.sing.lab"; // { "<song>|<line>": { at, f: [t×100, midi×100 | -1, …], g, e, bpm, b, ks, kk, ns: [[t, d, midi]…], tr } } — device only
+const labCache = new Map();
+let labPlaying = null, labRun = null, labAt = 0; // (the lab button whose sound plays — it reads ■ —, its run, when tapped)
+const labId = (ph) => (songId && ph ? `${songId}|${earLineKey(ph)}` : null);
+function labRes() {
+  if (!earActive()) return null;
+  const ph = earPh(); if (!ph) return null;
+  const sh = earShown();
+  if (sh && !sh.old && sh.res?.frames) return sh.res;
+  return labStored(ph);
+}
+function labStored(ph) {
+  const id = labId(ph);
+  if (!id) return null;
+  if (labCache.has(id)) return labCache.get(id);
+  let rec = null;
+  try { rec = JSON.parse(localStorage.getItem(LAB_KEY) || "{}")[id] || null; } catch {}
+  if (!rec) { labCache.set(id, null); return null; }
+  const frames = [];
+  for (let i = 0; i < rec.f.length; i += 2) frames.push({ t: rec.f[i] / 100, midi: rec.f[i + 1] < 0 ? null : rec.f[i + 1] / 100 });
+  const res = { frames, gateUntil: rec.g ?? -Infinity, endT: rec.e, bpm: rec.bpm, tr: rec.tr, voice: null, saved: true,
+    fit: rec.b ? { b: rec.b, ns: (rec.ns || []).map(([t, d, midi]) => ({ t, d, midi })) } : null, key: { kind: rec.kk || null, s: rec.ks || 0 } };
+  labCache.set(id, res);
+  getClip(`${songId}#lab|${earLineKey(ph)}`).then((c) => { if (c?.voice && labCache.get(id) === res) { res.voice = c.voice; if (earPh() === ph) renderLab(); } }).catch(() => {});
+  return res;
+}
+function labSave(ph, res) {
+  const id = labId(ph);
+  if (!id || !res.frames || spaceChanged()) return;
+  const f = [];
+  for (const x of res.frames) f.push(Math.round(x.t * 100), x.midi == null ? -1 : Math.round(x.midi * 100));
+  const rec = { at: Date.now(), f, g: Number.isFinite(res.gateUntil) ? +res.gateUntil.toFixed(3) : null, e: res.endT, bpm: res.bpm, tr: transpose,
+    b: res.fit?.b ?? null, ns: res.fit?.ns?.map((n) => [+n.t.toFixed(3), +n.d.toFixed(3), +n.midi.toFixed(2)]) ?? null, ks: res.key?.s || 0, kk: res.key?.kind || null };
+  try {
+    const all = JSON.parse(localStorage.getItem(LAB_KEY) || "{}");
+    all[id] = rec;
+    const ks = Object.keys(all).sort((x, y) => all[y].at - all[x].at);
+    for (const k of ks.slice(60)) delete all[k]; // (the 60 lines sung last)
+    localStorage.setItem(LAB_KEY, JSON.stringify(all));
+  } catch {}
+  labCache.delete(id);
+  if (res.voice) putClip(`${songId}#lab|${earLineKey(ph)}`, { voice: res.voice, at: rec.at }).catch(() => {});
+}
+// Where you sang: the first voiced frame to the last (our own ▶'s tail left out).
+function labVoiced(res) {
+  const g = res.gateUntil ?? -Infinity, v = res.frames.filter((f) => f.t >= g && f.midi != null);
+  return v.length ? [v[0].t, v[v.length - 1].t] : null;
+}
+const labSpan = (res) => { const v = res && labVoiced(res); return v ? [v[0] - 0.25, v[1] + 0.35] : null; };
 const labTr = (ph) => (typeof transpose === "number" ? transpose : shifts[ph.j0] ?? 0);
 function labFacts(ph, res) {
-  const el = $("lab-facts");
-  el.textContent = "";
+  const lf = $("lab-line-facts"), yf = $("lab-you-facts");
+  lf.textContent = ""; yf.textContent = "";
   if (!ph || !score) return;
   const tr = labTr(ph), bpm = earLineBpm(ph), js = earJs(ph).map(earRefMidi);
-  const lo = Math.min(...js), hi = Math.max(...js);
-  const line = document.createElement("div");
-  line.innerHTML = `<b>Line</b> · ${keyOf(tr)} · ♩=${Math.round(bpm)} · ${noteName(lo)}–${noteName(hi)}`;
-  el.append(line);
+  lf.textContent = `${keyOf(tr)} · ♩=${Math.round(bpm)} · ${noteName(Math.min(...js))}–${noteName(Math.max(...js))}`;
   const run = EAR.run?.kind;
-  if (run === "free") { el.append(Object.assign(document.createElement("div"), { className: "you", textContent: EAR.run.ready ? "Listening…" : "Mic…" })); return; }
-  if (run === "think") { el.append(Object.assign(document.createElement("div"), { className: "you", textContent: "…" })); return; }
+  if (run === "free") { yf.textContent = EAR.run.ready ? "Listening…" : "Mic…"; return; }
+  if (run === "think") { yf.textContent = "…"; return; }
   if (!res) return;
   const sn = sungNotes(res.frames, res.gateUntil);
-  const you = document.createElement("div");
-  you.className = "you";
-  if (!sn.length) { you.textContent = "Didn't hear you"; el.append(you); return; }
-  const parts = ["<b class=\"you\">You</b>"];
+  if (!sn.length) { yf.textContent = "Didn't hear you"; return; }
+  const parts = [];
   if (res.fit) {
     const s = res.key?.kind === "key" ? res.key.s : 0;
-    parts.push(keyOf(tr + s));
+    parts.push(keyOf((typeof res.tr === "number" ? res.tr : tr) + s));
     if (res.fit.b > 0 && res.bpm) parts.push(`♩=${Math.round(res.bpm / res.fit.b)}`);
-  } else parts.push("couldn't match it to the line");
+  } else parts.push("no match to the line");
   const ms = sn.map((n) => n.midi);
   parts.push(`${noteName(Math.min(...ms))}–${noteName(Math.max(...ms))}`);
-  you.innerHTML = parts.join(" · ");
-  el.append(you);
+  yf.textContent = parts.join(" · ");
 }
 // The curve as drawn: a 5-frame median, and a frame far from it (a glitch — an octave or a stray reading between
 // notes) left out, so a slide still draws but a spike doesn't.
@@ -3217,10 +3261,11 @@ function drawLab() {
   const H = 64, span = Math.max(hi - lo, shi - slo, 4) + 2, px = Math.min(6, (H - 8) / span);
   const lineEnd = bars.reduce((m, b) => Math.max(m, b.t + b.d), 0);
   labDraw($("lab-line"), { bars, t0: 0, t1: lineEnd, mid: (lo + hi) / 2, px, h: H });
-  const row = $("lab-you-row");
+  const row = $("lab-you-block");
   row.hidden = !(run || res);
   if (row.hidden) return;
-  const tEnd = run ? Math.max(lineEnd, curve.length ? curve[curve.length - 1].t - from : 0) : (curve.length ? curve[curve.length - 1].t - from + 0.15 : lineEnd);
+  const lastV = curve.reduce((m, f) => (f.midi != null ? f.t : m), from); // (the silence after you stopped left out)
+  const tEnd = run ? Math.max(lineEnd, curve.length ? curve[curve.length - 1].t - from : 0) : lastV - from + 0.15;
   // the line where Ear found it in your singing (its tempo, your key and octave), faint under your curve
   let ghost = [];
   if (res?.fit?.ns && vs.length) {
@@ -3232,13 +3277,19 @@ function drawLab() {
 function renderLab() {
   if (!earActive()) return;
   const ph = earPh(), res = labRes();
+  if (labPlaying) {
+    if (EAR.run?.kind === "play") { if (!labRun) labRun = EAR.run; else if (labRun !== EAR.run) labPlaying = null; }
+    else if (labRun || performance.now() - labAt > 2000) labPlaying = null;
+  }
   drawLab();
   labFacts(ph, res);
-  const acts = $("lab-acts");
-  acts.hidden = !res;
-  const busy = !!EAR.run;
-  for (const b of acts.querySelectorAll("button")) b.disabled = busy || !res;
-  if (res) acts.querySelector('[data-act="lab-voice"]').disabled = busy || !res.voice;
+  const busy = EAR.run && EAR.run.kind !== "play";
+  for (const b of $("ear-lab").querySelectorAll(".lab-btns button")) {
+    const act = b.dataset.act, mine = act === "lab-voice" || act === "lab-notes";
+    const base = { "lab-first": "▶ First note", "lab-hear": "▶ All", "lab-voice": "▶ You", "lab-notes": "♪ Notes" }[act];
+    b.textContent = labPlaying === act ? "■ Stop" : base;
+    b.disabled = !!busy || !score || (mine && (!res || (act === "lab-voice" && !res.voice)));
+  }
 }
 // ♪ As notes: what you sang, as piano notes where you sang them.
 async function labNotes() {
@@ -3275,7 +3326,7 @@ window.addEventListener("resize", () => { if (earActive()) drawLab(); });
 
 // --- Ear on screen --------------------------------------------------------------------------
 function renderEarLevel() {
-  if (EAR.run?.kind === "free") { drawLab(); const y = $("lab-facts").querySelector(".you"), w = EAR.run.ready ? "Listening…" : "Mic…"; if (y && y.textContent !== w) y.textContent = w; }
+  if (EAR.run?.kind === "free") { drawLab(); const y = $("lab-you-facts"), w = EAR.run.ready ? "Listening…" : "Mic…"; if (y && y.textContent !== w) y.textContent = w; }
   const ring = earEl.querySelector(".ear-ring");
   if (!ring) return;
   ring.style.setProperty("--lv", String(EAR.run ? EAR.run.level ?? 0 : earBeatsTake() ? EAR.level : 0));
@@ -3586,6 +3637,7 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape" && earLines
 function renderEar() {
   EAR.mode = "line"; // (v132: the lab — Line only)
   const on = earActive();
+  for (const el of [listenBtn, document.getElementById("listen-w")]) if (el) el.style.display = on ? "none" : ""; // (▶ is the lab's own, by the line)
   earEl.hidden = !on;
   if (document.body.dataset.ear !== String(on)) document.body.dataset.ear = String(on);
   if (!on) return;
@@ -3742,8 +3794,16 @@ earEl.addEventListener("click", (e) => {
   const act = b.dataset.act, ph = earPh(), res = earShown()?.res;
   if (b.id === "ear-prev" || b.id === "ear-next") return earGoLine(EAR.p + (b.id === "ear-prev" ? -1 : 1));
   if (b.dataset.ear) return earGoMode(b.dataset.ear);
-  if (act === "lab-voice") return earYou(labRes(), null);
-  if (act === "lab-notes") return labNotes();
+  if (act?.startsWith("lab-") && EAR.run?.kind === "play" && labPlaying === act) { earStop(); return; } // (■: its own sound stops)
+  if (act?.startsWith("lab-")) {
+    const r = labRes();
+    const go = act === "lab-first" ? () => earPlay({ first: true }) : act === "lab-hear" ? () => earPlay() : act === "lab-voice" ? () => earYou(r, labSpan(r)) : act === "lab-notes" ? labNotes : null;
+    if (!go) return;
+    const pr = go();
+    labPlaying = act; labRun = EAR.run?.kind === "play" ? EAR.run : null; labAt = performance.now();
+    renderLab();
+    return pr;
+  }
   if (act === "first") return earPlay({ first: true });
   if (act === "speed") return earSpeed(Number(b.dataset.f));
   if (act === "you" && res?.kind === "beats" && res.youAt) return earYou(res, res.youAt, { click: true }); // (the take over its line, the click with it)

@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#0f0f1e" />
     <title>Resonate · Sing</title>
-    <script src="away.js?v=132" data-open="sing"></script>
+    <script src="away.js?v=133" data-open="sing"></script>
     <style>
       :root { color-scheme: dark; }
       /* An open menu's list takes the option's own colours (Chrome on Windows drew the see-through
@@ -211,18 +211,17 @@
       #earlines .chip { font: inherit; font-size: 0.9rem; color: #e8e8f0; background: rgba(255,255,255,0.07); border: 1px solid rgba(255,255,255,0.2); border-radius: 999px; padding: 0.4rem 1rem; min-height: 44px; cursor: pointer; }
       /* the lab (v132): the line's shape, your curve, the facts, ▶ You / ♪ As notes — the rest of Ear hidden */
       #ear .ear-modes, #ear #ear-hint, #ear #ear-acts, #ear #ear-stage { display: none !important; }
-      #ear-lab { display: flex; flex-direction: column; gap: 0.45rem; margin-top: 0.5rem; }
-      .lab-row { display: flex; align-items: center; gap: 0.5rem; }
-      .lab-row[hidden] { display: none; }
-      .lab-cap { width: 2.4rem; flex: none; font-size: 0.72rem; letter-spacing: 0.06em; text-transform: uppercase; color: rgba(255,255,255,0.5); text-align: right; }
-      .lab-row canvas { flex: 1; min-width: 0; height: 64px; display: block; border-radius: 0.6rem; background: rgba(255,255,255,0.04); }
-      #lab-facts { font-size: 0.82rem; color: rgba(255,255,255,0.78); text-align: center; line-height: 1.5; min-height: 1.2em; }
-      #lab-facts b { color: #fff; font-weight: 600; }
-      #lab-facts .you { color: #ffd166; }
-      #lab-acts { display: flex; justify-content: center; gap: 0.5rem; }
-      #lab-acts[hidden] { display: none; }
-      #lab-acts button { font: inherit; font-size: 0.9rem; min-height: 40px; padding: 0 1rem; border-radius: 999px; border: 1px solid rgba(255,255,255,0.2); background: rgba(255,255,255,0.06); color: #e8e8f0; cursor: pointer; }
-      #lab-acts button:disabled { opacity: 0.45; }
+      #ear-lab { display: flex; flex-direction: column; gap: 0.9rem; margin-top: 0.6rem; }
+      .lab-block { display: flex; flex-direction: column; gap: 0.35rem; }
+      .lab-block[hidden] { display: none; }
+      .lab-block canvas { width: 100%; height: 64px; display: block; border-radius: 0.6rem; background: rgba(255,255,255,0.04); }
+      .lab-meta { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; flex-wrap: wrap; }
+      .lab-meta .mono { font-size: 0.82rem; color: rgba(255,255,255,0.78); }
+      #lab-you-facts { color: #ffd166; }
+      .lab-meta b { font-weight: 600; margin-right: 0.15rem; }
+      .lab-btns { display: flex; gap: 0.4rem; margin-left: auto; }
+      .lab-btns button { font: inherit; font-size: 0.85rem; min-height: 38px; padding: 0 0.85rem; border-radius: 999px; border: 1px solid rgba(255,255,255,0.2); background: rgba(255,255,255,0.06); color: #e8e8f0; cursor: pointer; white-space: nowrap; }
+      .lab-btns button:disabled { opacity: 0.45; }
       #ear-words { text-align: center; font-size: clamp(1.3rem, 5vw, 1.9rem); font-weight: 600; line-height: 1.3; color: #fff; }
       .ear-modes { display: flex; justify-content: center; gap: 0; }
       .ear-modes button { font: inherit; font-size: 0.95rem; padding: 0.5rem 1.1rem; min-height: 40px; border: 1px solid rgba(255,255,255,0.2); background: transparent; color: #cfcfe0; cursor: pointer; }
@@ -593,7 +592,7 @@
       <div class="header-right mono">
         <span id="assistant-chip" class="assistant-chip" hidden></span>
         <button id="remote-btn" class="remote-btn" type="button" hidden aria-pressed="false" aria-label="Let an assistant control this device" title="Let an assistant control this device"><svg class="ai-mark" viewBox="0 0 20 16" aria-hidden="true" focusable="false"><path d="M8 1C8.6 5.2 9.8 6.6 14 8C9.8 9.4 8.6 10.8 8 15C7.4 10.8 6.2 9.4 2 8C6.2 6.6 7.4 5.2 8 1ZM16 .8C16.25 2.4 16.6 2.9 18.4 3.5C16.6 4.1 16.25 4.6 16 6.2C15.75 4.6 15.4 4.1 13.6 3.5C15.4 2.9 15.75 2.4 16 .8Z" fill="currentColor"/></svg></button>
-        <span id="version">v132</span>
+        <span id="version">v133</span>
         <span id="status"></span>
       </div>
     </header>
@@ -641,13 +640,15 @@
         </div>
         <div id="ear-words"></div>
         <div id="ear-lab">
-          <div class="lab-row"><span class="lab-cap">Line</span><canvas id="lab-line"></canvas></div>
-          <div class="lab-row" id="lab-you-row" hidden><span class="lab-cap">You</span><canvas id="lab-you"></canvas></div>
-          <div id="lab-facts" class="mono"></div>
-          <div id="lab-acts">
-            <button type="button" data-act="lab-voice">▶ You</button>
-            <button type="button" data-act="lab-notes">♪ As notes</button>
+          <div class="lab-block">
+            <canvas id="lab-line"></canvas>
+            <div class="lab-meta"><span id="lab-line-facts" class="mono"></span><span class="lab-btns"><button type="button" data-act="lab-first">▶ First note</button><button type="button" data-act="lab-hear">▶ All</button></span></div>
           </div>
+          <div class="lab-block" id="lab-you-block" hidden>
+            <canvas id="lab-you"></canvas>
+            <div class="lab-meta"><span id="lab-you-facts" class="mono"></span><span class="lab-btns"><button type="button" data-act="lab-voice">▶ You</button><button type="button" data-act="lab-notes">♪ Notes</button></span></div>
+          </div>
+        </div>
         </div>
         <div class="ear-modes" role="group" aria-label="Exercise">
           <button type="button" data-ear="line">Line</button>
@@ -800,7 +801,7 @@
         <div id="rv-lines"></div>
       </div>
     </div>
-    <script type="module" src="nav.js?v=132"></script>
-    <script type="module" src="sing.js?v=132"></script>
+    <script type="module" src="nav.js?v=133"></script>
+    <script type="module" src="sing.js?v=133"></script>
   </body>
 </html>
