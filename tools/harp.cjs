@@ -332,6 +332,24 @@ async function main() {
     ok(d.beatsD < 0.05 && d.beatsLevel === 'calm', `F F♯·A♯ in Meantone: a pure third, green (${d.beatsD.toFixed(2)})`);
     d = await pair('B3 F♯4');
     ok(d.beatsD > 12 && d.beatsLevel === 'harsh', `F B·F♯ in Meantone: the wolf howls (${d.beatsD.toFixed(1)}/s)`);
+    // compare (v139): hold the badge, play a string, the others are plucked with it in turn
+    await page.click('#go'); await sleep(100);
+    await page.evaluate(() => window.resonateDebug().cmpGap(120));
+    const bb = await page.$eval('#beats', (e) => { const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; });
+    await page.mouse.move(bb.x, bb.y); await page.mouse.down(); await sleep(650); await page.mouse.up(); await sleep(100);
+    d = await D(page);
+    ok(d.cmp?.phase === 'pick' && !d.beatsOpen, `C held: the badge waits for a string (${d.cmp?.phase})`);
+    const ref = d.fixed.indexOf('F♯3'), rp = await P(page, ref, 0.3);
+    await page.mouse.click(rp.x, rp.y);
+    ok(await until(() => window.resonateDebug().cmp?.phase === 'done', 8000), 'C every other string is plucked in turn');
+    d = await D(page);
+    const cc = d.cmp.chips, at = (n) => cc[d.fixed.indexOf(n)];
+    ok(d.cmp.ref === ref && cc[ref].t === 'ref' && d.cmp.seen.length === d.state.strings.length - 1, `C the reference marked, the rest each read (${d.cmp.seen.length})`);
+    ok(at('A♯3').d < 0.05 && at('C♯4').h > 60 && at('C♯4').d > 0.5, `C in Meantone against F♯3: A♯3 pure (${at('A♯3').t}), C♯4 a narrowed fifth (${at('C♯4').t})`);
+    ok(cc.every((c) => c && c.t), 'C a chip on every string');
+    await page.click('#beats'); await sleep(80);
+    d = await D(page);
+    ok(!d.cmp && !d.beatsOpen, 'C a tap on the badge ends it (and doesn\'t open it)');
     await page.click('#temper [data-t="et"]'); await until(() => window.resonateDebug().stage === 'et' && !window.resonateDebug().tempering);
     d = await pair('B3 F♯4');
     ok(d.beatsD < 1.5 && d.beatsLevel !== 'harsh', `F B·F♯ in Equal: near pure (${d.beatsD.toFixed(2)}/s, ${d.beatsLevel})`);
