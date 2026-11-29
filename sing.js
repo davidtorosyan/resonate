@@ -2,26 +2,26 @@
 // line with their lyrics; after a count-in you sing along, and each score
 // note is graded on the pitch you held during its own time slot (any octave).
 
-import { parseMusicXml, readScoreFile, notesForVerse, lyricLines } from "./musicxml.js?v=131";
-import { noteName as nameOf, BLACK, fold, median, centsLabel, transposeKey, keyName, spellTransposed } from "./music.js?v=131";
-import { openMic, createReader, soundGone, ANALYSIS_LAG, FFT_SIZE, MIN_RMS } from "./pitch.js?v=131";
-import { gradeTake, gradeLive, takeScore, timingTendency, MAX_SHIFT, GOOD_CENTS, OK_CENTS } from "./grade.js?v=131";
-import { analyzeLines, lineDelta, feedback, rhythmText, roundResult, runResult, securedText } from "./coach.js?v=131";
-import * as P from "./practice.js?v=131";
-import { knotsFromTaps, mergeKnots, makeTiming, splitPauses, MIN_GAP } from "./timing.js?v=131";
-import { startCapture, playVoice } from "./capture.js?v=131";
-import { loadPiano, pianoReady, playPiano, holdPiano, playClick, clickWave, CLICK_GAIN, scheduleAhead, keepAlive, ownContext, sleepAudio } from "./piano.js?v=131";
-import { makeFeatures, findClicks, tolOn } from "./rhythm.js?v=131";
-import * as TR from "./takerhythm.js?v=131";
-import * as E from "./ear.js?v=131";
-import { listSongs, getSong, addSong, persistent, getTake, putTake, putClip, getClip, listClips } from "./library.js?v=131";
-import { SAMPLES, songXml, songRev, songInfo } from "./catalog.js?v=131";
-import { forgetSong } from "./forget.js?v=131";
-import { activeProfile } from "./profiles.js?v=131";
-import { fitOptions, fitKey, fitToRange } from "./fit.js?v=131";
-import { DATA_KEYS } from "./space.js?v=131";
-import { spaceChanged } from "./nav.js?v=131";
-import { shareSong, takeStarted, lineDone, takeEnded, remote, paintRemote } from "./assist.js?v=131";
+import { parseMusicXml, readScoreFile, notesForVerse, lyricLines } from "./musicxml.js?v=132";
+import { noteName as nameOf, BLACK, fold, median, centsLabel, transposeKey, keyName, spellTransposed } from "./music.js?v=132";
+import { openMic, createReader, soundGone, ANALYSIS_LAG, FFT_SIZE, MIN_RMS } from "./pitch.js?v=132";
+import { gradeTake, gradeLive, takeScore, timingTendency, MAX_SHIFT, GOOD_CENTS, OK_CENTS } from "./grade.js?v=132";
+import { analyzeLines, lineDelta, feedback, rhythmText, roundResult, runResult, securedText } from "./coach.js?v=132";
+import * as P from "./practice.js?v=132";
+import { knotsFromTaps, mergeKnots, makeTiming, splitPauses, MIN_GAP } from "./timing.js?v=132";
+import { startCapture, playVoice } from "./capture.js?v=132";
+import { loadPiano, pianoReady, playPiano, holdPiano, playClick, clickWave, CLICK_GAIN, scheduleAhead, keepAlive, ownContext, sleepAudio } from "./piano.js?v=132";
+import { makeFeatures, findClicks, tolOn } from "./rhythm.js?v=132";
+import * as TR from "./takerhythm.js?v=132";
+import * as E from "./ear.js?v=132";
+import { listSongs, getSong, addSong, persistent, getTake, putTake, putClip, getClip, listClips } from "./library.js?v=132";
+import { SAMPLES, songXml, songRev, songInfo } from "./catalog.js?v=132";
+import { forgetSong } from "./forget.js?v=132";
+import { activeProfile } from "./profiles.js?v=132";
+import { fitOptions, fitKey, fitToRange } from "./fit.js?v=132";
+import { DATA_KEYS } from "./space.js?v=132";
+import { spaceChanged } from "./nav.js?v=132";
+import { shareSong, takeStarted, lineDone, takeEnded, remote, paintRemote } from "./assist.js?v=132";
 
 const $ = (id) => document.getElementById(id);
 const canvas = $("lane");
@@ -2766,6 +2766,7 @@ async function earDone() {
   const prev = earPrev(run.ph, "line");
   const res = E.judgeFree(run.ph, frames, endT, earCtx({ feat, start: voice ? voice.start : null, gateUntil: run.gateUntil, prev }));
   res.voice = voice;
+  res.frames = frames; res.endT = endT; res.gateUntil = run.gateUntil; // (the lab draws them)
   res.bpm = earLineBpm(run.ph); // (the speed it was heard at: "You sang it at ♩=62" when the singer's was well off it)
   earShow(run.ph, "line", res);
   earCount("line");
@@ -3088,8 +3089,193 @@ async function earYou(res, at, { click = false } = {}) {
   if (EAR.run === run) { run.stop(); earEnd(run); }
 }
 
+// --- The lab (v132; the owner: "the shape of the notes for this line … sing … see the curve of what I sang … what
+// key both were in, the beats per minute … play back mine as notes") ------------------------------------------------
+// Your sung notes from the frames, as the Record page segments them (record.js): a run of voiced frames whose
+// smoothed pitch stays within 50¢ of its median; a gap ≥ 70 ms ends it, a move > 50¢ held 80 ms splits it.
+function sungNotes(frames, from = -Infinity) {
+  const SMOOTH = 0.1, SPLIT = 0.08, GAP = 0.07, MIN = 0.06, out = [];
+  let cur = null, pend = null, sm = [], lastV = -Infinity;
+  const close = () => {
+    if (cur && cur.end - cur.start >= MIN) {
+      const prev = out[out.length - 1];
+      if (prev && prev.midi === cur.midi && cur.start - prev.end < GAP) { prev.end = cur.end; prev.s.push(...cur.s); }
+      else out.push(cur);
+    }
+    cur = null; pend = null; sm = [];
+  };
+  for (const f of frames) {
+    if (f.t < from) continue;
+    if (f.midi == null) { if (cur && f.t - lastV >= GAP) close(); continue; }
+    lastV = f.t;
+    sm.push(f); while (sm.length && f.t - sm[0].t > SMOOTH) sm.shift();
+    const m = median(sm.map((x) => x.midi));
+    if (!cur) { cur = { start: f.t, end: f.t, s: [f.midi], midi: Math.round(f.midi) }; continue; }
+    if (Math.abs(m - cur.midi) > 0.5) {
+      (pend ||= { start: f.t, s: [] }).s.push(f.midi);
+      if (f.t - pend.start >= SPLIT) { const p = pend; cur.end = Math.min(cur.end, p.start); close(); cur = { start: p.start, end: f.t, s: p.s, midi: Math.round(median(p.s)) }; sm = [f]; }
+    } else {
+      if (pend) { cur.s.push(...pend.s); pend = null; }
+      cur.s.push(f.midi); cur.end = f.t; cur.midi = Math.round(median(cur.s));
+    }
+  }
+  close();
+  return out;
+}
+// The result the lab shows: this line's latest attempt this visit (one from the store has no frames).
+function labRes() { const sh = earActive() ? earShown() : null; return sh && !sh.old && sh.res?.frames ? sh.res : null; }
+const labTr = (ph) => (typeof transpose === "number" ? transpose : shifts[ph.j0] ?? 0);
+function labFacts(ph, res) {
+  const el = $("lab-facts");
+  el.textContent = "";
+  if (!ph || !score) return;
+  const tr = labTr(ph), bpm = earLineBpm(ph), js = earJs(ph).map(earRefMidi);
+  const lo = Math.min(...js), hi = Math.max(...js);
+  const line = document.createElement("div");
+  line.innerHTML = `<b>Line</b> · ${keyOf(tr)} · ♩=${Math.round(bpm)} · ${noteName(lo)}–${noteName(hi)}`;
+  el.append(line);
+  const run = EAR.run?.kind;
+  if (run === "free") { el.append(Object.assign(document.createElement("div"), { className: "you", textContent: EAR.run.ready ? "Listening…" : "Mic…" })); return; }
+  if (run === "think") { el.append(Object.assign(document.createElement("div"), { className: "you", textContent: "…" })); return; }
+  if (!res) return;
+  const sn = sungNotes(res.frames, res.gateUntil);
+  const you = document.createElement("div");
+  you.className = "you";
+  if (!sn.length) { you.textContent = "Didn't hear you"; el.append(you); return; }
+  const parts = ["<b class=\"you\">You</b>"];
+  if (res.fit) {
+    const s = res.key?.kind === "key" ? res.key.s : 0;
+    parts.push(keyOf(tr + s));
+    if (res.fit.b > 0 && res.bpm) parts.push(`♩=${Math.round(res.bpm / res.fit.b)}`);
+  } else parts.push("couldn't match it to the line");
+  const ms = sn.map((n) => n.midi);
+  parts.push(`${noteName(Math.min(...ms))}–${noteName(Math.max(...ms))}`);
+  you.innerHTML = parts.join(" · ");
+  el.append(you);
+}
+// The curve as drawn: a 5-frame median, and a frame far from it (a glitch — an octave or a stray reading between
+// notes) left out, so a slide still draws but a spike doesn't.
+function labSmooth(fr) {
+  return fr.map((f, i) => {
+    if (f.midi == null) return f;
+    const w = fr.slice(Math.max(0, i - 2), i + 3).filter((x) => x.midi != null).map((x) => x.midi);
+    if (w.length < 3) return { t: f.t, midi: null };
+    const m = median(w);
+    return Math.abs(f.midi - m) > 1 ? { t: f.t, midi: null } : { t: f.t, midi: m };
+  });
+}
+// A strip: the target's bars and/or a sung curve, at `px` a semitone, the pitch range centred.
+function labCanvas(cv, h) {
+  const dpr = window.devicePixelRatio || 1, w = cv.clientWidth || 300;
+  cv.style.height = `${h}px`;
+  if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
+  const g = cv.getContext("2d");
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.clearRect(0, 0, w, h);
+  return { g, w, h };
+}
+function labDraw(cv, { bars = [], ghost = [], curve = [], t0, t1, mid, px, h }) {
+  const { g, w } = labCanvas(cv, h), pad = 6;
+  const X = (t) => pad + ((t - t0) / Math.max(0.01, t1 - t0)) * (w - 2 * pad), Y = (m) => h / 2 - (m - mid) * px;
+  g.fillStyle = "rgba(255,255,255,0.14)";
+  for (const b of ghost) g.fillRect(X(b.t), Y(b.midi) - px / 2, Math.max(2, X(b.t + b.d) - X(b.t) - 1.5), px);
+  g.fillStyle = "#a64fff";
+  for (const b of bars) { g.beginPath(); g.roundRect(X(b.t), Y(b.midi) - px / 2, Math.max(3, X(b.t + b.d) - X(b.t) - 2), px, Math.min(3, px / 2)); g.fill(); }
+  if (curve.length) {
+    g.strokeStyle = "#ffd166"; g.lineWidth = 2; g.lineJoin = "round"; g.lineCap = "round";
+    g.beginPath();
+    let pen = false, lastT = -1;
+    for (const f of curve) {
+      if (f.midi == null || f.t - lastT > 0.08) pen = false;
+      if (f.midi == null) continue;
+      const x = X(f.t), y = Y(f.midi);
+      if (pen) g.lineTo(x, y); else g.moveTo(x, y);
+      pen = true; lastT = f.t;
+    }
+    g.stroke();
+  }
+}
+function drawLab() {
+  const ph = earActive() ? earPh() : null;
+  if (!ph || !score) return;
+  const js = earJs(ph), a = notes[ph.j0];
+  const bars = js.map((j) => ({ t: notes[j].t - a.t, d: notes[j].d, midi: earRefMidi(j) }));
+  const ms = bars.map((b) => b.midi), lo = Math.min(...ms), hi = Math.max(...ms);
+  const run = EAR.run?.kind === "free" ? EAR.run : null, res = run ? null : labRes();
+  // the sung curve: live while you sing, else the latest attempt's (from your first sound, our own ▶'s tail left out)
+  let curve = [], from = 0;
+  if (run || res) {
+    const fr = run ? run.frames : res.frames, gate = (run ? run.gateUntil : res.gateUntil) ?? -Infinity;
+    curve = fr.filter((f) => f.t >= gate);
+    const v = curve.filter((f) => f.midi != null);
+    from = v.length ? v[0].t - 0.15 : 0;
+    curve = labSmooth(curve.filter((f) => f.t >= from));
+  }
+  const vs = curve.filter((f) => f.midi != null).map((f) => f.midi);
+  const slo = vs.length ? Math.min(...vs) : lo, shi = vs.length ? Math.max(...vs) : hi;
+  // one scale for both strips: the wider range fills the height, never more than 6 px a semitone
+  const H = 64, span = Math.max(hi - lo, shi - slo, 4) + 2, px = Math.min(6, (H - 8) / span);
+  const lineEnd = bars.reduce((m, b) => Math.max(m, b.t + b.d), 0);
+  labDraw($("lab-line"), { bars, t0: 0, t1: lineEnd, mid: (lo + hi) / 2, px, h: H });
+  const row = $("lab-you-row");
+  row.hidden = !(run || res);
+  if (row.hidden) return;
+  const tEnd = run ? Math.max(lineEnd, curve.length ? curve[curve.length - 1].t - from : 0) : (curve.length ? curve[curve.length - 1].t - from + 0.15 : lineEnd);
+  // the line where Ear found it in your singing (its tempo, your key and octave), faint under your curve
+  let ghost = [];
+  if (res?.fit?.ns && vs.length) {
+    const ns = res.fit.ns, oct = 12 * Math.round((median(vs) - median(ns.map((n) => n.midi))) / 12);
+    ghost = ns.map((n) => ({ t: n.t - from, d: n.d, midi: n.midi + oct }));
+  }
+  labDraw($("lab-you"), { curve: curve.map((f) => ({ t: f.t - from, midi: f.midi })), ghost, t0: 0, t1: Math.max(tEnd, run ? lineEnd : 0.5), mid: vs.length ? (slo + shi) / 2 : (lo + hi) / 2, px, h: H });
+}
+function renderLab() {
+  if (!earActive()) return;
+  const ph = earPh(), res = labRes();
+  drawLab();
+  labFacts(ph, res);
+  const acts = $("lab-acts");
+  acts.hidden = !res;
+  const busy = !!EAR.run;
+  for (const b of acts.querySelectorAll("button")) b.disabled = busy || !res;
+  if (res) acts.querySelector('[data-act="lab-voice"]').disabled = busy || !res.voice;
+}
+// ♪ As notes: what you sang, as piano notes where you sang them.
+async function labNotes() {
+  const res = labRes();
+  if (!res) return;
+  const sn = sungNotes(res.frames, res.gateUntil);
+  if (!sn.length) return;
+  window.resonateSing?.beforeSound?.();
+  earStop();
+  const run = (EAR.run = { kind: "play", nodes: [], stop() {
+    for (const n of this.nodes) { try { n.stop?.(); } catch {} try { n.disconnect?.(); } catch {} }
+    if (this.sound && EAR.sound === this.sound) this.sound.end = Math.min(this.sound.end, this.sound.ac.currentTime + 0.02);
+  } });
+  renderEar(); updateButtons();
+  const ac = await getPlayCtx("tap");
+  if (EAR.run !== run || !ac) return;
+  let piano = null;
+  try { piano = await loadPiano(ac); } catch {}
+  if (EAR.run !== run || !piano) { earEnd(run); return; }
+  const t0 = ac.currentTime + 0.12, s0 = sn[0].start;
+  let end = t0;
+  run.midis = [];
+  for (const n of sn) {
+    const when = t0 + (n.start - s0), d = Math.max(0.08, n.end - n.start);
+    playPiano(ac, piano, when, d, n.midi, 1.4, run.nodes);
+    run.midis.push(n.midi);
+    end = Math.max(end, when + d + EAR_TAIL);
+  }
+  run.sound = EAR.sound = { ac, end };
+  await earSleep((end - ac.currentTime) * 1000);
+  if (EAR.run === run) earEnd(run);
+}
+window.addEventListener("resize", () => { if (earActive()) drawLab(); });
+
 // --- Ear on screen --------------------------------------------------------------------------
 function renderEarLevel() {
+  if (EAR.run?.kind === "free") { drawLab(); const y = $("lab-facts").querySelector(".you"), w = EAR.run.ready ? "Listening…" : "Mic…"; if (y && y.textContent !== w) y.textContent = w; }
   const ring = earEl.querySelector(".ear-ring");
   if (!ring) return;
   ring.style.setProperty("--lv", String(EAR.run ? EAR.run.level ?? 0 : earBeatsTake() ? EAR.level : 0));
@@ -3398,6 +3584,7 @@ earLinesEl()?.addEventListener("click", (e) => {
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && earLinesEl() && !earLinesEl().hidden) closeEarLines(); });
 
 function renderEar() {
+  EAR.mode = "line"; // (v132: the lab — Line only)
   const on = earActive();
   earEl.hidden = !on;
   if (document.body.dataset.ear !== String(on)) document.body.dataset.ear = String(on);
@@ -3513,6 +3700,7 @@ function renderEar() {
     }
   }
   earButtons(); // (the dock follows: Ear can come on without a button change — a song loaded, ⚙)
+  renderLab();
 }
 // Another line (‹ ›, Next line ›) or mode (the tabs, a result's next chip): the attempt just made stays that view's
 // latest ("Last time" when you come back); nothing starts.
@@ -3554,6 +3742,8 @@ earEl.addEventListener("click", (e) => {
   const act = b.dataset.act, ph = earPh(), res = earShown()?.res;
   if (b.id === "ear-prev" || b.id === "ear-next") return earGoLine(EAR.p + (b.id === "ear-prev" ? -1 : 1));
   if (b.dataset.ear) return earGoMode(b.dataset.ear);
+  if (act === "lab-voice") return earYou(labRes(), null);
+  if (act === "lab-notes") return labNotes();
   if (act === "first") return earPlay({ first: true });
   if (act === "speed") return earSpeed(Number(b.dataset.f));
   if (act === "you" && res?.kind === "beats" && res.youAt) return earYou(res, res.youAt, { click: true }); // (the take over its line, the click with it)
