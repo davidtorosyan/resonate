@@ -463,6 +463,21 @@ export function attackTimes(feat, start) {
   return attacks(t, L, floor).map((a) => ({ t: a.t, s: a.s }));
 }
 
+// Where there was sound at all in a recording (every band: a consonant or a breath before the first vowel counts):
+// the first and last stretch ≥ 50 ms at ≥ 8 dB over the recording's quiet, on the clock its first sample sits at
+// `start` → [t0, t1], or null. (Sing's lab trims an attempt to it.)
+export function soundSpan(feat, start) {
+  if (!feat?.mid?.length) return null;
+  const n = feat.mid.length, e = new Float32Array(n);
+  for (let i = 0; i < n; i++) e[i] = (feat.lo?.[i] || 0) + feat.mid[i] + (feat.hi?.[i] || 0);
+  const { L, floor } = envelope(e), t = hopTimes(feat, start, 0, 0), run = Math.max(1, Math.round(0.05 / (feat.hop / feat.sr)));
+  const on = (i) => L[i] > floor + 8;
+  let a = -1, b = -1;
+  for (let i = 0, c = 0; i < n; i++) { c = on(i) ? c + 1 : 0; if (c >= run) { a = i - run + 1; break; } }
+  for (let i = n - 1, c = 0; i >= 0; i--) { c = on(i) ? c + 1 : 0; if (c >= run) { b = i + run - 1; break; } }
+  return a < 0 || b < a ? null : [t[a], t[b]];
+}
+
 // ---------------------------------------------------------------------------
 // Guided spans (COACHING.md §3.3): the first sound, and whether anything was sung at all —
 // from the recording alone, never from the pitch grading (a note sung a beat late can be graded
