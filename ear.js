@@ -52,12 +52,12 @@
 //   rn       { [i in the line]: { cls, dev, rdev } | null } — Beats: each start against its click (judgeBeats)
 //   drill    [i in the line] — Line: the notes reached and sung off or not sung, the cue's first, then the longest
 //            (Notes' "Off last time" targets: noteTargets)
-import { gradeTake, loudGate } from "./grade.js?v=135";
-import { median, fold } from "./music.js?v=135";
-import { findOnsets, tolFlag, tolOn, voiceCover, attackTimes } from "./rhythm.js?v=135";
-import { metricOf, meterAt, measureAt, feltBeat } from "./takerhythm.js?v=135";
-import { PRACTICE } from "./practice.js?v=135";
-import { MIN_RMS } from "./pitch.js?v=135";
+import { gradeTake, loudGate } from "./grade.js?v=136";
+import { median, fold } from "./music.js?v=136";
+import { findOnsets, tolFlag, tolOn, voiceCover, attackTimes } from "./rhythm.js?v=136";
+import { metricOf, meterAt, measureAt, feltBeat } from "./takerhythm.js?v=136";
+import { PRACTICE } from "./practice.js?v=136";
+import { MIN_RMS } from "./pitch.js?v=136";
 
 // A line for Ear: the printed line (the fix plan's Q-A) — a lyric line, short ones joined to 4+ syllables, a
 // long one cut near 8 (Amazing Grace: its four hymn lines, 9–11 s each). sing.js puts these into practice.js's
