@@ -14,8 +14,8 @@
 // their `device_commands` row. Only for a signed-in, approved account whose data is on this
 // device and whose sync is on (as sync.js); nothing at all otherwise.
 
-import { supabase, savedUser } from "./auth.js?v=130";
-import { activeSpace } from "./space.js?v=130";
+import { supabase, savedUser } from "./auth.js?v=131";
+import { activeSpace } from "./space.js?v=131";
 
 const SYNC_OFF = "resonate.sync.off";
 const DEVICE_KEY = "resonate.device"; // { id, name }
@@ -459,6 +459,6 @@ export function paintRemote(btn, on) {
 }
 // The AI button's mark: the letters A and I (a serifed I: never read "Al"), drawn in currentColor.
 // The same markup is in index.html, sing.html and play.html (tools/shellplaces.cjs checks it).
-export const AI_MARK = '<svg class="ai-mark" viewBox="0 0 20 16" aria-hidden="true" focusable="false"><path d="M1.5 14.5 6.5 1.5l5 13M3.25 10h6.5M13.5 1.5h5M16 1.5v13M13.5 14.5h5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+export const AI_MARK = '<svg class="ai-mark" viewBox="0 0 20 16" aria-hidden="true" focusable="false"><path d="M8 1C8.6 5.2 9.8 6.6 14 8C9.8 9.4 8.6 10.8 8 15C7.4 10.8 6.2 9.4 2 8C6.2 6.6 7.4 5.2 8 1ZM16 .8C16.25 2.4 16.6 2.9 18.4 3.5C16.6 4.1 16.25 4.6 16 6.2C15.75 4.6 15.4 4.1 13.6 3.5C15.4 2.9 15.75 2.4 16 .8Z" fill="currentColor"/></svg>';
 
 window.resonateAssist = () => ({ device: device(), remote: { available: remote.available, cloud: remote.cloud, checked: remote.checked, assistant: remote.assistant, on: remote.on, seen: seenAll() }, queued: later.length });
