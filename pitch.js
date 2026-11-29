@@ -1,5 +1,5 @@
 // Mic + YIN pitch detection: the tuner's (shell/tuner.js), Sing's, Record's and Voice's.
-import { activeProfile } from "./profiles.js?v=137";
+import { activeProfile } from "./profiles.js?v=138";
 
 export const MIN_RMS = 0.012;    // loudness gate (−38 dB) until this device's volume is calibrated
 export const GATE_DB = 6;        // a calibrated gate: this far above the room's noise, or under your quietest hold when that's higher
@@ -36,7 +36,10 @@ export function soundGone(ac, end) {
 // distort pitch and level). Returns the pieces the caller needs. `ac`: an AudioContext
 // to use (made earlier, in a tap, so it can run without one now) — left open by close(). `gate`: the
 // reader's loudness gate (rms; default this device's, micGate).
-export async function openMic({ ac: given = null, gate } = {}) {
+export async function openMic({ ac: given = null, gate, test = null } = {}) {
+  // (a test voice instead of the mic: { data: Float32Array, sampleRate } played into the same analyser — and out loud —
+  // as if sung; Sing's lab, testsinger.js)
+  if (test) return openTest(given, gate, test);
   try { if (navigator.audioSession) navigator.audioSession.type = "play-and-record"; } catch {}
   const stream = await navigator.mediaDevices.getUserMedia({
     audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
@@ -57,6 +60,28 @@ export async function openMic({ ac: given = null, gate } = {}) {
   }
 
   return { stream, ac, source, analyser, read, close };
+}
+
+async function openTest(given, gate, test) {
+  try { if (navigator.audioSession) navigator.audioSession.type = "playback"; } catch {}
+  const ac = given || new (window.AudioContext || window.webkitAudioContext)();
+  if (ac.state !== "running") await Promise.race([ac.resume(), new Promise((r) => setTimeout(r, 1500))]).catch(() => {});
+  const buf = ac.createBuffer(1, test.data.length, test.sampleRate);
+  buf.copyToChannel(test.data, 0);
+  const source = ac.createBufferSource();
+  source.buffer = buf;
+  const analyser = ac.createAnalyser();
+  analyser.fftSize = FFT_SIZE;
+  analyser.smoothingTimeConstant = 0;
+  source.connect(analyser);
+  source.connect(ac.destination);
+  source.start();
+  const ended = new Promise((r) => { source.onended = r; });
+  const stop = () => { try { source.stop(); } catch {} };
+  const stream = { getTracks: () => [{ stop }] };
+  const read = createReader(analyser, ac.sampleRate, gate);
+  async function close() { stop(); try { source.disconnect(); } catch {} if (!given) try { await ac.close(); } catch {} }
+  return { stream, ac, source, analyser, read, close, ended, test: true };
 }
 
 // An AnalyserNode (fftSize FFT_SIZE) fed by a mic → read() the newest window:
