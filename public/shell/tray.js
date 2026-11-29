@@ -17,16 +17,16 @@
 // The queue is the space's, not the page's (another tab, a reload): an import kept on this device
 // that this tab isn't showing — another tab's, or one a closed tab left — is gone on with here before
 // the queue (waiting while the other tab runs it: "Running in another tab"); a song is counted once.
-import { createImporter } from "../omr/importer.js?v=132";
-import { mount as mountReader } from "../omr/reader.js?v=132";
-import { readFlag } from "../omr/jobs.js?v=132";
-import { readQueue, writeQueue, enqueue, dropFromQueue, clearQueue } from "../omr/queue.js?v=132";
-import { ENGINE_N } from "../omr/engine.js?v=132";
-import { activeSpace, activeDb } from "../space.js?v=132";
-import { etaText } from "../omr/readerstate.js?v=132";
-import { songInfo } from "../catalog.js?v=132";
-import { listPdfIds, markConvFailed } from "../library.js?v=132";
-import { ic, esc, openOverlay, closeOverlay, overlayOpen, pageOpen } from "./chrome.js?v=132";
+import { createImporter } from "../omr/importer.js?v=133";
+import { mount as mountReader } from "../omr/reader.js?v=133";
+import { readFlag } from "../omr/jobs.js?v=133";
+import { readQueue, writeQueue, enqueue, dropFromQueue, clearQueue } from "../omr/queue.js?v=133";
+import { ENGINE_N } from "../omr/engine.js?v=133";
+import { activeSpace, activeDb } from "../space.js?v=133";
+import { etaText } from "../omr/readerstate.js?v=133";
+import { songInfo } from "../catalog.js?v=133";
+import { listPdfIds, markConvFailed } from "../library.js?v=133";
+import { ic, esc, openOverlay, closeOverlay, overlayOpen, pageOpen } from "./chrome.js?v=133";
 
 const $ = (id) => document.getElementById(id);
 const STAGE = { prep: "pages", boot: "engine", export: "MusicXML", save: "saving" };
