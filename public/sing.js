@@ -2,26 +2,27 @@
 // line with their lyrics; after a count-in you sing along, and each score
 // note is graded on the pitch you held during its own time slot (any octave).
 
-import { parseMusicXml, readScoreFile, notesForVerse, lyricLines } from "./musicxml.js?v=137";
-import { noteName as nameOf, BLACK, fold, median, centsLabel, transposeKey, keyName, spellTransposed } from "./music.js?v=137";
-import { openMic, createReader, soundGone, ANALYSIS_LAG, FFT_SIZE, MIN_RMS } from "./pitch.js?v=137";
-import { gradeTake, gradeLive, takeScore, timingTendency, MAX_SHIFT, GOOD_CENTS, OK_CENTS } from "./grade.js?v=137";
-import { analyzeLines, lineDelta, feedback, rhythmText, roundResult, runResult, securedText } from "./coach.js?v=137";
-import * as P from "./practice.js?v=137";
-import { knotsFromTaps, mergeKnots, makeTiming, splitPauses, MIN_GAP } from "./timing.js?v=137";
-import { startCapture, playVoice } from "./capture.js?v=137";
-import { loadPiano, pianoReady, playPiano, holdPiano, playClick, clickWave, CLICK_GAIN, scheduleAhead, keepAlive, ownContext, sleepAudio } from "./piano.js?v=137";
-import { makeFeatures, findClicks, tolOn, attackTimes, soundSpan } from "./rhythm.js?v=137";
-import * as TR from "./takerhythm.js?v=137";
-import * as E from "./ear.js?v=137";
-import { listSongs, getSong, addSong, persistent, getTake, putTake, putClip, getClip, listClips } from "./library.js?v=137";
-import { SAMPLES, songXml, songRev, songInfo } from "./catalog.js?v=137";
-import { forgetSong } from "./forget.js?v=137";
-import { activeProfile } from "./profiles.js?v=137";
-import { fitOptions, fitKey, fitToRange } from "./fit.js?v=137";
-import { DATA_KEYS } from "./space.js?v=137";
-import { spaceChanged } from "./nav.js?v=137";
-import { shareSong, takeStarted, lineDone, takeEnded, remote, paintRemote } from "./assist.js?v=137";
+import { parseMusicXml, readScoreFile, notesForVerse, lyricLines } from "./musicxml.js?v=138";
+import { noteName as nameOf, BLACK, fold, median, centsLabel, transposeKey, keyName, spellTransposed } from "./music.js?v=138";
+import { openMic, createReader, soundGone, ANALYSIS_LAG, FFT_SIZE, MIN_RMS } from "./pitch.js?v=138";
+import { gradeTake, gradeLive, takeScore, timingTendency, MAX_SHIFT, GOOD_CENTS, OK_CENTS } from "./grade.js?v=138";
+import { analyzeLines, lineDelta, feedback, rhythmText, roundResult, runResult, securedText } from "./coach.js?v=138";
+import * as P from "./practice.js?v=138";
+import { knotsFromTaps, mergeKnots, makeTiming, splitPauses, MIN_GAP } from "./timing.js?v=138";
+import { startCapture, playVoice } from "./capture.js?v=138";
+import { loadPiano, pianoReady, playPiano, holdPiano, playClick, clickWave, CLICK_GAIN, scheduleAhead, keepAlive, ownContext, sleepAudio } from "./piano.js?v=138";
+import { makeFeatures, findClicks, tolOn, attackTimes, soundSpan } from "./rhythm.js?v=138";
+import * as TR from "./takerhythm.js?v=138";
+import * as E from "./ear.js?v=138";
+import { SINGERS, renderSinger } from "./testsinger.js?v=138";
+import { listSongs, getSong, addSong, persistent, getTake, putTake, putClip, getClip, listClips } from "./library.js?v=138";
+import { SAMPLES, songXml, songRev, songInfo } from "./catalog.js?v=138";
+import { forgetSong } from "./forget.js?v=138";
+import { activeProfile } from "./profiles.js?v=138";
+import { fitOptions, fitKey, fitToRange } from "./fit.js?v=138";
+import { DATA_KEYS } from "./space.js?v=138";
+import { spaceChanged } from "./nav.js?v=138";
+import { shareSong, takeStarted, lineDone, takeEnded, remote, paintRemote } from "./assist.js?v=138";
 
 const $ = (id) => document.getElementById(id);
 const canvas = $("lane");
@@ -2708,7 +2709,7 @@ async function earFree() {
   renderEar();
   updateButtons();
   let mic;
-  try { mic = await openMic({ ac }); } catch (err) {
+  try { mic = await openMic({ ac, test: labTestVoice(ph, ac.sampleRate) }); } catch (err) {
     showMsg(`Couldn't open the microphone: ${err.message || err.name}`, "error");
     ac.close().catch(() => {});
     earEnd(run);
@@ -2753,6 +2754,7 @@ async function earFree() {
     return { frames: run.frames, voice, endT: ac.currentTime - t0, feat: voice ? features.result() : null };
   };
   run.stop = () => { run.finish(); ac.close().catch(() => {}); };
+  if (mic.ended) mic.ended.then(() => setTimeout(() => { if (EAR.run === run) earDone(); }, 400)); // (a test voice: done when it ends)
 }
 async function earDone() {
   const run = EAR.run;
@@ -3351,6 +3353,14 @@ function renderLab() {
   }
 }
 // ♪ As notes: what you sang, as piano notes where you sang them.
+// The test voice (the lab's "Test voice" menu): the line sung by testsinger.js instead of the mic — the same frames,
+// recording and judgement, and out loud. Not kept across a reload.
+let labTest = "";
+function labTestVoice(ph, sr) {
+  if (!labTest || !ph) return null;
+  const js = earJs(ph), a = notes[js[0]];
+  return { data: renderSinger(js.map((j) => ({ t: notes[j].t - a.t, d: notes[j].d, midi: earRefMidi(j), text: notes[j].text })), labTest, sr), sampleRate: sr };
+}
 // ♪ On beat: your notes (pitches as sung) with their starts snapped to a steady grid at your tempo — the line's
 // shortest note value (an eighth, a sixteenth; never under a sixteenth or over a quarter), lined up so your first
 // note sits where the line's first note does in the beat; each held to the next start; two on one point merge.
@@ -3406,6 +3416,13 @@ async function labNotes({ snap = false } = {}) {
   if (EAR.run === run) earEnd(run);
 }
 window.addEventListener("resize", () => { if (earActive()) drawLab(); });
+{
+  const sel = document.getElementById("lab-test");
+  if (sel) {
+    for (const [k, v] of Object.entries(SINGERS)) sel.append(new Option(v.label, k));
+    sel.addEventListener("change", () => { labTest = sel.value; sel.blur(); });
+  }
+}
 
 // --- Ear on screen --------------------------------------------------------------------------
 function renderEarLevel() {
