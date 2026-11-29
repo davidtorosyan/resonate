@@ -288,6 +288,8 @@ for (let a = 1; a <= 8; a++) for (let b = 1; b <= 8; b++) {
   const g = (x, y) => (y ? g(y, x % y) : x);
   if (a >= b && g(a, b) === 1 && a + b <= 11 && a !== 7 && b !== 7) BEAT_RATIOS.push([a, b]);
 }
+// v140: the seconds, sevenths and the minor sixth too (9:8 — C4·D4 — beats at |8·D − 9·C|: ~5/s in equal temperament)
+BEAT_RATIOS.push([8, 5], [9, 5], [9, 8], [16, 9], [15, 8], [16, 15]);
 BEAT_RATIOS.sort((x, y) => x[0] + x[1] - (y[0] + y[1]));
 function beatOf(f1, f2) {
   const hi = Math.max(f1, f2), lo = Math.min(f1, f2);
