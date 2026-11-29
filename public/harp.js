@@ -335,7 +335,7 @@ function showBeats() {
 let cmp = null;                    // { phase: "pick" | "run" | "done", ref, seen: Set, gen }
 let cmpGen = 0, beatsHold = 0, beatsHeld = false;
 const hueOf = (d) => Math.round(135 * (1 - Math.min(1, d / 12)));
-function cmpEnd() { if (!cmp) return; cmp = null; cmpGen++; $("beats").dataset.cmp = ""; showBeats(); tick(); }
+function cmpEnd() { if (!cmp) return; cmp = null; cmpGen++; $("beats").dataset.cmp = ""; showBeats(); showScales(); tick(); }
 function cmpStart() {
   if (locked || demo || S.strings.length < 2) return;
   cmpGen++; cmp = { phase: "pick", ref: -1, seen: new Set(), gen: cmpGen };
@@ -343,7 +343,7 @@ function cmpStart() {
 }
 async function cmpRun(ref) {
   const gen = cmp.gen;
-  cmp.phase = "run"; cmp.ref = ref; $("beats").dataset.cmp = "run";
+  cmp.phase = "run"; cmp.ref = ref; $("beats").dataset.cmp = "run"; showScales(); tick();
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   await wait(900);
   for (let j = 0; j < S.strings.length; j++) {
@@ -376,7 +376,7 @@ function frame() {
   raf = 0;
   draw();
   const now = performance.now();
-  if (vib.some((v) => v && now - v.t0 < v.tau * 4000) || S.strings.some((x) => flashOf(x, now) > 0) || drags.size || S.strings.some((_, i) => glowing(i))) tick();
+  if (vib.some((v) => v && now - v.t0 < v.tau * 4000) || S.strings.some((x) => flashOf(x, now) > 0) || drags.size || S.strings.some((_, i) => glowing(i)) || dotsMoving) tick();
 }
 function frac(v) {
   for (let q = 1; q <= 256; q++) { const p = Math.round(v * q); if (p && Math.abs(v - p / q) < 2e-6 * v) return q === 1 ? `${p}` : `${p}/${q}`; }
@@ -388,6 +388,7 @@ function draw() {
   cx.clearRect(0, 0, W, H);
   const dd = !canDouble(); if (dblBtn.disabled !== dd) dblBtn.disabled = dd;
   tagsPlaced = [];
+  dotAt = [];
   const n = S.strings.length;
   // the nut
   const a0 = pt(0, 0), a1 = pt(n - 1, 0);
@@ -438,6 +439,7 @@ function draw() {
     if (fixedOn(i) || flashOf(s, now) > 0 || (cmp && cmp.phase !== "pick")) {
       const q = drawTag(i, fixedOn(i) ? s.fixed : nameOf(s.L), flashOf(s, now));
       if (cmp && (i === cmp.ref || cmp.seen.has(i))) drawCmp(i, q);
+      if (cmp) { const cy = q.y - q.h / 2 - 12, y = cy - 20; dotAt[i] = y >= 7 ? { x: q.x, y } : { x: q.x - 26, y: cy }; }   // no room above: beside the chip
     }
     else if (glowing(i) || s.sparkle) {
       const q = tagPt(i), ph = (now % 1600) / 1600, pulse = 0.5 + 0.5 * Math.sin(ph * 2 * Math.PI);
@@ -456,6 +458,7 @@ function draw() {
     }
   });
   cx.restore();
+  drawDots(now);
   drawBin();
   // the pendant's tray, and the pendant
   const d = G.dock;
@@ -488,6 +491,62 @@ function drawTag(i, t, k = 0) {
   cx.fillStyle = "#1b1838"; cx.textAlign = "center"; cx.textBaseline = "middle"; cx.fillText(t, q.x, q.y + 0.5); cx.textBaseline = "alphabetic";
   return { x: q.x, y: q.y, w, h };
 }
+// compare's scales (v141): a dot above the beats of each string that is a note of the chosen scale from the reference
+// (the nearest string to each degree, in every octave the strings reach); a dot belongs to its degree, so changing the
+// scale glides it to that degree's new string.
+const SCALES = { major: [0, 2, 4, 5, 7, 9, 11], minor: [0, 2, 3, 5, 7, 8, 10], up: [0, 2, 3, 5, 7, 9, 11], down: [0, 2, 3, 5, 7, 8, 10] };
+let scale = "major", dotAt = [], dotsMoving = false;
+const dots = new Map();            // "octave:degree" → { x, y, a, tx, ty, on }
+let dotsT = 0;
+function scaleTargets() {
+  const out = new Map();
+  if (!cmp || cmp.phase === "pick" || cmp.ref < 0 || !scale) return out;
+  const fr = freqOf(cmp.ref), degs = SCALES[scale], best = new Map();
+  S.strings.forEach((_, i) => {
+    const c = 1200 * Math.log2(freqOf(i) / fr), st = Math.round(c / 100), pc = ((st % 12) + 12) % 12, oct = Math.floor(st / 12);
+    const k = degs.indexOf(pc);
+    if (k < 0) return;
+    const key = `${oct}:${k}`, off = Math.abs(c - st * 100);
+    if (!best.has(key) || off < best.get(key).off) best.set(key, { i, off });
+  });
+  for (const [key, { i }] of best) out.set(key, i);
+  return out;
+}
+function drawDots(now) {
+  const dt = Math.min(0.1, (now - (dotsT || now)) / 1000); dotsT = now;
+  const tg = scaleTargets();
+  for (const [key, i] of tg) {
+    const p = dotAt[i]; if (!p) continue;
+    const d = dots.get(key);
+    if (!d) dots.set(key, { x: p.x, y: p.y, a: 0, tx: p.x, ty: p.y, on: true });
+    else { d.tx = p.x; d.ty = p.y; d.on = true; }
+  }
+  for (const [key, d] of dots) if (!tg.has(key)) d.on = false;
+  const k = 1 - Math.exp(-dt / 0.09);
+  dotsMoving = false;
+  for (const [key, d] of dots) {
+    d.x += (d.tx - d.x) * k; d.y += (d.ty - d.y) * k;
+    d.a += ((d.on ? 1 : 0) - d.a) * k;
+    if (!d.on && d.a < 0.02) { dots.delete(key); continue; }
+    if (Math.abs(d.tx - d.x) > 0.3 || Math.abs(d.ty - d.y) > 0.3 || Math.abs((d.on ? 1 : 0) - d.a) > 0.02) dotsMoving = true;
+    const tonic = key.endsWith(":0");
+    cx.globalAlpha = d.a;
+    cx.fillStyle = tonic ? "#ffffff" : "#ffd75e";
+    cx.beginPath(); cx.arc(d.x, d.y, tonic ? 6 : 5, 0, 7); cx.fill();
+    cx.globalAlpha = 1;
+  }
+}
+function showScales() {
+  const el = $("scales"), on = !!cmp && cmp.phase !== "pick";
+  el.hidden = !on;
+  for (const b of el.querySelectorAll("button")) b.setAttribute("aria-pressed", b.dataset.s === scale ? "true" : "false");
+}
+$("scales").addEventListener("click", (e) => {
+  const b = e.target.closest("button"); if (!b) return;
+  scale = scale === b.dataset.s ? null : b.dataset.s;
+  showScales(); tick();
+});
+
 // compare: a string's beats against the reference, in a chip above its name (the reference's own: "ref")
 function cmpText(i) {
   if (i === cmp.ref) return { t: "ref", h: null };
@@ -990,6 +1049,7 @@ probe();
 
 window.resonateDebug = () => ({
   state: JSON.parse(JSON.stringify(S)), freqs: S.strings.map((_, i) => freqOf(i)), plucks: plucks.map((p) => ({ ...p })),
+  scale, scaleDots: [...scaleTargets()].map(([k, i]) => [k, i]).sort(), dotsMoving,
   cmp: cmp && { phase: cmp.phase, ref: cmp.ref, seen: [...cmp.seen].sort((a, b) => a - b), chips: S.strings.map((_, i) => (i === cmp.ref || cmp.seen.has(i) ? cmpText(i) : null)) }, cmpGap: (v) => { CMP_GAP = v; },
   land: G?.land, span: G?.span, beats: $("beats").textContent, beatsOpen: !!S.beatsOpen, beatsLevel: $("beats").dataset.level || null, beatsD: $("beats").dataset.d === undefined || $("beats").dataset.d === "" ? null : +$("beats").dataset.d, pt: (i, a) => pt(i, a), dock: G && { ...G.dock },
   audio: ac?.state || null, lens: !!G?.lens, flash: S.strings.map((x) => flashOf(x, performance.now()) > 0), frac, clinks, locked, bin: () => binPt(), binHot: !!gripOff && drags.get("g") != null, glows: S.strings.map((_, i) => glowing(i)), tag: (i) => tagPt(i), fixed: S.strings.map((x) => x.fixed || null), stage: stageOf(), demo: demo && (demo.to.key || (demo.step ? "step" : demo.to.n === 6 ? "penta" : demo.to.n === 13 ? "pyth" : String(demo.to.n))), chain: chainCount(), tempering, setL: (i, L) => { S.strings[i].L = L; draw(); }, noteOf: (L) => noteOf(L), demoLog: demoLog.map((x) => ({ ...x })), speed: (v) => { demoSpeed = v; }, lockShown: !$("lock").hidden && !$("lock").classList.contains("out"), grip: (i) => gripOf(i),

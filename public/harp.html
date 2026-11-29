@@ -45,6 +45,10 @@
       #beats { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: manipulation; }
       #beats[data-cmp="pick"] { animation: cmppick 1s ease-in-out infinite; border-color: #fff; }
       #beats[data-cmp="run"], #beats[data-cmp="done"] { box-shadow: 0 0 0 2px #fff; }
+      #scales { position: absolute; right: 0.7rem; top: calc(0.5rem + 44px); z-index: 2; display: flex; flex-direction: column; gap: 4px; }
+      #scales[hidden] { display: none; }
+      #scales button { min-height: 32px; padding: 0 0.7rem; border-radius: 999px; border: 1px solid rgba(255,255,255,0.25); background: rgba(20,18,44,0.85); color: rgba(255,255,255,0.8); font: 600 0.8rem system-ui, -apple-system, sans-serif; text-align: left; }
+      #scales button[aria-pressed="true"] { background: #ffd75e; border-color: #ffd75e; color: #1b1838; }
       @keyframes cmppick { 50% { box-shadow: 0 0 0 5px rgba(255,255,255,0.35); } }
       @media (prefers-reduced-motion: reduce) { #beats[data-cmp="pick"] { animation: none; box-shadow: 0 0 0 3px rgba(255,255,255,0.5); } }
       canvas { transition: filter 0.8s ease; }
@@ -123,11 +127,12 @@
       <button id="notes" aria-pressed="false" aria-label="Find the notes">♪ Notes</button>
       <button id="zoom" aria-pressed="false" aria-label="Zoom in on the bridges" title="Zoom in on the bridges" hidden>🔍</button>
       <button id="info" aria-pressed="false" aria-label="Show the numbers" class="mono">123</button>
-      <span id="version" class="mono">v140</span>
+      <span id="version" class="mono">v141</span>
     </header>
     <div id="stage" data-locked="1">
       <canvas id="cv"></canvas>
       <button id="beats" aria-label="Beats between the last two strings played" aria-expanded="false" title="Beats"><span class="lab">B<span class="rest">eats</span></span><b></b></button>
+      <div id="scales" hidden aria-label="Scale from the reference"><button data-s="major">Major</button><button data-s="minor">Minor</button><button data-s="up">Minor ↑</button><button data-s="down">Minor ↓</button></div>
       <button id="remove">✕ remove</button>
       <div id="lock" hidden></div>
       <button id="go" data-mode="start" aria-label="Start the harp">▶ Start</button>
@@ -145,6 +150,6 @@
         </div>
       </div>
     </div>
-    <script type="module" src="harp.js?v=140"></script>
+    <script type="module" src="harp.js?v=141"></script>
   </body>
 </html>

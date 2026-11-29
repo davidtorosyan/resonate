@@ -347,8 +347,20 @@ async function main() {
     ok(d.cmp.ref === ref && cc[ref].t === 'ref' && d.cmp.seen.length === d.state.strings.length - 1, `C the reference marked, the rest each read (${d.cmp.seen.length})`);
     ok(at('A♯3').d < 0.05 && at('C♯4').h > 60 && at('C♯4').d > 0.5, `C in Meantone against F♯3: A♯3 pure (${at('A♯3').t}), C♯4 a narrowed fifth (${at('C♯4').t})`);
     ok(cc.every((c) => c && c.t), 'C a chip on every string');
+    // the scales (v141): a dot for each degree, on the nearest string; another scale moves them
+    ok(await page.$eval('#scales', (e) => !e.hidden), 'C the scale menu shows under the badge');
+    d = await D(page);
+    const sn = (dd) => dd.scaleDots.map(([, i]) => dd.fixed[i]).sort().join();
+    ok(d.scale === 'major' && d.scaleDots.length >= 7 && /A♯3/.test(sn(d)) && !/(^|,)A3/.test(sn(d)), `C Major from F♯3: A♯3, not A3 (${sn(d)})`);
+    await page.click('#scales [data-s="minor"]'); await sleep(60);
+    d = await D(page);
+    ok(d.scale === 'minor' && /(^|,)A3/.test(sn(d)) && !/A♯3/.test(sn(d)) && d.dotsMoving, `C Minor: A3, the dots moving (${sn(d)})`);
+    await page.click('#scales [data-s="up"]'); await sleep(600);
+    d = await D(page);
+    ok(/(^|,)A3/.test(sn(d)) && /D♯4/.test(sn(d)) && /F4/.test(sn(d)) && !d.dotsMoving, `C Minor ↑: A3, D♯4, F4, settled (${sn(d)})`);
     await page.click('#beats'); await sleep(80);
     d = await D(page);
+    ok(await page.$eval('#scales', (e) => e.hidden), 'C the scale menu goes with it');
     ok(!d.cmp && !d.beatsOpen, 'C a tap on the badge ends it (and doesn\'t open it)');
     await page.click('#temper [data-t="et"]'); await until(() => window.resonateDebug().stage === 'et' && !window.resonateDebug().tempering);
     d = await pair('B3 F♯4');
