@@ -42,6 +42,11 @@
       #beats:not([data-open="1"]) { padding: 0; width: 36px; }
       #beats:not([data-open="1"]) .rest, #beats:not([data-open="1"]) b { display: none; }
       #beats:not([data-open="1"]) .lab { font-size: 0.9rem; letter-spacing: 0; }
+      #beats { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: manipulation; }
+      #beats[data-cmp="pick"] { animation: cmppick 1s ease-in-out infinite; border-color: #fff; }
+      #beats[data-cmp="run"], #beats[data-cmp="done"] { box-shadow: 0 0 0 2px #fff; }
+      @keyframes cmppick { 50% { box-shadow: 0 0 0 5px rgba(255,255,255,0.35); } }
+      @media (prefers-reduced-motion: reduce) { #beats[data-cmp="pick"] { animation: none; box-shadow: 0 0 0 3px rgba(255,255,255,0.5); } }
       canvas { transition: filter 0.8s ease; }
       #stage[data-locked] canvas { filter: grayscale(1) brightness(0.45); }
       #lock { position: absolute; inset: 0; background: rgba(10,10,24,0.35); opacity: 1; transition: opacity 0.45s ease; }
@@ -118,7 +123,7 @@
       <button id="notes" aria-pressed="false" aria-label="Find the notes">♪ Notes</button>
       <button id="zoom" aria-pressed="false" aria-label="Zoom in on the bridges" title="Zoom in on the bridges" hidden>🔍</button>
       <button id="info" aria-pressed="false" aria-label="Show the numbers" class="mono">123</button>
-      <span id="version" class="mono">v138</span>
+      <span id="version" class="mono">v139</span>
     </header>
     <div id="stage" data-locked="1">
       <canvas id="cv"></canvas>
@@ -140,6 +145,6 @@
         </div>
       </div>
     </div>
-    <script type="module" src="harp.js?v=138"></script>
+    <script type="module" src="harp.js?v=139"></script>
   </body>
 </html>

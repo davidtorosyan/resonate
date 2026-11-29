@@ -202,6 +202,7 @@ function pluck(i, { level = 1, log = true } = {}) {
   src.onended = () => { for (const [k, v] of voices) if (v.src === src) voices.delete(k); };
   const kept = partials(f, x, a.sampleRate).filter(([n, v]) => n <= 16 && Math.abs(v) > 0.02 * Math.abs(Math.sin(n * Math.PI * PLUCK_AT) / n ** 1.6)).map(([n]) => n);
   if (log) plucks.push({ i, f, x, kept, at: performance.now() });
+  if (log && cmp?.phase === "pick") cmpRun(i);
   if (log && x == null && S.notes) { S.strings[i].heard = S.strings[i].L; tick(); }   // played open at this length with ♪ Notes on: it may be named
   if (plucks.length > 24) plucks.shift();
   // the string's motion: its first harmonics' shapes, slowed down
@@ -215,6 +216,7 @@ function pluck(i, { level = 1, log = true } = {}) {
 // ---------- ■: every string damped at once, with the clink of hands closing on them ----------
 let clinks = 0;
 function stopAll() {
+  cmpEnd();
   const a = audio(), t = a.currentTime;
   for (const [i, v] of voices) { try { v.g.gain.setTargetAtTime(0, t + 0.01, 0.025); v.src.stop(t + 0.3); } catch {} voices.delete(i); }
   // the clink: a few short metallic partials and a tick of noise
@@ -325,7 +327,44 @@ function showBeats() {
     else if (performance.now() - quietSince >= 2000) { quietFor = p2.at; clearInterval(beatsPoll); beatsPoll = 0; showBeats(); }
   }, 250);
 }
-$("beats").addEventListener("click", () => { S.beatsOpen = !S.beatsOpen; save(); showBeats(); });
+// Held (v139): compare. The next string played is the reference; every other string is then plucked with it in turn,
+// and each one's beats against it show above its name, coloured as the badge. A tap on the badge, ■, a preset, a string
+// removed end it; a bridge moved later re-reads its number (the chips are worked out from the lengths as drawn).
+let cmp = null;                    // { phase: "pick" | "run" | "done", ref, seen: Set, gen }
+let cmpGen = 0, beatsHold = 0, beatsHeld = false;
+const hueOf = (d) => Math.round(135 * (1 - Math.min(1, d / 12)));
+function cmpEnd() { if (!cmp) return; cmp = null; cmpGen++; $("beats").dataset.cmp = ""; showBeats(); tick(); }
+function cmpStart() {
+  if (locked || demo || S.strings.length < 2) return;
+  cmpGen++; cmp = { phase: "pick", ref: -1, seen: new Set(), gen: cmpGen };
+  $("beats").dataset.cmp = "pick"; showBeats(); tick();
+}
+async function cmpRun(ref) {
+  const gen = cmp.gen;
+  cmp.phase = "run"; cmp.ref = ref; $("beats").dataset.cmp = "run";
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  await wait(900);
+  for (let j = 0; j < S.strings.length; j++) {
+    if (!cmp || cmp.gen !== gen) return;
+    if (j === cmp.ref) continue;
+    pluck(cmp.ref, { level: 0.7 }); pluck(j);
+    cmp.seen.add(j); tick();
+    await wait(CMP_GAP);
+  }
+  if (cmp && cmp.gen === gen) { cmp.phase = "done"; $("beats").dataset.cmp = "done"; }
+}
+let CMP_GAP = 1500;
+$("beats").addEventListener("pointerdown", () => {
+  beatsHeld = false; clearTimeout(beatsHold);
+  beatsHold = setTimeout(() => { beatsHeld = true; navigator.vibrate?.(15); cmpStart(); }, 500);
+});
+for (const ev of ["pointerup", "pointercancel", "pointerleave"]) $("beats").addEventListener(ev, () => clearTimeout(beatsHold));
+$("beats").addEventListener("contextmenu", (e) => e.preventDefault());
+$("beats").addEventListener("click", () => {
+  if (beatsHeld) { beatsHeld = false; return; }
+  if (cmp) { cmpEnd(); return; }
+  S.beatsOpen = !S.beatsOpen; save(); showBeats();
+});
 
 // ---------- drawing ----------
 const vib = [];
@@ -394,7 +433,10 @@ function draw() {
     cx.fillStyle = fixedOn(i) ? "#6b6488" : drags.has("b" + i) ? "#c58cff" : "#a64fff";
     cx.strokeStyle = "rgba(255,255,255,0.7)"; cx.lineWidth = 1.5;
     cx.beginPath(); cx.arc(e.x, e.y, 9, 0, 7); cx.fill(); cx.stroke();
-    if (fixedOn(i) || flashOf(s, now) > 0) drawTag(i, fixedOn(i) ? s.fixed : nameOf(s.L), flashOf(s, now));
+    if (fixedOn(i) || flashOf(s, now) > 0 || (cmp && cmp.phase !== "pick")) {
+      const q = drawTag(i, fixedOn(i) ? s.fixed : nameOf(s.L), flashOf(s, now));
+      if (cmp && (i === cmp.ref || cmp.seen.has(i))) drawCmp(i, q);
+    }
     else if (glowing(i) || s.sparkle) {
       const q = tagPt(i), ph = (now % 1600) / 1600, pulse = 0.5 + 0.5 * Math.sin(ph * 2 * Math.PI);
       const gr = cx.createRadialGradient(q.x, q.y, 0, q.x, q.y, 18 + 4 * pulse);
@@ -442,6 +484,23 @@ function drawTag(i, t, k = 0) {
   cx.fillStyle = `rgb(${mix(233, 255)},${mix(196, 255)},${mix(106, 255)})`;
   cx.beginPath(); cx.roundRect ? cx.roundRect(q.x - w / 2, q.y - h / 2, w, h, h / 2) : cx.rect(q.x - w / 2, q.y - h / 2, w, h); cx.fill();
   cx.fillStyle = "#1b1838"; cx.textAlign = "center"; cx.textBaseline = "middle"; cx.fillText(t, q.x, q.y + 0.5); cx.textBaseline = "alphabetic";
+  return { x: q.x, y: q.y, w, h };
+}
+// compare: a string's beats against the reference, in a chip above its name (the reference's own: "ref")
+function cmpText(i) {
+  if (i === cmp.ref) return { t: "ref", h: null };
+  const b = beatOf(freqOf(cmp.ref), freqOf(i));
+  if (!b) return { t: "–", h: null };
+  const d = b.d < 0.05 ? 0 : b.d;
+  return { t: d === 0 ? "0" : d < 10 ? d.toFixed(1) : String(Math.round(d)), h: hueOf(d), d: b.d };
+}
+function drawCmp(i, q) {
+  const { t, h } = cmpText(i);
+  cx.font = "700 12px ui-monospace, SF Mono, monospace";
+  const w = Math.max(26, cx.measureText(t).width + 12), ht = 18, y = q.y - q.h / 2 - ht / 2 - 3;
+  cx.fillStyle = h == null ? (i === cmp.ref ? "rgba(255,255,255,0.9)" : "rgba(255,255,255,0.15)") : `hsl(${h} 70% 42%)`;
+  cx.beginPath(); cx.roundRect ? cx.roundRect(q.x - w / 2, y - ht / 2, w, ht, ht / 2) : cx.rect(q.x - w / 2, y - ht / 2, w, ht); cx.fill();
+  cx.fillStyle = i === cmp.ref ? "#1b1838" : "#fff"; cx.textAlign = "center"; cx.textBaseline = "middle"; cx.fillText(t, q.x, y + 0.5); cx.textBaseline = "alphabetic";
 }
 const flashAt = new WeakMap();     // string → when a chord button plucked it
 const FLASH_MS = 900;
@@ -588,6 +647,7 @@ function moveString(from, to) {
   voices.clear(); for (const [k, v] of nv) voices.set(k, v);
   if (S.pendant) S.pendant.s = inv[S.pendant.s];
   for (const p of plucks) if (inv[p.i] != null) p.i = inv[p.i];
+  if (cmp) { if (cmp.ref >= 0) cmp.ref = inv[cmp.ref]; cmp.seen = new Set([...cmp.seen].map((k) => inv[k])); }
   save();
 }
 
@@ -605,6 +665,7 @@ function hideRemove() { $("remove").style.display = "none"; removing = -1; }
 $("remove").addEventListener("click", () => { const i = removing; hideRemove(); removeString(i); });
 function removeString(i) {
   if (i < 0 || S.strings.length < 2) return;
+  cmpEnd();
   stopVoice(i);
   const nv = [...voices].filter(([k]) => k !== i).map(([k, v]) => [k > i ? k - 1 : k, v]);
   voices.clear(); for (const [k, v] of nv) voices.set(k, v);
@@ -676,6 +737,7 @@ const TUNINGS = {
 const NEXT = { one: "penta", two: "penta", penta: "pyth", pyth: "et", mean: "et" };
 function applyPreset(v) {
   stopDemo(false);
+  cmpEnd();
   for (const i of [...voices.keys()]) stopVoice(i);
   vib.length = 0;
   if (v === "reset") S = { ...DEFAULT(), snap: S.snap, info: S.info, notes: S.notes };
@@ -926,6 +988,7 @@ probe();
 
 window.resonateDebug = () => ({
   state: JSON.parse(JSON.stringify(S)), freqs: S.strings.map((_, i) => freqOf(i)), plucks: plucks.map((p) => ({ ...p })),
+  cmp: cmp && { phase: cmp.phase, ref: cmp.ref, seen: [...cmp.seen].sort((a, b) => a - b), chips: S.strings.map((_, i) => (i === cmp.ref || cmp.seen.has(i) ? cmpText(i) : null)) }, cmpGap: (v) => { CMP_GAP = v; },
   land: G?.land, span: G?.span, beats: $("beats").textContent, beatsOpen: !!S.beatsOpen, beatsLevel: $("beats").dataset.level || null, beatsD: $("beats").dataset.d === undefined || $("beats").dataset.d === "" ? null : +$("beats").dataset.d, pt: (i, a) => pt(i, a), dock: G && { ...G.dock },
   audio: ac?.state || null, lens: !!G?.lens, flash: S.strings.map((x) => flashOf(x, performance.now()) > 0), frac, clinks, locked, bin: () => binPt(), binHot: !!gripOff && drags.get("g") != null, glows: S.strings.map((_, i) => glowing(i)), tag: (i) => tagPt(i), fixed: S.strings.map((x) => x.fixed || null), stage: stageOf(), demo: demo && (demo.to.key || (demo.step ? "step" : demo.to.n === 6 ? "penta" : demo.to.n === 13 ? "pyth" : String(demo.to.n))), chain: chainCount(), tempering, setL: (i, L) => { S.strings[i].L = L; draw(); }, noteOf: (L) => noteOf(L), demoLog: demoLog.map((x) => ({ ...x })), speed: (v) => { demoSpeed = v; }, lockShown: !$("lock").hidden && !$("lock").classList.contains("out"), grip: (i) => gripOf(i),
   ending: (f) => { makeCtx(); const d = buffer(f, null).getChannelData(0), n = d.length, w = Math.round(n * 0.01); let pk = 0, e = 0; for (let k = 0; k < n; k++) pk = Math.max(pk, Math.abs(d[k])); for (let k = n - w; k < n; k++) e = Math.max(e, Math.abs(d[k])); return { dur: n / ac.sampleRate, peak: pk, end: e / pk }; }, voices: voices.size, partials: (f, x) => partials(f, x, 48000),
