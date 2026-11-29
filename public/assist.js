@@ -14,8 +14,8 @@
 // their `device_commands` row. Only for a signed-in, approved account whose data is on this
 // device and whose sync is on (as sync.js); nothing at all otherwise.
 
-import { supabase, savedUser } from "./auth.js?v=139";
-import { activeSpace } from "./space.js?v=139";
+import { supabase, savedUser } from "./auth.js?v=140";
+import { activeSpace } from "./space.js?v=140";
 
 const SYNC_OFF = "resonate.sync.off";
 const DEVICE_KEY = "resonate.device"; // { id, name }
