@@ -338,7 +338,7 @@ const hueOf = (d) => Math.round(135 * (1 - Math.min(1, d / 12)));
 function cmpEnd() { if (!cmp) return; cmp = null; cmpGen++; $("beats").dataset.cmp = ""; showBeats(); showScales(); tick(); }
 function cmpStart() {
   if (locked || demo || S.strings.length < 2) return;
-  cmpGen++; cmp = { phase: "pick", ref: -1, seen: new Set(), gen: cmpGen };
+  cmpGen++; cmp = { phase: "pick", ref: -1, seen: new Set(), gen: cmpGen }; scale = null;
   $("beats").dataset.cmp = "pick"; showBeats(); tick();
 }
 async function cmpRun(ref) {
@@ -356,6 +356,11 @@ async function cmpRun(ref) {
   if (cmp && cmp.gen === gen) { cmp.phase = "done"; $("beats").dataset.cmp = "done"; }
 }
 let CMP_GAP = 1500;
+function cmpSkip() {
+  cmp.gen = ++cmpGen;              // the run's loop stops at its next step
+  S.strings.forEach((_, j) => { if (j !== cmp.ref) cmp.seen.add(j); });
+  cmp.phase = "done"; $("beats").dataset.cmp = "done"; tick();
+}
 $("beats").addEventListener("pointerdown", () => {
   beatsHeld = false; clearTimeout(beatsHold);
   beatsHold = setTimeout(() => { beatsHeld = true; navigator.vibrate?.(15); cmpStart(); }, 500);
@@ -364,6 +369,7 @@ for (const ev of ["pointerup", "pointercancel", "pointerleave"]) $("beats").addE
 $("beats").addEventListener("contextmenu", (e) => e.preventDefault());
 $("beats").addEventListener("click", () => {
   if (beatsHeld) { beatsHeld = false; return; }
+  if (cmp?.phase === "run") { cmpSkip(); return; }   // fast-forward: every number at once
   if (cmp) { cmpEnd(); return; }
   S.beatsOpen = !S.beatsOpen; save(); showBeats();
 });
@@ -495,7 +501,7 @@ function drawTag(i, t, k = 0) {
 // (the nearest string to each degree, in every octave the strings reach); a dot belongs to its degree, so changing the
 // scale glides it to that degree's new string.
 const SCALES = { major: [0, 2, 4, 5, 7, 9, 11], minor: [0, 2, 3, 5, 7, 8, 10], up: [0, 2, 3, 5, 7, 9, 11], down: [0, 2, 3, 5, 7, 8, 10] };
-let scale = "major", dotAt = [], dotsMoving = false;
+let scale = null, dotAt = [], dotsMoving = false;
 const dots = new Map();            // "octave:degree" → { x, y, a, tx, ty, on }
 let dotsT = 0;
 function scaleTargets() {

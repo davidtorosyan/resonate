@@ -351,6 +351,9 @@ async function main() {
     ok(await page.$eval('#scales', (e) => !e.hidden), 'C the scale menu shows under the badge');
     d = await D(page);
     const sn = (dd) => dd.scaleDots.map(([, i]) => dd.fixed[i]).sort().join();
+    ok(d.scale === null && d.scaleDots.length === 0, 'C no scale until one is picked');
+    await page.click('#scales [data-s="major"]'); await sleep(60);
+    d = await D(page);
     ok(d.scale === 'major' && d.scaleDots.length >= 7 && /A♯3/.test(sn(d)) && !/(^|,)A3/.test(sn(d)), `C Major from F♯3: A♯3, not A3 (${sn(d)})`);
     await page.click('#scales [data-s="minor"]'); await sleep(60);
     d = await D(page);
@@ -361,6 +364,17 @@ async function main() {
     await page.click('#beats'); await sleep(80);
     d = await D(page);
     ok(await page.$eval('#scales', (e) => e.hidden), 'C the scale menu goes with it');
+    // a tap on the badge while the run plays: every number at once
+    await page.evaluate(() => window.resonateDebug().cmpGap(1500));
+    await page.mouse.move(bb.x, bb.y); await page.mouse.down(); await sleep(650); await page.mouse.up(); await sleep(100);
+    await page.mouse.click(rp.x, rp.y); await sleep(1300);
+    await page.click('#beats'); await sleep(100);
+    d = await D(page);
+    ok(d.cmp?.phase === 'done' && d.cmp.seen.length === d.state.strings.length - 1 && d.cmp.chips.every((c) => c), `C a tap mid-run fast-forwards to every number (${d.cmp?.phase}, ${d.cmp?.seen.length})`);
+    const pl = d.plucks.length; await sleep(1800);
+    ok((await D(page)).plucks.length === pl, 'C … and plucks nothing more');
+    await page.click('#beats'); await sleep(80);
+    d = await D(page);
     ok(!d.cmp && !d.beatsOpen, 'C a tap on the badge ends it (and doesn\'t open it)');
     await page.click('#temper [data-t="et"]'); await until(() => window.resonateDebug().stage === 'et' && !window.resonateDebug().tempering);
     d = await pair('B3 F♯4');
