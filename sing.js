@@ -2,26 +2,26 @@
 // line with their lyrics; after a count-in you sing along, and each score
 // note is graded on the pitch you held during its own time slot (any octave).
 
-import { parseMusicXml, readScoreFile, notesForVerse, lyricLines } from "./musicxml.js?v=134";
-import { noteName as nameOf, BLACK, fold, median, centsLabel, transposeKey, keyName, spellTransposed } from "./music.js?v=134";
-import { openMic, createReader, soundGone, ANALYSIS_LAG, FFT_SIZE, MIN_RMS } from "./pitch.js?v=134";
-import { gradeTake, gradeLive, takeScore, timingTendency, MAX_SHIFT, GOOD_CENTS, OK_CENTS } from "./grade.js?v=134";
-import { analyzeLines, lineDelta, feedback, rhythmText, roundResult, runResult, securedText } from "./coach.js?v=134";
-import * as P from "./practice.js?v=134";
-import { knotsFromTaps, mergeKnots, makeTiming, splitPauses, MIN_GAP } from "./timing.js?v=134";
-import { startCapture, playVoice } from "./capture.js?v=134";
-import { loadPiano, pianoReady, playPiano, holdPiano, playClick, clickWave, CLICK_GAIN, scheduleAhead, keepAlive, ownContext, sleepAudio } from "./piano.js?v=134";
-import { makeFeatures, findClicks, tolOn, attackTimes, soundSpan } from "./rhythm.js?v=134";
-import * as TR from "./takerhythm.js?v=134";
-import * as E from "./ear.js?v=134";
-import { listSongs, getSong, addSong, persistent, getTake, putTake, putClip, getClip, listClips } from "./library.js?v=134";
-import { SAMPLES, songXml, songRev, songInfo } from "./catalog.js?v=134";
-import { forgetSong } from "./forget.js?v=134";
-import { activeProfile } from "./profiles.js?v=134";
-import { fitOptions, fitKey, fitToRange } from "./fit.js?v=134";
-import { DATA_KEYS } from "./space.js?v=134";
-import { spaceChanged } from "./nav.js?v=134";
-import { shareSong, takeStarted, lineDone, takeEnded, remote, paintRemote } from "./assist.js?v=134";
+import { parseMusicXml, readScoreFile, notesForVerse, lyricLines } from "./musicxml.js?v=135";
+import { noteName as nameOf, BLACK, fold, median, centsLabel, transposeKey, keyName, spellTransposed } from "./music.js?v=135";
+import { openMic, createReader, soundGone, ANALYSIS_LAG, FFT_SIZE, MIN_RMS } from "./pitch.js?v=135";
+import { gradeTake, gradeLive, takeScore, timingTendency, MAX_SHIFT, GOOD_CENTS, OK_CENTS } from "./grade.js?v=135";
+import { analyzeLines, lineDelta, feedback, rhythmText, roundResult, runResult, securedText } from "./coach.js?v=135";
+import * as P from "./practice.js?v=135";
+import { knotsFromTaps, mergeKnots, makeTiming, splitPauses, MIN_GAP } from "./timing.js?v=135";
+import { startCapture, playVoice } from "./capture.js?v=135";
+import { loadPiano, pianoReady, playPiano, holdPiano, playClick, clickWave, CLICK_GAIN, scheduleAhead, keepAlive, ownContext, sleepAudio } from "./piano.js?v=135";
+import { makeFeatures, findClicks, tolOn, attackTimes, soundSpan } from "./rhythm.js?v=135";
+import * as TR from "./takerhythm.js?v=135";
+import * as E from "./ear.js?v=135";
+import { listSongs, getSong, addSong, persistent, getTake, putTake, putClip, getClip, listClips } from "./library.js?v=135";
+import { SAMPLES, songXml, songRev, songInfo } from "./catalog.js?v=135";
+import { forgetSong } from "./forget.js?v=135";
+import { activeProfile } from "./profiles.js?v=135";
+import { fitOptions, fitKey, fitToRange } from "./fit.js?v=135";
+import { DATA_KEYS } from "./space.js?v=135";
+import { spaceChanged } from "./nav.js?v=135";
+import { shareSong, takeStarted, lineDone, takeEnded, remote, paintRemote } from "./assist.js?v=135";
 
 const $ = (id) => document.getElementById(id);
 const canvas = $("lane");
@@ -3207,10 +3207,23 @@ function labBounds(res) {
   const v = labVoiced(res);
   if (!v) return null;
   const sp = res.span, g = res.gateUntil ?? -Infinity;
-  const a = sp && sp[0] >= g - 0.05 && sp[0] < v[0] ? Math.min(v[0], sp[0]) : v[0], b = sp && sp[1] > v[1] ? Math.min(sp[1], v[1] + 1) : v[1];
+  const a = sp && sp[0] >= g - 0.05 && sp[0] < v[0] ? Math.max(v[0] - 0.6, sp[0]) : v[0], // (a cough long before you start isn't your start) b = sp && sp[1] > v[1] ? Math.min(sp[1], v[1] + 1) : v[1];
   return [Math.max(g, a - 0.4), b + 0.5];
 }
 const labSpan = (res) => res && labBounds(res);
+// Your attacks while you sang: only those with your voice on within 0.15 s after them (a noise, a breath, the room
+// before you start or after you stop isn't a syllable).
+function labAtt(res) {
+  if (!res?.att?.length) return [];
+  const g = res.gateUntil ?? -Infinity, v = res.frames.filter((f) => f.t >= g && f.midi != null).map((f) => f.t);
+  if (!v.length) return [];
+  return res.att.filter((t) => {
+    if (t < v[0] - 0.15 || t > v[v.length - 1]) return false;
+    let lo = 0, hi = v.length;
+    while (lo < hi) { const m = (lo + hi) >> 1; if (v[m] < t - 0.03) lo = m + 1; else hi = m; }
+    return lo < v.length && v[lo] <= t + 0.15;
+  });
+}
 const labTr = (ph) => (typeof transpose === "number" ? transpose : shifts[ph.j0] ?? 0);
 function labFacts(ph, res) {
   const lf = $("lab-line-facts"), yf = $("lab-you-facts");
@@ -3222,7 +3235,7 @@ function labFacts(ph, res) {
   if (run === "free") { yf.textContent = EAR.run.ready ? "Listening…" : "Mic…"; return; }
   if (run === "think") { yf.textContent = "…"; return; }
   if (!res) return;
-  const sn = sungNotes(res.frames, res.gateUntil, res.att);
+  const sn = sungNotes(res.frames, res.gateUntil, labAtt(res));
   if (!sn.length) { yf.textContent = "Didn't hear you"; return; }
   const parts = [];
   // the key: the line moved to where you sang it (sungKey) — "F (−3)", "A♭ (same)", an octave as 8vb / 8va, ¢ off it
@@ -3317,7 +3330,7 @@ function drawLab() {
     const ns = res.fit.ns, oct = 12 * Math.round((median(vs) - median(ns.map((n) => n.midi))) / 12);
     ghost = ns.map((n) => ({ t: n.t - from, d: n.d, midi: n.midi + oct }));
   }
-  labDraw($("lab-you"), { curve: curve.map((f) => ({ t: f.t - from, midi: f.midi })), ghost, ticks: (res?.att || []).map((t) => t - from), t0: 0, t1: Math.max(tEnd, run ? lineEnd : 0.5), mid: vs.length ? (slo + shi) / 2 : (lo + hi) / 2, px, h: H });
+  labDraw($("lab-you"), { curve: curve.map((f) => ({ t: f.t - from, midi: f.midi })), ghost, ticks: labAtt(res).map((t) => t - from), t0: 0, t1: Math.max(tEnd, run ? lineEnd : 0.5), mid: vs.length ? (slo + shi) / 2 : (lo + hi) / 2, px, h: H });
 }
 function renderLab() {
   if (!earActive()) return;
@@ -3340,7 +3353,7 @@ function renderLab() {
 async function labNotes() {
   const res = labRes();
   if (!res) return;
-  const sn = sungNotes(res.frames, res.gateUntil, res.att);
+  const sn = sungNotes(res.frames, res.gateUntil, labAtt(res));
   if (!sn.length) return;
   window.resonateSing?.beforeSound?.();
   earStop();
