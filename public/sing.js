@@ -2,26 +2,26 @@
 // line with their lyrics; after a count-in you sing along, and each score
 // note is graded on the pitch you held during its own time slot (any octave).
 
-import { parseMusicXml, readScoreFile, notesForVerse, lyricLines } from "./musicxml.js?v=135";
-import { noteName as nameOf, BLACK, fold, median, centsLabel, transposeKey, keyName, spellTransposed } from "./music.js?v=135";
-import { openMic, createReader, soundGone, ANALYSIS_LAG, FFT_SIZE, MIN_RMS } from "./pitch.js?v=135";
-import { gradeTake, gradeLive, takeScore, timingTendency, MAX_SHIFT, GOOD_CENTS, OK_CENTS } from "./grade.js?v=135";
-import { analyzeLines, lineDelta, feedback, rhythmText, roundResult, runResult, securedText } from "./coach.js?v=135";
-import * as P from "./practice.js?v=135";
-import { knotsFromTaps, mergeKnots, makeTiming, splitPauses, MIN_GAP } from "./timing.js?v=135";
-import { startCapture, playVoice } from "./capture.js?v=135";
-import { loadPiano, pianoReady, playPiano, holdPiano, playClick, clickWave, CLICK_GAIN, scheduleAhead, keepAlive, ownContext, sleepAudio } from "./piano.js?v=135";
-import { makeFeatures, findClicks, tolOn, attackTimes, soundSpan } from "./rhythm.js?v=135";
-import * as TR from "./takerhythm.js?v=135";
-import * as E from "./ear.js?v=135";
-import { listSongs, getSong, addSong, persistent, getTake, putTake, putClip, getClip, listClips } from "./library.js?v=135";
-import { SAMPLES, songXml, songRev, songInfo } from "./catalog.js?v=135";
-import { forgetSong } from "./forget.js?v=135";
-import { activeProfile } from "./profiles.js?v=135";
-import { fitOptions, fitKey, fitToRange } from "./fit.js?v=135";
-import { DATA_KEYS } from "./space.js?v=135";
-import { spaceChanged } from "./nav.js?v=135";
-import { shareSong, takeStarted, lineDone, takeEnded, remote, paintRemote } from "./assist.js?v=135";
+import { parseMusicXml, readScoreFile, notesForVerse, lyricLines } from "./musicxml.js?v=136";
+import { noteName as nameOf, BLACK, fold, median, centsLabel, transposeKey, keyName, spellTransposed } from "./music.js?v=136";
+import { openMic, createReader, soundGone, ANALYSIS_LAG, FFT_SIZE, MIN_RMS } from "./pitch.js?v=136";
+import { gradeTake, gradeLive, takeScore, timingTendency, MAX_SHIFT, GOOD_CENTS, OK_CENTS } from "./grade.js?v=136";
+import { analyzeLines, lineDelta, feedback, rhythmText, roundResult, runResult, securedText } from "./coach.js?v=136";
+import * as P from "./practice.js?v=136";
+import { knotsFromTaps, mergeKnots, makeTiming, splitPauses, MIN_GAP } from "./timing.js?v=136";
+import { startCapture, playVoice } from "./capture.js?v=136";
+import { loadPiano, pianoReady, playPiano, holdPiano, playClick, clickWave, CLICK_GAIN, scheduleAhead, keepAlive, ownContext, sleepAudio } from "./piano.js?v=136";
+import { makeFeatures, findClicks, tolOn, attackTimes, soundSpan } from "./rhythm.js?v=136";
+import * as TR from "./takerhythm.js?v=136";
+import * as E from "./ear.js?v=136";
+import { listSongs, getSong, addSong, persistent, getTake, putTake, putClip, getClip, listClips } from "./library.js?v=136";
+import { SAMPLES, songXml, songRev, songInfo } from "./catalog.js?v=136";
+import { forgetSong } from "./forget.js?v=136";
+import { activeProfile } from "./profiles.js?v=136";
+import { fitOptions, fitKey, fitToRange } from "./fit.js?v=136";
+import { DATA_KEYS } from "./space.js?v=136";
+import { spaceChanged } from "./nav.js?v=136";
+import { shareSong, takeStarted, lineDone, takeEnded, remote, paintRemote } from "./assist.js?v=136";
 
 const $ = (id) => document.getElementById(id);
 const canvas = $("lane");
@@ -3204,10 +3204,11 @@ function labVoiced(res) {
 }
 // (from the first sound at all — a consonant, a breath — when the recording says, 0.4 s before it; to 0.5 s past the last)
 function labBounds(res) {
+  // (the first sound at most 0.6 s before your first pitched one: a cough long before you start isn't your start)
   const v = labVoiced(res);
   if (!v) return null;
   const sp = res.span, g = res.gateUntil ?? -Infinity;
-  const a = sp && sp[0] >= g - 0.05 && sp[0] < v[0] ? Math.max(v[0] - 0.6, sp[0]) : v[0], // (a cough long before you start isn't your start) b = sp && sp[1] > v[1] ? Math.min(sp[1], v[1] + 1) : v[1];
+  const a = sp && sp[0] >= g - 0.05 && sp[0] < v[0] ? Math.max(v[0] - 0.6, sp[0]) : v[0], b = sp && sp[1] > v[1] ? Math.min(sp[1], v[1] + 1) : v[1];
   return [Math.max(g, a - 0.4), b + 0.5];
 }
 const labSpan = (res) => res && labBounds(res);
