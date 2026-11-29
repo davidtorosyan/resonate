@@ -7,14 +7,14 @@
 // them all. The conversions run one after another in the tray (tray.js: its queue), each row says
 // what its song is and where it is: "PDF only · 2d", "PDF · 2d" (converted), "queued", "converting
 // 3/7" — and, only when a newer engine would read it again, a quiet "v9 → v10" beside that.
-import { listSongs, addSong, addPdfSong, listPdfIds } from "../library.js?v=134";
-import { SAMPLES, songInfo } from "../catalog.js?v=134";
-import { readScoreFile, parseMusicXml } from "../musicxml.js?v=134";
-import { spaceChanged } from "../nav.js?v=134";
-import { forgetSong } from "../forget.js?v=134";
-import { titleFromFileName } from "../omr/importer.js?v=134";
-import { ENGINE_N } from "../omr/engine.js?v=134";
-import { ic, fic, esc, openOverlay, closeOverlay, overlayOpen } from "./chrome.js?v=134";
+import { listSongs, addSong, addPdfSong, listPdfIds } from "../library.js?v=135";
+import { SAMPLES, songInfo } from "../catalog.js?v=135";
+import { readScoreFile, parseMusicXml } from "../musicxml.js?v=135";
+import { spaceChanged } from "../nav.js?v=135";
+import { forgetSong } from "../forget.js?v=135";
+import { titleFromFileName } from "../omr/importer.js?v=135";
+import { ENGINE_N } from "../omr/engine.js?v=135";
+import { ic, fic, esc, openOverlay, closeOverlay, overlayOpen } from "./chrome.js?v=135";
 
 const SONG_KEY = "resonate.sing.song";
 const $ = (id) => document.getElementById(id);
