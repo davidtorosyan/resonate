@@ -3,7 +3,7 @@
 // engine's book after every finished page and the events shown). No DOM: the host page draws the
 // events (the Reader, omr/reader.js) and its own buttons.
 //
-//   import { createImporter } from './omr/importer.js?v=142';
+//   import { createImporter } from './omr/importer.js?v=143';
 //   const imp = createImporter({ onEvent, onLog, onState, onProgress, app: 'v80', spaceChanged });
 //   const job = await imp.pending();            // an unfinished import of this space, or null:
 //                                               //   { id, name, size, done, of, page, stuck: { s, page } | null, phase }
@@ -36,13 +36,13 @@
 // At most the page under way is read again. A job made by another engine (ENGINE) starts over from
 // the stored PDF.
 
-import { convertPdf, ENGINE, LOCK, BUSY, STEPS } from './omr.js?v=142';
-import { ENGINE_N } from './engine.js?v=142';
-import * as J from './jobs.js?v=142';
-import { readScoreFile, parseMusicXml } from '../musicxml.js?v=142';
-import { addSong, getSong, getPdf, replaceSong } from '../library.js?v=142';
-import { fixOmrScore, joinMovements } from './fixscore.js?v=142';
-import { activeSpace, dbName, knownDbs } from '../space.js?v=142';
+import { convertPdf, ENGINE, LOCK, BUSY, STEPS } from './omr.js?v=143';
+import { ENGINE_N } from './engine.js?v=143';
+import * as J from './jobs.js?v=143';
+import { readScoreFile, parseMusicXml } from '../musicxml.js?v=143';
+import { addSong, getSong, getPdf, replaceSong } from '../library.js?v=143';
+import { fixOmrScore, joinMovements } from './fixscore.js?v=143';
+import { activeSpace, dbName, knownDbs } from '../space.js?v=143';
 
 const LEFT = 'resonate.import.left'; // { id, stage, at }: the page was left (reload, navigation, hidden) in that stage — not a crash
 const WAIT_MS = 6000;                // a reload's old page releases the engine lock as it unloads
@@ -449,6 +449,7 @@ export function createImporter(opts = {}) {
       res = await convertPdf(bytes, {
         locked: true, previews: !plan, dir: `/files/omr-${job.id}`, signal: ctl.signal,
         onEvent, onBook, onLog, onProgress: host.onProgress,
+        onLang: (lang) => { job.lang = lang; }, // (kept with the job at its next sheet: a resume reads in it)
         ...(plan ? { resume: plan } : {}),
       });
     } catch (err) {
@@ -533,7 +534,7 @@ export function createImporter(opts = {}) {
     // A page skipped after it stopped the engine twice: drawn blank, so the engine leaves it out.
     const blank = (job.skip || []).filter((s) => !done.includes(s));
     onLog(`[resume] ${job.name}: ${done.length} of ${job.music.length} pages read${blank.length ? `; skipping page ${blank.map((s) => pageOf(job, s)).join(', ')}` : ''}`);
-    return { book: bytes ? bytes.slice(0) : null, music: job.music, done, blank, failed: job.failed || [], title: job.title, tempo: job.tempo };
+    return { book: bytes ? bytes.slice(0) : null, music: job.music, done, blank, failed: job.failed || [], title: job.title, tempo: job.tempo, lang: job.lang || null };
   }
 
   // MusicXML → cleaned, titled song in My songs (as pdf-import.js did before v81).
@@ -630,13 +631,13 @@ export function createImporter(opts = {}) {
 // nothing it does can fail the import (fingering.js fingerSong never throws; a module that didn't
 // load is only logged).
 function fingerLater(id) {
-  import('../fingering.js?v=142').then((m) => m.fingerSong(id)).catch((err) => console.info('fingering', err?.message || err));
+  import('../fingering.js?v=143').then((m) => m.fingerSong(id)).catch((err) => console.info('fingering', err?.message || err));
 }
 // A replaced song's fingering as assistants read it (assist.js: its score_fingering row, and this
 // device's marker of what it sent) was the old MusicXML's: it goes — the Score sends the new one when
 // it shows it. Best effort, as fingerLater: nothing it does can fail the import.
 function dropFingeringLater(id) {
-  import('../assist.js?v=142').then((m) => m.dropFingering(id)).catch((err) => console.info('fingering: drop', err?.message || err));
+  import('../assist.js?v=143').then((m) => m.dropFingering(id)).catch((err) => console.info('fingering: drop', err?.message || err));
 }
 
 // --- the song's title and key mode (moved from pdf-import.js in v81; tools/titlecases.cjs evaluates
@@ -703,6 +704,10 @@ function pickTitle(xml, fallback) {
       // Words (letters and digits not run together like "Blzmaj7", "C2"), not a publisher's line.
       if (s > size && /\p{L}{3}|^\d{2,}$/u.test(t) && !/\p{L}\d|\d\p{L}/u.test(t) && !NOT_TITLE.test(t) && t.length >= 2 && t.length <= 80) { size = s; best = t; }
     }
+  }
+  if (best && best === best.toUpperCase() && best !== best.toLowerCase() && !/^\p{L}{1,5}[!.]?$/u.test(best)) {
+    // An all-capitals title ("РОМАНС", "KILLING ME SOFTLY"): as a title reads elsewhere — capital first letters.
+    return best.toLowerCase().replace(/(^|[\s(«"-])(\p{L})/gu, (m, a, b) => a + b.toUpperCase());
   }
   return best || fallback;
 }

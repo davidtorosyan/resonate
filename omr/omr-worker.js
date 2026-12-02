@@ -6,11 +6,14 @@
 //        dir: the book's folder in /files (stable per import job: '/files/omr-<job>')
 //        trace: true → Audiveris's live trace (patch 0009, -Daudiveris.web.trace=web)
 //        book: a stored .omr to continue (a resumed import): put back at <dir>/score.omr and run on it
+//        lang: the OCR language this book was found to be in ('eng' | 'rus'), or null: found from the
+//              first page's words (a resumed import says it again: every page in one language)
 // out: { type: 'log', line }                       every line Java prints (and the worker's own)
 //      { type: 'engine', milestone, detail? }       real start-up milestones: fetch, jvm, start, font; the
 //                                                   latest one again with detail '↓ N MB' while files download
 //      { type: 'trace', block }                     one WebTrace block, as Java emitted it (omr/trace.js)
 //      { type: 'ocr', width, height, psm, words }   the OCR engine's words (boxes in the OCR image)
+//      { type: 'ocrlang', lang }                    the book's text language, once found ('eng' | 'rus')
 //      { type: 'book', s, bytes: ArrayBuffer }      the .omr right after sheet s was stored in it
 //      { type: 'export', at: 'book'|'sheet'|'write', s? }   export progress (End of Book, Loaded /sheet#N, Exporting)
 //      … then { type: 'done', mxls: [ArrayBuffer] } | { type: 'error', message }
@@ -76,7 +79,7 @@ async function run(job) {
   milestone('fetch');
   watchNet(true);
   // OCR engine first: its download/initialization overlaps Java's startup.
-  importScripts(`${job.base}ocr-engine.js?v=142`);
+  importScripts(`${job.base}ocr-engine.js?v=143`);
   self.OmrOcr.configure({ coreDir: `${job.base}tesseract`, tessdataPath: `${job.base}tessdata` });
   const ocrReady = self.OmrOcr.warmup('eng');
 
@@ -151,12 +154,43 @@ async function run(job) {
     });
   }
 
+  // The book's text language (Audiveris asks for English): Russian lyrics read as English come out as
+  // Latin nonsense ("Lle HOHb co no aei HaM"). The first call with enough words decides it for the book:
+  // in English, under 65% of its words of letters are in the English dictionary (English pages: 79–93%;
+  // a Russian romance: 44%) → the same image in Russian, kept if clearly better (that page: 74%). Said
+  // to the page once ('ocrlang'), so a resumed import reads its other pages in the same language.
+  let ocrLang = job.lang || null;
+  async function readText(args, lang) {
+    if (lang !== 'eng') return self.OmrOcr.recognize({ ...args, lang });
+    if (ocrLang) return self.OmrOcr.recognize({ ...args, lang: ocrLang });
+    let records = await self.OmrOcr.recognize({ ...args, lang: 'eng', stats: true });
+    const en = self.OmrOcr.lastStats || { letters: 0, dict: 0 };
+    if (en.letters < 12) return records; // (too few words to tell: the next call decides)
+    const enShare = en.dict / en.letters;
+    let pick = 'eng';
+    if (enShare < 0.65) {
+      try {
+        const rr = await self.OmrOcr.recognize({ ...args, lang: 'rus', stats: true });
+        const ru = self.OmrOcr.lastStats || { letters: 0, dict: 0 };
+        const ruShare = ru.dict / Math.max(1, ru.letters);
+        log(`[ocr] language: English ${Math.round(enShare * 100)}% of ${en.letters} words in its dictionary, Russian ${Math.round(ruShare * 100)}% of ${ru.letters}`);
+        if (ru.letters >= 8 && ruShare >= enShare + 0.15) { pick = 'rus'; records = rr; }
+      } catch (err) {
+        log(`[ocr] Russian unavailable: ${err && err.message || err}`);
+      }
+    }
+    ocrLang = pick;
+    log(`[ocr] the text is ${pick === 'rus' ? 'Russian' : 'English'}: every page read in it`);
+    post({ type: 'ocrlang', lang: pick });
+    return records;
+  }
+
   // Java native org.audiveris.omr.text.web.WebOCR.recognizeGray (see WebOCR.java).
   async function Java_org_audiveris_omr_text_web_WebOCR_recognizeGray(lib, gray, width, height, lang, psm, dpi) {
     try {
       const t0 = performance.now();
       const pixels = new Uint8Array(gray.buffer, gray.byteOffset, gray.length);
-      const records = await self.OmrOcr.recognize({ gray: pixels, width, height, lang, psm, dpi });
+      const records = await readText({ gray: pixels, width, height, psm, dpi }, lang);
       const words = [];
       if (records) {
         for (const l of records.split('\n')) {

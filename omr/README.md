@@ -8,6 +8,7 @@ Used by `pdf-import.html`. Everything runs client-side:
 | CheerpJ | WebAssembly JVM that runs the jars, loaded from `cjrtnc.leaningtech.com` | CheerpJ Community Edition — free for personal and non-business use |
 | `tesseract/` | [tesseract.js-core](https://github.com/naptha/tesseract.js-core) 6.1.2 (Tesseract OCR compiled to WebAssembly, with the legacy engine Audiveris needs) | Apache-2.0 |
 | `tessdata/eng.traineddata.gz` | Tesseract English model, tessdata 4.1.0 (legacy + LSTM) | Apache-2.0 |
+| `tessdata/rus.traineddata.gz` | Tesseract Russian model, [tessdata](https://github.com/tesseract-ocr/tessdata) (legacy + LSTM); fetched only for a book whose text reads as Russian | Apache-2.0 |
 | `fonts/Bravura.otf` | [Bravura](https://github.com/steinbergmedia/bravura) music font (Steinberg), the copy Audiveris ships in `res/`; handed to Java in memory | SIL Open Font License 1.1 (license text embedded in the font) |
 | `pdfjs/` | [pdf.js](https://github.com/mozilla/pdf.js) 6.5.438 | Apache-2.0 |
 | `pdfjs/wasm/` | pdf.js's image decoders for scanned PDFs, loaded on demand: JBIG2 (from PDFium), JPEG 2000 (OpenJPEG), color profiles (qcms), with JS fallbacks | BSD-3-Clause (PDFium), BSD-2-Clause (OpenJPEG), MIT (qcms); license files alongside |
@@ -28,7 +29,11 @@ Used by `pdf-import.html`. Everything runs client-side:
 3. Lyrics/text OCR: Audiveris calls `WebOCR.recognizeGray` (a Java `native` method) which CheerpJ
    routes to JavaScript in the same worker; `ocr-engine.js` runs it on the WebAssembly Tesseract exactly like
    Audiveris's `TesseractOrder` does natively (legacy engine, same page-segmentation modes,
-   word font attributes, baselines, symbol boxes).
+   word font attributes, baselines, symbol boxes). The language: Audiveris asks for English; the worker reads the
+   first page in English and, when under 65% of its words of letters are in Tesseract's English dictionary (English
+   pages 79–93%; Russian lyrics read as English — "Lle HOHb co no aei" — 44%), reads it again in Russian and keeps
+   Russian for the whole book when that's clearly better (≥ 15 points more); the page hears it (`ocrlang`) and a
+   resumed import passes it back.
 4. Live trace (engine patch 0009): with the Java property `audiveris.web.trace=web`, Audiveris calls
    `WebTrace.emit(String)` (a `native`, `Java_org_audiveris_omr_text_web_WebTrace_emit(lib, block)` in the worker — a
    plain synchronous function: an async native would suspend the Java thread) once per step per sheet and once per

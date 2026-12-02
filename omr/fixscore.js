@@ -14,9 +14,13 @@ export function fixOmrScore(xml, log = [], { tempo = null } = {}) {
   const changes = [];
   dropInserts(doc, changes);
   refrainLines(doc, changes);
+  shiftedVerses(doc, changes);
   foldSparseVerses(doc, changes);
+  cyrillicLyrics(doc, changes);
+  chordWords(doc, changes);
   restoreTempo(doc, log, changes, tempo);
   unifyKeySignatures(doc, changes);
+  keyboardClefs(doc, changes);
   unifyOctaveClefs(doc, changes);
   markUnmarkedTuplets(doc, changes);
   markTupletGroups(doc, changes);
@@ -254,6 +258,170 @@ function refrainLines(doc, changes) {
   if (moved.length) changes.push(`refrain lines between stacked verses → verse 1: ${moved.join("; ")}`);
 }
 
+// A system whose lyric lines start at verse 2: the engine numbers a system's lines top down, and a line
+// of no syllables above them — an accidental hanging low read as text (the Russian romance's
+// ". # _" beside "лу", a "‚" over "Бе-лой") — took number 1, so the system's verse 1 came out as verse
+// 2, its verse 2 as 3 ("Це" sung in verse 2, "Го" in a verse 3 of its own). First, a "syllable" with no
+// letter or digit (such a line's mark) goes; then per part and staff, a system of two lines or more, none
+// of them verse 1, while verse 1 has syllables elsewhere, has its numbers moved down so its first is 1.
+function shiftedVerses(doc, changes) {
+  const kid = (el, name) => { for (const c of el.children) if (c.nodeName === name) return c; return null; };
+  let marks = 0;
+  for (const l of [...doc.querySelectorAll("note > lyric")]) {
+    const t = kid(l, "text")?.textContent || "";
+    if (t.trim() && !/[\p{L}\p{N}]/u.test(t)) { l.remove(); marks++; }
+  }
+  if (marks) changes.push(`lyric marks with no letter dropped: ${marks}`);
+  const parts = [...doc.querySelectorAll("score-partwise > part")];
+  const all = parts.map((p) => [...p.children].filter((m) => m.nodeName === "measure"));
+  const start = (i) => i === 0 || all.some((ms) => ms[i]?.querySelector(':scope > print[new-system="yes"], :scope > print[new-page="yes"]'));
+  const moved = [];
+  parts.forEach((part, pi) => {
+    const ms = all[pi];
+    const lyricsOf = (m) => [...m.children].filter((n) => n.nodeName === "note")
+      .flatMap((n) => [...n.children].filter((l) => l.nodeName === "lyric" && kid(l, "text")).map((l) => ({ l, staff: kid(n, "staff")?.textContent || "1" })));
+    const ones = new Set(ms.flatMap(lyricsOf).filter((x) => (x.l.getAttribute("number") || "1") === "1").map((x) => x.staff));
+    let sys = [];
+    const flush = () => {
+      const byStaff = new Map();
+      for (const m of sys) for (const x of lyricsOf(m)) {
+        if (!byStaff.has(x.staff)) byStaff.set(x.staff, []);
+        byStaff.get(x.staff).push(x.l);
+      }
+      for (const [staff, ls] of byStaff) {
+        const nums = ls.map((l) => Number(l.getAttribute("number") || "1"));
+        if (!ones.has(staff) || nums.some((v) => !Number.isInteger(v))) continue;
+        const low = Math.min(...nums);
+        if (low <= 1 || new Set(nums).size < 2) continue; // (a lone line numbered 2 may be a verse 2 alone)
+        for (const l of ls) l.setAttribute("number", String(Number(l.getAttribute("number")) - (low - 1)));
+        moved.push(`${part.getAttribute("id")} m${sys[0].getAttribute("number")}–${sys[sys.length - 1].getAttribute("number")} (${low}… → 1…)`);
+      }
+    };
+    ms.forEach((m, i) => {
+      if (i > 0 && start(i)) { flush(); sys = []; }
+      sys.push(m);
+    });
+    flush();
+  });
+  if (moved.length) changes.push(`lyric lines numbered from 1 in their system: ${moved.join("; ")}`);
+}
+
+// Russian lyrics as the OCR reads them (in Russian: omr-worker.js finds the book's language): small
+// Cyrillic letters drawn like small capitals (м н т и п к) come out as capitals ("МЫТ", "НИ МИ НЯ МИ",
+// "дУ"), a Latin letter or a digit stands in for its Cyrillic twin ("K0" for "ко", "Kan" — "Как"
+// in English OCR), an accidental beside a syllable joins it ("#весь"). Only where the lyrics are mostly
+// Cyrillic, and only in a syllable with a Cyrillic letter or made of twins only: twins become Cyrillic;
+// the middle or end of a word goes small, a word's start all in capitals too — its first letter
+// capital when it starts the verse or a sentence (after . ! ? …) —, a capital after a word's first
+// letter goes small, a one-letter word mid-sentence too; marks before the first letter go, and a
+// syllable with no letter at all is dropped.
+const CYR = /[Ѐ-ӿ]/;
+const TWIN = { A: "А", a: "а", B: "В", C: "С", c: "с", E: "Е", e: "е", H: "Н", K: "К", k: "к", M: "М", O: "О", o: "о",
+  P: "Р", p: "р", T: "Т", X: "Х", x: "х", y: "у", Y: "У", "0": "о", "3": "з", "6": "б" };
+function cyrillicLyrics(doc, changes) {
+  const kid = (el, name) => { for (const c of el.children) if (c.nodeName === name) return c; return null; };
+  const lyrics = [...doc.querySelectorAll("note > lyric")].filter((l) => kid(l, "text"));
+  let cyr = 0, lat = 0;
+  for (const l of lyrics) for (const ch of kid(l, "text").textContent) { if (CYR.test(ch)) cyr++; else if (/[A-Za-z]/.test(ch)) lat++; }
+  if (cyr < 20 || cyr < 2 * lat) return;
+  const byVerse = new Map();
+  for (const l of lyrics) {
+    const v = l.getAttribute("number") || "1";
+    if (!byVerse.has(v)) byVerse.set(v, []);
+    byVerse.get(v).push(l);
+  }
+  let fixed = 0, dropped = 0;
+  for (const ls of byVerse.values()) {
+    let prev = null; // the verse's previous syllable as it now reads ("" at the verse's start)
+    for (const l of ls) {
+      const t = kid(l, "text"), before = t.textContent;
+      let w = before;
+      const twinsOnly = /^[^\p{L}\d]*[ABCEHKMOPTXYacekopxy036]+[^\p{L}\d]*$/u.test(w) && /\p{L}/u.test(w) && w.replace(/[^\p{L}]/gu, "").length >= 2;
+      if (CYR.test(w) || twinsOnly) {
+        w = w.replace(/[A-Za-z036]/g, (c, i) => {
+          if (!(c in TWIN)) return c;
+          if (/\d/.test(c)) return /\p{L}/u.test(w[i - 1] || "") || /\p{L}/u.test(w[i + 1] || "") ? TWIN[c] : c;
+          return TWIN[c];
+        });
+        w = w.replace(/^[^\p{L}«"„“(]+(?=\p{L})/u, ""); // ("#весь", "[ла", "'бе")
+        const letters = w.replace(/[^\p{L}]/gu, "");
+        const upper = (x) => x === x.toUpperCase() && x !== x.toLowerCase();
+        const syl = kid(l, "syllabic")?.textContent || "single";
+        const sentence = prev === null || /[.!?…]["»”)]*$/.test(prev);
+        if (syl === "middle" || syl === "end") w = w.toLowerCase(); // (no capital inside a word)
+        else if (letters.length >= 2 && upper(letters)) { // a word's start all in capitals: "НОЧЬ" → "ночь"
+          w = w.toLowerCase();
+          if (sentence) w = w.replace(/\p{L}/u, (c) => c.toUpperCase());
+        } else if (letters.length >= 2 && /\p{Lu}/u.test(letters.slice(1))) { // "дУ", "ВТо": the first letter as read
+          w = w.replace(/\p{L}+/u, (x) => x[0] + x.slice(1).toLowerCase());
+        } else if (letters.length === 1 && upper(letters) && !sentence) w = w.toLowerCase(); // "И", "Я" mid-sentence
+      }
+      if (!/[\p{L}\d]/u.test(w)) { l.remove(); dropped++; continue; }
+      if (w !== before) { t.textContent = w; fixed++; }
+      prev = w;
+    }
+  }
+  if (fixed || dropped) changes.push(`Russian lyrics: ${fixed} syllables tidied (letters, capitals), ${dropped} marks dropped`);
+}
+
+// Chord names read as words: the OCR reading Russian has no Latin letters, so "Cm7" above the voice
+// comes out "Сm7", "Ст", "СшБ" (Cm6), "67" (G7) — and English OCR makes "Cmﬁ", "CmG" of a Cm6 —, which
+// the engine leaves as text over the staff (drawn by the Score; no chord). A direction made of one
+// such word that reads as a chord once its look-alikes are mapped (Cyrillic С А В Е Н → C A B E H; т ш
+// п м → m; б Б G ﬁ → 6 after the root; a 6 as the root → G, only when the score has another chord name)
+// becomes a <harmony> there.
+const CHORD_TWIN = { "А": "A", "В": "B", "С": "C", "Е": "E", "Н": "H", "а": "a", "в": "b", "с": "c", "е": "e" };
+const CHORD_KIND = { "": "major", m: "minor", "7": "dominant", m7: "minor-seventh", maj7: "major-seventh", M7: "major-seventh",
+  "6": "major-sixth", m6: "minor-sixth", dim: "diminished", dim7: "diminished-seventh", "+": "augmented", aug: "augmented",
+  "9": "dominant-ninth", m9: "minor-ninth", sus: "suspended-fourth", sus4: "suspended-fourth", sus2: "suspended-second", "7sus4": "suspended-fourth" };
+function readChord(text, sixIsG) {
+  let t = text.trim().replace(/…|\.+$/g, "");
+  if (!t || t.length > 8) return null;
+  let root = t[0];
+  root = CHORD_TWIN[root] || root;
+  if (root === "6" && sixIsG) root = "G";
+  if (!/^[A-G]$/.test(root)) return null;
+  let rest = t.slice(1);
+  let alter = 0;
+  if (/^[#♯]/.test(rest)) { alter = 1; rest = rest.slice(1); } else if (/^[b♭]/.test(rest) && rest !== "b") { alter = -1; rest = rest.slice(1); }
+  rest = rest.replace(/[тшпм]/g, "m").replace(/[бБGﬁ]/g, "6").replace(/[зЗ]/g, "3");
+  if (!(rest in CHORD_KIND)) return null;
+  return { root, alter, kind: CHORD_KIND[rest], text: rest };
+}
+function chordWords(doc, changes) {
+  const kid = (el, name) => { for (const c of el.children) if (c.nodeName === name) return c; return null; };
+  const words = (d) => {
+    const types = [...d.children].filter((c) => c.nodeName === "direction-type");
+    if (types.length !== 1) return null;
+    const ws = [...types[0].children];
+    return ws.length === 1 && ws[0].nodeName === "words" ? ws[0].textContent : null;
+  };
+  const dirs = [...doc.querySelectorAll("measure > direction")].filter((d) => words(d) != null);
+  // A 6 is a G only in a score that names chords: another chord here, or one the engine read.
+  const sixIsG = doc.querySelector("harmony") != null || dirs.some((d) => { const c = readChord(words(d), false); return c; });
+  const made = [];
+  for (const d of dirs) {
+    const c = readChord(words(d), sixIsG);
+    if (!c) continue;
+    const h = doc.createElement("harmony");
+    h.setAttribute("print-frame", "no");
+    const root = doc.createElement("root");
+    const step = doc.createElement("root-step");
+    step.textContent = c.root;
+    root.appendChild(step);
+    if (c.alter) { const a = doc.createElement("root-alter"); a.textContent = String(c.alter); root.appendChild(a); }
+    h.appendChild(root);
+    const kind = doc.createElement("kind");
+    kind.setAttribute("text", c.text);
+    kind.textContent = c.kind;
+    h.appendChild(kind);
+    for (const name of ["offset", "staff"]) { const e = kid(d, name); if (e) h.appendChild(e.cloneNode(true)); }
+    made.push(`${words(d)}→${c.root}${c.alter > 0 ? "♯" : c.alter < 0 ? "♭" : ""}${c.text}`);
+    d.replaceWith(h);
+  }
+  if (made.length) changes.push(`chord names read as words: ${made.join(", ")}`);
+}
+
 // Lyric lines that hold only a few syllables are OCR artifacts:
 // - part of a lyric line read slightly below its staff line, so numbered 2 — it belongs to the
 //   main verse wherever that verse has no syllable ("See, | people get mean when the chips are down");
@@ -437,16 +605,23 @@ function unifyKeySignatures(doc, changes) {
     read.forEach((_, s) => nz(s).forEach((k) => popular.set(k, (popular.get(k) || 0) + 1)));
     if (!popular.size) return null; // a song in C
     const mixed = (s) => { const n = nz(s).length; return n > 0 && n < act.length; };
-    // Several staves that agree on every segment: nothing was missed (or nothing can be told apart).
-    if (act.length > 1 && !read.some((_, s) => mixed(s))) return null;
+    // The staves that wrote a key where segment s starts mid-system (none at a system's start).
+    const writtenMid = (s) => systemStart(bounds[s]) ? [] : act.filter((li) => keyFor(parts[lanes[li].p][bounds[s]], lanes[li].st) !== null);
+    const lone = (s) => { const w = writtenMid(s).length; return w > 0 && 2 * w < act.length; };
+    // Several staves that agree on every segment: nothing was missed (or nothing can be told apart) —
+    // unless one staff alone wrote a key mid-system (below).
+    if (act.length > 1 && !read.some((_, s) => mixed(s) || lone(s))) return null;
     // Resolve each segment. A key written mid-system is read beyond the system's header
     // (accidentals before a change): what was written there wins over staves that kept
-    // the old key.
+    // the old key — when at least half the staves wrote it: a key change is engraved on every
+    // staff, and one staff of three writing one alone is a cluster of accidentals read as a key
+    // (the Russian romance's ♭ ♮ at a bar's start in the piano's right hand: "1 flat", which
+    // this then gave the voice and the left hand too).
     const resolved = read.map((_, s) => {
       const i0 = bounds[s];
       if (!systemStart(i0)) {
-        const w = act.filter((li) => keyFor(parts[lanes[li].p][i0], lanes[li].st) !== null).map((li) => spelled[li][i0]);
-        if (w.length) {
+        const w = writtenMid(s).map((li) => spelled[li][i0]);
+        if (w.length && 2 * w.length >= act.length) {
           const c = new Map();
           for (const k of w) c.set(k, (c.get(k) || 0) + 1);
           return [...c].sort((a, b) => b[1] - a[1])[0][0];
@@ -562,6 +737,118 @@ function setKey(doc, measure, fifths) {
   key.append(f);
   const after = [...at.children].filter((c) => ["footnote", "level", "divisions"].includes(c.nodeName)).pop();
   at.insertBefore(key, after ? after.nextSibling : at.firstChild);
+}
+
+// A keyboard part (two staves or more: a piano, an organ) is written in plain treble and bass clefs
+// only — never a C clef, a baritone F clef, a treble on line 1 or an octave clef (octaves are
+// lines over the notes). Any other clef the engine wrote there is a misread of a faint or broken
+// one (the Russian romance's scan: a treble clef touching the brace read as an alto C clef, the
+// treble clef a left hand switches to mid-bar as an F clef on line 3, and patch 0006 gave a bass clef
+// an 8 below on a 0.07 guess — each put a stretch of a hand a step, a sixth or an octave off). The
+// misread sign can't be trusted (Piano Man's left hand at a system's start: a bass clef read as a treble
+// 8va), so what the engraving allows decides: a clef at a system's start restates the clef the staff had
+// (the first system: treble above, bass below); a clef within a system is a change, so it's the other
+// plain clef than the one in effect.
+// The notes it governs move by the difference: step and octave, their alteration again from the key,
+// a printed accidental, or one printed earlier in the bar on that staff (a tie's continuation keeps
+// its start's).
+const CLEF_REF = { G: 32, F: 24, C: 28 }; // the sign's note (G4, F3, C4) as a diatonic number (octave × 7 + step)
+const STEPS7 = "CDEFGAB";
+const ACC_ALTER = { sharp: 1, flat: -1, natural: 0, "double-sharp": 2, "sharp-sharp": 2, "flat-flat": -2, "natural-sharp": 1, "natural-flat": -1 };
+function keyboardClefs(doc, changes) {
+  const kid = (el, name) => { for (const c of el.children) if (c.nodeName === name) return c; return null; };
+  const bottom = (sign, line, oct) => CLEF_REF[sign] - 2 * (line - 1) + 7 * oct;
+  const plain = (sign) => sign === "G" ? { sign: "G", line: 2 } : { sign: "F", line: 4 };
+  const out = [];
+  for (const part of doc.querySelectorAll("score-partwise > part")) {
+    const measures = [...part.children].filter((m) => m.nodeName === "measure");
+    if (!measures.some((m) => Number(m.querySelector(":scope > attributes > staves")?.textContent || 1) > 1)) continue;
+    const all = [...doc.querySelectorAll("score-partwise > part")].map((p) => [...p.children].filter((m) => m.nodeName === "measure"));
+    const systemStart = (mi) => mi === 0 || all.some((ms) => ms[mi]?.querySelector(':scope > print[new-system="yes"], :scope > print[new-page="yes"]'));
+    const clefs = [];
+    measures.forEach((m, mi) => {
+      const played = new Set(); // staves with a note so far in the bar (a staff's clef before its first: a header)
+      for (const el of m.children) {
+        if (el.nodeName === "note") played.add(Number(kid(el, "staff")?.textContent || 1));
+        if (el.nodeName !== "attributes") continue;
+        for (const c of el.children) {
+          if (c.nodeName !== "clef") continue;
+          const staff = Number(c.getAttribute("number") || 1);
+          clefs.push({ el: c, mi, staff, sign: kid(c, "sign")?.textContent, header: !played.has(staff) && systemStart(mi),
+            line: Number(kid(c, "line")?.textContent || 0), oct: Number(kid(c, "clef-octave-change")?.textContent || 0) });
+        }
+      }
+    });
+    const odd = (c) => !((c.sign === "G" && c.line === 2 && !c.oct) || (c.sign === "F" && c.line === 4 && !c.oct)) && CLEF_REF[c.sign];
+    if (!clefs.some(odd)) continue;
+    // The clef each odd one becomes, in order (a fixed one is the clef in effect for the next).
+    const fix = new Map();
+    const now = new Map(); // staff → the plain sign in effect
+    for (const c of clefs) {
+      if (!odd(c)) { now.set(c.staff, c.sign); continue; }
+      const before = now.get(c.staff) || (c.staff === 1 ? "G" : "F");
+      const to = c.header ? plain(before) : plain(before === "G" ? "F" : "G");
+      now.set(c.staff, to.sign);
+      fix.set(c.el, { from: c, to, delta: bottom(to.sign, to.line, 0) - bottom(c.sign, c.line, c.oct) });
+      out.push(`${part.getAttribute("id")} m${measures[c.mi].getAttribute("number")} staff ${c.staff} ${c.sign}${c.line}${c.oct ? (c.oct > 0 ? "8va" : "8vb") : ""} → ${to.sign}${to.line}`);
+    }
+    // The notes, in order, each staff with the shift of the clef governing it.
+    const delta = new Map(), keys = new Map(), carried = new Map(); // staff → steps; staff → fifths; staff|step|oct → alter
+    let moved = 0;
+    for (const m of measures) {
+      const inBar = new Map();
+      for (const el of m.children) {
+        if (el.nodeName === "attributes") {
+          for (const k of el.children) {
+            if (k.nodeName === "key") {
+              const f = Number(kid(k, "fifths")?.textContent);
+              if (!Number.isFinite(f)) continue;
+              const n = k.getAttribute("number");
+              if (n) keys.set(Number(n), f); else { for (const st of [1, 2, 3, 4]) keys.set(st, f); }
+            } else if (k.nodeName === "clef") {
+              const st = Number(k.getAttribute("number") || 1), f = fix.get(k);
+              delta.set(st, f ? f.delta : 0);
+              if (f) {
+                kid(k, "sign").textContent = f.to.sign;
+                kid(k, "line").textContent = String(f.to.line);
+                kid(k, "clef-octave-change")?.remove();
+              }
+            }
+          }
+          continue;
+        }
+        if (el.nodeName !== "note") continue;
+        const st = Number(kid(el, "staff")?.textContent || 1), d = delta.get(st) || 0;
+        const pitch = kid(el, "pitch"), rest = kid(el, "rest");
+        if (!d) continue;
+        if (rest) {
+          const ds = kid(rest, "display-step"), dO = kid(rest, "display-octave");
+          if (ds && dO) { const v = Number(dO.textContent) * 7 + STEPS7.indexOf(ds.textContent) + d; ds.textContent = STEPS7[((v % 7) + 7) % 7]; dO.textContent = String(Math.floor(v / 7)); }
+          continue;
+        }
+        if (!pitch) continue;
+        const step = kid(pitch, "step"), octave = kid(pitch, "octave");
+        const v = Number(octave.textContent) * 7 + STEPS7.indexOf(step.textContent) + d;
+        const ns = STEPS7[((v % 7) + 7) % 7], no = Math.floor(v / 7);
+        step.textContent = ns; octave.textContent = String(no);
+        const at = `${st}|${ns}|${no}`;
+        const acc = kid(el, "accidental")?.textContent;
+        const tieStop = [...el.children].some((t) => t.nodeName === "tie" && t.getAttribute("type") === "stop");
+        let alter;
+        if (acc in ACC_ALTER) { alter = ACC_ALTER[acc]; inBar.set(at, alter); }
+        else if (inBar.has(at)) alter = inBar.get(at);
+        else if (tieStop && carried.has(at)) alter = carried.get(at);
+        else alter = keyAlter(keys.get(st) || 0, ns);
+        let al = kid(pitch, "alter");
+        if (alter) { if (!al) { al = doc.createElement("alter"); octave.before(al); } al.textContent = String(alter); }
+        else al?.remove();
+        carried.set(at, alter);
+        moved++;
+      }
+    }
+    if (moved) out.push(`(${moved} notes moved)`);
+  }
+  if (out.length) changes.push(`keyboard clefs: ${out.join("; ")}`);
 }
 
 // Octave clefs (a G or F clef with a small 8 below or above, e.g. the bass clef of a low voice):
