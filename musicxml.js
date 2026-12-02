@@ -298,6 +298,11 @@ function finalBass(parts) {
 // lines as endings on lower staves.
 function readStructure(parts, count) {
   const marks = Array.from({ length: count }, () => ({}));
+  // (a score whose jumps are written as <sound> — a notation program's export, or the road map
+  // PDF → Song read from the PDF's text: fixscore.js applyExtras — follows those alone: the words
+  // the OMR read beside them are often misplaced or garbled, "D.S. 55 al Coda I")
+  const soundJumps = parts.some((p) => p.querySelector("measure sound[dalsegno], measure sound[dacapo='yes'], measure sound[tocoda]"));
+  const named = (v) => (v && /^[sc]\d+$/.test(v) ? v : null);
   parts.forEach((part, pi) => {
     [...part.querySelectorAll(":scope > measure")].slice(0, count).forEach((m, i) => {
       const mk = marks[i];
@@ -320,17 +325,18 @@ function readStructure(parts, count) {
         const words = [...d.querySelectorAll("direction-type > words")].map((w) => w.textContent).join(" ");
         if (d.querySelector("direction-type > segno")) mk.segno = true;
         if (d.querySelector("direction-type > coda")) mk.codaSign = true;
+        if (soundJumps) continue;
         if (/\bto\s+coda\b/i.test(words)) mk.toCoda = true;
         if (/\bD\.\s?S\.|\bdal\s+segno\b/i.test(words)) mk.ds = true;
         else if (/\bD\.\s?C\.|\bda\s+capo\b/i.test(words)) mk.dc = true;
         if (/^\s*fine\s*$/i.test(words)) mk.fine = true;
       }
       for (const snd of m.querySelectorAll("sound")) {
-        if (snd.hasAttribute("segno")) mk.segno = true;
-        if (snd.hasAttribute("dalsegno")) mk.ds = true;
-        if (snd.getAttribute("dacapo") === "yes") mk.dc = true;
-        if (snd.hasAttribute("tocoda")) mk.toCoda = true;
-        if (snd.hasAttribute("coda")) mk.codaTarget = true;
+        if (snd.hasAttribute("segno")) { mk.segno = true; mk.segnoName = named(snd.getAttribute("segno")) || mk.segnoName; }
+        if (snd.hasAttribute("dalsegno")) { mk.ds = true; mk.dsTo = named(snd.getAttribute("dalsegno")); mk.al = named(snd.getAttribute("resonate-al")); }
+        if (snd.getAttribute("dacapo") === "yes") { mk.dc = true; mk.al = named(snd.getAttribute("resonate-al")); }
+        if (snd.hasAttribute("tocoda")) { mk.toCoda = true; mk.toCodaName = named(snd.getAttribute("tocoda")); }
+        if (snd.hasAttribute("coda")) { mk.codaTarget = true; mk.codaName = named(snd.getAttribute("coda")) || mk.codaName; }
         if (snd.hasAttribute("fine")) mk.fine = true;
       }
     });
@@ -387,24 +393,36 @@ function performanceOrder(marks, notes) {
   const toCoda = marks.findIndex((m) => m.toCoda);
   let codaAt = marks.findIndex((m, i) => m.codaTarget && i > jumpFrom);
   if (codaAt < 0) codaAt = marks.findLastIndex((m, i) => m.codaSign && i > Math.max(jumpFrom, toCoda) && !m.toCoda);
+  // Named signs (D.S. % and D.S.S. %%, Coda I and Coda II): each D.S. goes to its own segno and on
+  // to its own Coda (al Coda II); each jump is taken once.
+  const segnoOf = (name) => (name ? marks.findIndex((m) => m.segnoName === name) : -1);
+  const codaOf = (name) => (name ? marks.findIndex((m) => m.codaName === name) : -1);
 
   const order = [], passes = [];
-  const taken = new Map();
-  let i = 0, repStart = 0, pass = 1, jumped = false, jumpPass = 1, fresh = false, guard = 0;
+  const taken = new Map(), jumpsTaken = new Set();
+  // (in the Coda a D.S. went on to, repeats are taken again: a Coda's own vamp — Wichita's "1.2.3." / "4.")
+  let i = 0, repStart = 0, pass = 1, jumped = false, jumpPass = 1, fresh = false, guard = 0, al = null, inCoda = false;
   while (i < N && guard++ < N * 12) {
     const mk = marks[i], e = endingOf[i];
     if (mk.forward && repStart !== i) { repStart = i; pass = 1; fresh = false; }
     if (e && i === e.start) {
       const repeats = marks[e.end].backward;
-      const play = jumped ? !repeats : e.nums.includes(pass) || (pass > Math.max(...e.nums) && !repeats);
+      const play = jumped && !inCoda ? !repeats : e.nums.includes(pass) || (pass > Math.max(...e.nums) && !repeats);
       if (!play) { i = e.end + 1; continue; }
     }
     order.push(i);
-    passes.push(jumped ? jumpPass : fresh ? 1 : pass);
+    passes.push(jumped && !inCoda ? jumpPass : fresh ? 1 : pass);
     if (e && i === e.end && !mk.backward) fresh = true; // past a final ending: new music
     if (jumped && mk.fine) break;
-    if (jumped && mk.toCoda && codaAt > i) { i = codaAt; continue; }
-    if (mk.backward && !jumped) {
+    if (jumped && mk.toCoda) {
+      const name = mk.toCodaName;
+      if (!name || !al || name === al) {
+        const to = codaOf(name || al);
+        const target = to >= 0 ? to : codaAt;
+        if (target > i) { i = target; inCoda = true; repStart = target; pass = 1; fresh = false; continue; }
+      }
+    }
+    if (mk.backward && (!jumped || inCoda)) {
       let verseCount = 1;
       if (jumpFrom < 0) for (let k = repStart; k <= i; k++) for (const v of versesIn[k]) verseCount = Math.max(verseCount, Number(v) || 1);
       const times = Math.max(mk.times || (e ? Math.max(...e.nums) + 1 : 2), Math.min(verseCount, 8));
@@ -414,11 +432,17 @@ function performanceOrder(marks, notes) {
       pass = 1;
       fresh = false;
     }
-    if (((mk.ds && segno >= 0) || mk.dc) && !jumped) {
-      jumped = true;
-      i = mk.ds ? segno : 0;
-      jumpPass = order.filter((m) => m === i).length + 1;
-      continue;
+    if ((mk.ds || mk.dc) && !jumpsTaken.has(i)) {
+      const to = mk.dc ? 0 : segnoOf(mk.dsTo) >= 0 ? segnoOf(mk.dsTo) : segno;
+      if (to >= 0 && (!jumped || mk.dsTo)) {
+        jumpsTaken.add(i);
+        jumped = true;
+        inCoda = false;
+        al = mk.al || null;
+        i = to;
+        jumpPass = order.filter((m) => m === i).length + 1;
+        continue;
+      }
     }
     i++;
   }
@@ -457,7 +481,6 @@ function unfold(score, { order, passes }) {
     const lastBeforeRepeat = k + 1 < order.length && order[k + 1] !== m + 1 && order[k + 1] < m;
     const nextHasV = k + 1 < order.length && order[k + 1] === m + 1 && has(order[k + 1], v);
     const ns = byMeasure.get(m) || [];
-    const lastV = ns.reduce((a, n, j) => (n.verses[v] ? j : a), -1);
     if (jump) {
       // The previous run ends here: cut notes held past it.
       for (let j = runStart; j < notes.length; j++) if (notes[j].onset + notes[j].dur > t + 1e-6) notes[j].dur = Math.max(0.01, t - notes[j].onset);
@@ -465,14 +488,9 @@ function unfold(score, { order, passes }) {
     }
     measures.push(t);
     meters.push(score.meters[m]);
+    const pick = chooseVerses(ns, pass, { nextHasV, lastBeforeRepeat, firstLate: ns.length > 0 && ns[0].onset > score.measures[m] + 1e-6 });
     ns.forEach((n, j) => {
-      let syl = n.verses[v];
-      if (!syl) {
-        const latest = Object.keys(n.verses).map(Number).filter((x) => x > 0 && x < pass).sort((a, b) => b - a)[0];
-        if (lastV < 0) syl = latest ? n.verses[latest] : n.verses[1];
-        else if (j > lastV && !nextHasV && latest) syl = n.verses[latest];
-        if (!syl && j > lastV && lastBeforeRepeat && n.verses[pass + 1]) syl = n.verses[pass + 1];
-      }
+      const syl = pick[j] ? n.verses[pick[j]] : null;
       const onset = t + (n.onset - score.measures[m]);
       const prev = notes[notes.length - 1];
       const restBefore = j === 0 && jump ? !prev || onset > prev.onset + prev.dur + 1e-6 : n.restBefore;
@@ -489,7 +507,33 @@ function unfold(score, { order, passes }) {
     verses: notes.some((n) => n.verses[1]) ? ["1"] : [],
     unfolded: { written: score.measures.length, played: order.length, passes: maxPass },
     measureOf: order, // each played measure's written measure (a pickup's replays: 0)
+    passOf: passes, // the verse pass each is sung in
   };
+}
+
+// Which verse each note of a measure sings on a pass (a key of its verses, or null: nothing) — the
+// rules unfold describes; ns: the measure's notes in time order, each { verses: { key: … }, restBefore }.
+// Also the Score's sung view (unfoldxml.js). (a bar with no verse-k words before one that has them:
+// from its last rest on it's an earlier verse's pickup — Piano Man's "It's" before verse 2's "Paul"
+// on the D.S. — not sung on this pass)
+export function chooseVerses(ns, pass, { nextHasV = false, lastBeforeRepeat = false, firstLate = false } = {}) {
+  const v = String(pass);
+  const lastV = ns.reduce((a, n, j) => (n.verses[v] ? j : a), -1);
+  let pickupFrom = Infinity;
+  if (lastV < 0 && pass > 1 && nextHasV) {
+    const r = ns.findLastIndex((n) => n.restBefore);
+    if (r > 0 || (r === 0 && firstLate)) pickupFrom = r;
+  }
+  return ns.map((n, j) => {
+    if (n.verses[v]) return v;
+    const latest = Object.keys(n.verses).map(Number).filter((x) => x > 0 && x < pass).sort((a, b) => b - a)[0];
+    let k = null;
+    if (j >= pickupFrom) k = null;
+    else if (lastV < 0) k = latest ? String(latest) : n.verses[1] ? "1" : null;
+    else if (j > lastV && !nextHasV && latest) k = String(latest);
+    if (!k && j > lastV && lastBeforeRepeat && n.verses[pass + 1]) k = String(pass + 1);
+    return k;
+  });
 }
 
 // First tempo marking: <sound tempo> (quarter notes/min) or a <metronome>.

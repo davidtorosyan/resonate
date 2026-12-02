@@ -38,7 +38,7 @@
 // must not read as "every song deleted". Every change announces itself with a "resonate:data"
 // event so the sync, when it runs, can follow.
 
-import { dbName } from "./space.js?v=143";
+import { dbName } from "./space.js?v=144";
 
 const STORE = "songs";
 const INDEX_KEY = "resonate.songs.index"; // [{ id, title, added, rev?, k, eng?, fail? }]
@@ -265,7 +265,7 @@ export async function putSong(song, { quiet = false } = {}) {
 export async function replaceSong(id, xml, { pages = null, title = null, engine = null, quiet = false } = {}) {
   const old = await getSong(id);
   if (!old) return null;
-  const { clean, fing, pages: _pages, engine: _engine, titleAuto, conv, ...keep } = old;
+  const { clean, fing, extras, pages: _pages, engine: _engine, titleAuto, conv, ...keep } = old;
   const song = {
     ...keep, xml, rev: `r${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`, ...(title ? { title } : {}),
     ...(Array.isArray(pages) ? { pages } : {}), ...(engine ? { engine } : {}),
@@ -323,6 +323,12 @@ function modify(id, fn) {
 export async function saveClean(id, xml, ver, from = null) {
   // (its MusicXML replaced meanwhile — its PDF read again: not kept)
   await modify(id, (song) => (from != null && song.xml !== from ? null : { ...song, clean: { xml, ver } }));
+}
+
+// Keep what a song's PDF says in its text (extras.js, catalog.js withExtras) with it — only into the
+// MusicXML it was read for (from) — and drop the cleaned copy: the clean-ups apply them.
+export async function saveExtras(id, extras, from = null) {
+  return modify(id, (song) => (from != null && song.xml !== from ? null : (({ clean, ...rest }) => ({ ...rest, extras }))(song)));
 }
 
 // Keep a song's piano fingering (fingering.js) with it — only into the MusicXML it was worked out

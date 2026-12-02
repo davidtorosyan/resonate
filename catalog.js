@@ -1,7 +1,8 @@
 // The songs the Sing and Play pages offer: the bundled samples and My songs (library.js), and a
 // song's MusicXML as the pages read it — a converted (Audiveris) score with the OMR clean-ups.
-import { listSongs, getSong, saveClean, isMusicXml } from "./library.js?v=143";
-import { fixOmrScore } from "./omr/fixscore.js?v=143";
+import { listSongs, getSong, saveClean, saveExtras, getPdf, isMusicXml } from "./library.js?v=144";
+import { fixOmrScore } from "./omr/fixscore.js?v=144";
+import { EXTRAS_V } from "./extras.js?v=144";
 
 // Bundled sample scores (songs/README.md). sing.html also lists them in its Samples optgroup.
 export const SAMPLES = { "amazing-grace": { title: "Amazing Grace", url: "songs/amazing-grace.musicxml" } };
@@ -12,10 +13,10 @@ export const SAMPLES = { "amazing-grace": { title: "Amazing Grace", url: "songs/
 // cleaned output, so a tie or change an older version's clean-up wrote stays — a narrowed rule
 // (restoreTies' rule 3 since Nov 20: Yellow Submarine bar 13's inner G♯3/B3) reaches a stored song only
 // through Reconvert. Anything but MusicXML text (a PDF-only song's null) is returned as is.
-export function cleanXml(xml) {
+export function cleanXml(xml, extras = null) {
   if (typeof xml !== "string" || !/<software>\s*Audiveris/.test(xml.slice(0, 4000))) return xml;
   try {
-    const { xml: fixed, changes } = fixOmrScore(xml);
+    const { xml: fixed, changes } = fixOmrScore(xml, [], { extras });
     if (changes.length) console.info("OMR clean-ups on load:", changes);
     return fixed;
   } catch (err) {
@@ -39,7 +40,7 @@ export function songXml(song, { keep = true } = {}) {
   const APP_VERSION = appVersion();
   if (!/<software>\s*Audiveris/.test(song.xml.slice(0, 4000))) return song.xml;
   if (APP_VERSION && song.clean?.ver === APP_VERSION) return song.clean.xml ?? song.xml;
-  const xml = cleanXml(song.xml);
+  const xml = cleanXml(song.xml, song.extras?.v === EXTRAS_V ? song.extras : null);
   if (APP_VERSION && keep) saveClean(song.id, xml === song.xml ? null : xml, APP_VERSION, song.xml).catch(() => {});
   return xml;
 }
@@ -58,10 +59,33 @@ export async function loadSong(id) {
     if (!res.ok) throw new Error(`couldn't load (${res.status})`);
     return { id, title: SAMPLES[id].title, xml: await res.text(), source: "sample", rev: null, pdfOnly: false, engine: null, fing: null };
   }
-  const song = await getSong(id);
+  const song = await withExtras(await getSong(id));
   if (!song) return null;
   const xml = songXml(song);
   return { id, title: song.title, xml, source: song.source ?? null, rev: song.rev ?? null, pdfOnly: xml == null, engine: song.engine?.n ?? null, fing: song.fing ?? null };
+}
+
+// What a converted song's PDF says in its text that the export lost (extras.js: the road map — D.S.
+// al Coda, the segno and Coda signs — and verses printed as a paragraph after the music), read once
+// per song from its stored PDF and kept with it (library.js saveExtras, which drops the cleaned
+// copy: the clean-ups apply them). A song with no PDF here, a scan (no text), a sample: nothing.
+// Best effort, ≤ 12 s; one that failed isn't tried again this page load. → the song (extras set).
+const extrasFailed = new Set();
+export async function withExtras(song) {
+  if (!song || song.extras?.v === EXTRAS_V || extrasFailed.has(song.id)) return song;
+  if (typeof song.xml !== "string" || !/<software>\s*Audiveris/.test(song.xml.slice(0, 4000))) return song;
+  try {
+    const { songExtras } = await import("./extras.js?v=144");
+    const ex = await Promise.race([songExtras(song, getPdf), new Promise((_, no) => setTimeout(() => no(new Error("timeout")), 12000))]);
+    if (!ex) { extrasFailed.add(song.id); return song; }
+    await saveExtras(song.id, ex, song.xml);
+    const { clean, ...rest } = song;
+    return { ...rest, extras: ex };
+  } catch (err) {
+    console.info("extras:", err?.message);
+    extrasFailed.add(song.id);
+    return song;
+  }
 }
 
 // What the index knows of a song, without reading it: { id, title, added, rev?, k, eng?, fail? }
