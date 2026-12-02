@@ -14,22 +14,23 @@
 //
 // A PDF only (added, not converted yet: docs/LIBRARY.md) opens straight into its PDF (📄's view, no
 // Verovio): ‹ › and the pedals turn its pages, the keyboard stays under it, ⟳ reads Convert.
-import { spaceChanged } from "./nav.js?v=143";
-import { SAMPLES, loadSong, songChoices, songRev } from "./catalog.js?v=143";
-import { prepare, buildView, VIEW_LABELS, keeps } from "./playprep.js?v=143";
-import { decorate, fullName, labelOf } from "./playnames.js?v=143";
-import { loadPiano, pianoNow, holdPiano, primeHold, playPiano, keepAlive, pianoBus } from "./piano.js?v=143";
-import { parseMusicXml, DEFAULT_TEMPO } from "./musicxml.js?v=143";
-import { timeline, track, onsets, nextOnset, barAt } from "./playtime.js?v=143";
-import { listPdfIds, getPdf, persistent, dbGen } from "./library.js?v=143";
-import * as lib from "./library.js?v=143"; // (getSong; getPages where this library has it)
-import { readLayout, matchMeasures, sheetPages, focusRects, musicPages } from "./pdfmap.js?v=143";
-import { mountKeyboard } from "./keyboard.js?v=143";
-import { chordMoments } from "./chords.js?v=143";
-import { barsText, sliceMeasures, spanInfo, placeOf, textLegend } from "./scoretext.js?v=143";
-import { remote, hasAssistant, shareFocus, shareFingering } from "./assist.js?v=143";
-import { fingerText } from "./fingertext.js?v=143";
-import { fingeringFor, stats as fingStats } from "./fingering.js?v=143";
+import { spaceChanged } from "./nav.js?v=144";
+import { SAMPLES, loadSong, songChoices, songRev } from "./catalog.js?v=144";
+import { prepare, buildView, VIEW_LABELS, keeps } from "./playprep.js?v=144";
+import { decorate, fullName, labelOf } from "./playnames.js?v=144";
+import { loadPiano, pianoNow, holdPiano, primeHold, playPiano, keepAlive, pianoBus } from "./piano.js?v=144";
+import { parseMusicXml, DEFAULT_TEMPO } from "./musicxml.js?v=144";
+import { timeline, track, onsets, nextOnset, barAt } from "./playtime.js?v=144";
+import { listPdfIds, getPdf, persistent, dbGen } from "./library.js?v=144";
+import * as lib from "./library.js?v=144"; // (getSong; getPages where this library has it)
+import { readLayout, matchMeasures, sheetPages, focusRects, musicPages } from "./pdfmap.js?v=144";
+import { mountKeyboard } from "./keyboard.js?v=144";
+import { chordMoments } from "./chords.js?v=144";
+import { barsText, sliceMeasures, spanInfo, placeOf, textLegend } from "./scoretext.js?v=144";
+import { remote, hasAssistant, shareFocus, shareFingering } from "./assist.js?v=144";
+import { fingerText } from "./fingertext.js?v=144";
+import { fingeringFor, stats as fingStats } from "./fingering.js?v=144";
+import { sungXml } from "./unfoldxml.js?v=144";
 
 const $ = (id) => document.getElementById(id);
 const stage = $("stage"), msgEl = $("msg"), pgEl = $("pg");
@@ -354,6 +355,9 @@ async function open(id) {
   S.v = null;
   S.built = new Map();
   S.xml = "";
+  S.unf = null; // (the sung view: unfoldxml.js)
+  S.written = "";
+  S.sungOk = undefined;
   S.T = S.Tid = S.qs = S.sel = null;
   S.sing = undefined;
   S.hold = null;
@@ -394,13 +398,19 @@ async function open(id) {
   F.stored = song.fing || null;
   if (song.pdfOnly || typeof song.xml !== "string") return openPdf(id, gen, t0, pinned);
   delete bar.dataset.pdfonly; // (converted since the index said otherwise: before the layout)
-  S.xml = song.xml;
+  // (the sung view — repeats written out, each pass with its own words: unfoldxml.js — when chosen
+  // for this song and it has repeats or jumps to write out)
+  S.written = song.xml;
+  S.unf = S.st.sung ? sungXml(song.xml) : null;
+  if (S.st.sung && !S.unf) delete S.st.sung;
+  S.sungOk = S.unf ? true : undefined;
+  S.xml = S.unf ? S.unf.xml : song.xml;
   pdfCheck(id, song.source);
   await paint();
   if (gen !== S.gen) return;
   try {
     const t1 = performance.now();
-    S.P = prepare(song.xml);
+    S.P = prepare(S.xml);
     S.t.prep = ms(t1);
   } catch (err) { return fail("song", err); }
   const views = S.P.views;
@@ -408,9 +418,7 @@ async function open(id) {
   // piano, as printed — when the song has one, else Both)
   S.view = S.st.view in views ? S.st.view : "score" in views ? "score" : "both";
   S.byDefault = !(S.st.view in views);
-  handsSel.replaceChildren(...Object.keys(views).map((k) => new Option(VIEW_LABELS[k] || k, k)));
-  handsSel.value = S.view;
-  handsSel.hidden = Object.keys(views).length < 2;
+  viewMenu();
   showOffer(); // (before the layout: the bar's height is final when the music is laid out)
   try { await engine(); } catch (err) { if (gen === S.gen) fail("engine", err); return; }
   if (gen !== S.gen) return;
@@ -420,7 +428,48 @@ async function open(id) {
   songShown();
   if (!ac) idle(() => { if (!ac) warmAudio(); }); // (the piano ready for the first press)
   // (what ▶ needs, read while the page waits for a hand: the timeline, Sing's order)
-  idle(() => { if (S.song === id && S.P) { songTime(); songSing(); } });
+  idle(() => {
+    if (S.song !== id || !S.P) return;
+    songTime();
+    songSing();
+    if (S.sungOk === undefined) { S.sungOk = !!songSing()?.order; if (S.sungOk) viewMenu(); }
+  });
+}
+
+// The view menu: the song's views, then — for a song with repeats or jumps (D.S., To Coda) — how
+// they're shown: As printed (the default) or As sung (written out, each pass with its own words:
+// unfoldxml.js), kept with the song (resonate.play[id].sung). The view's name says "· sung" then.
+function viewMenu() {
+  if (!S.P) return;
+  const views = S.P.views;
+  const opts = Object.keys(views).map((k) => new Option((VIEW_LABELS[k] || k) + (S.unf && k === S.view ? " · sung" : ""), k));
+  if (S.sungOk) {
+    const g = document.createElement("optgroup");
+    g.label = "Repeats";
+    g.append(new Option((S.unf ? "" : "✓ ") + "As printed", "order:printed"), new Option((S.unf ? "✓ " : "") + "As sung", "order:sung"));
+    opts.push(g);
+  }
+  handsSel.replaceChildren(...opts);
+  handsSel.value = S.view;
+  handsSel.hidden = Object.keys(views).length < 2 && !S.sungOk;
+}
+// As sung / as printed: the song opened again in the other form, at the same place (the written bar
+// shown first ↔ its first time played).
+function setSung(on) {
+  if (!S.P || !S.song || !!S.unf === on) { viewMenu(); return; }
+  if (on) {
+    const u = sungXml(S.written);
+    if (!u) { S.sungOk = false; viewMenu(); return; }
+    const k = u.origin.indexOf(S.at);
+    S.st.at = k >= 0 ? k : 0;
+    S.st.sung = true;
+  } else {
+    S.st.at = S.unf.origin[S.at] ?? 0;
+    delete S.st.sung;
+  }
+  S.st.view = S.view;
+  saveState();
+  open(S.song);
 }
 
 // A PDF only (not converted yet: docs/LIBRARY.md): its pages in the PDF view, no notes — nothing that
@@ -506,6 +555,7 @@ function viewFailed(err) {
     if (err) console.warn("view", err);
     S.byDefault = false;
     S.view = handsSel.value = "both";
+    viewMenu();
     return loadView(S.gen);
   }
   return fail("song", err);
@@ -1215,12 +1265,16 @@ songSel.addEventListener("change", () => {
   if (!spaceChanged()) keep(K.song, id);
   open(id);
 });
-handsSel.addEventListener("change", () => changeView(handsSel.value));
+handsSel.addEventListener("change", () => {
+  const v = handsSel.value;
+  if (v.startsWith("order:")) { handsSel.blur(); return setSung(v === "order:sung"); }
+  changeView(v);
+});
 async function changeView(v) {
   if (!S.P || !(v in S.P.views)) return;
   const gen = ++S.gen;
-  handsSel.value = v;
   S.view = v;
+  viewMenu();
   S.byDefault = false;
   clearPeek();
   stopPlay(); // (the stretch picked stays: it's a stretch of the song, drawn again in this view)
@@ -1941,7 +1995,7 @@ async function fingStart(id) {
   F.t = { start: performance.now() };
   let out = null;
   try {
-    out = await fingeringFor({ id, xml: S.xml, P: S.P, T: songTime(), bpm: tempoBase(), stored: F.stored, rev: S.rev, from: "score" });
+    out = await fingeringFor({ id, xml: S.xml, P: S.P, T: songTime(), bpm: tempoBase(), stored: S.unf ? null : F.stored, rev: S.rev, from: "score", keep: !S.unf });
   } catch (err) {
     console.warn("fingering", err);
     if (gen === F.gen) { F.state = "none"; F.err = String(err?.message || err); fingButton(); }
@@ -2605,7 +2659,8 @@ function cleanMarks(list) {
   }
   return out;
 }
-const marksList = () => (Array.isArray(S.st.marks) ? S.st.marks : []);
+// (none in the sung view: a mark's place is in the song as written)
+const marksList = () => (!S.unf && Array.isArray(S.st.marks) ? S.st.marks : []);
 const byScore = (a, b) => a.q0 - b.q0 || a.end - b.end || (a.ids ? 1 : 0) - (b.ids ? 1 : 0);
 const marksSorted = () => [...marksList()].sort(byScore);
 
@@ -3479,6 +3534,7 @@ function placeSelbar(why = "place") {
   selbar.hidden = !show;
   if (!show) return;
   selLoopBtn.hidden = selClearBtn.hidden = selMarkBtn.hidden = !S.sel;
+  if (S.unf) selMarkBtn.hidden = true;
   const st = stage.getBoundingClientRect();
   const w = selbar.offsetWidth, h = selbar.offsetHeight, m = 10;
   const rel = (r) => [r.left - st.left, r.top - st.top, r.right - st.left, r.bottom - st.top];
@@ -4301,9 +4357,14 @@ async function songMap(doc) {
     try { song = id in SAMPLES ? null : await lib.getSong(id); } catch {}
     layout = song?.xml ? readLayout(song.xml) : null;
     if (S.song !== id) return null;
-    const first = [...S.P.doc.documentElement.children].find((c) => c.nodeName === "part");
+    // (the sung view: its bars are the written ones played again — matched as written, then each
+    // played bar to its written one)
+    const wdoc = S.unf ? new DOMParser().parseFromString(S.written, "application/xml") : S.P.doc;
+    const first = [...wdoc.documentElement.children].find((c) => c.nodeName === "part");
     const numbers = first ? [...first.children].filter((c) => c.nodeName === "measure").map((m) => m.getAttribute("number") || "") : [];
-    pmap = { id, layout, idx: layout ? matchMeasures(layout, numbers) : [], pages: null, how: null };
+    let idx = layout ? matchMeasures(layout, numbers) : [];
+    if (S.unf && layout) idx = S.unf.origin.map((i) => idx[i] ?? -1);
+    pmap = { id, layout, idx, pages: null, how: null };
   }
   if (!layout || !doc) return null;
   const m = pmap;
@@ -4318,7 +4379,7 @@ async function songMap(doc) {
     const kept = S.st.pdfMusic;
     if (kept && kept.n === n && Array.isArray(kept.music) && kept.music.length >= last) music = kept.music;
     else {
-      const { findStaves } = await import("./omr/pdfprep.js?v=143");
+      const { findStaves } = await import("./omr/pdfprep.js?v=144");
       const t0 = performance.now();
       music = await musicPages(doc, findStaves, { need: last });
       S.t.pdfMusic = ms(t0);

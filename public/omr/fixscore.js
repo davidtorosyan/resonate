@@ -8,7 +8,7 @@
 
 const SPARSE = 0.15; // a "verse" with < 15% of the main verse's syllables is an OCR artifact
 
-export function fixOmrScore(xml, log = [], { tempo = null } = {}) {
+export function fixOmrScore(xml, log = [], { tempo = null, extras = null } = {}) {
   const doc = new DOMParser().parseFromString(xml, "application/xml");
   if (doc.querySelector("parsererror")) return { xml, changes: [] };
   const changes = [];
@@ -16,6 +16,7 @@ export function fixOmrScore(xml, log = [], { tempo = null } = {}) {
   refrainLines(doc, changes);
   shiftedVerses(doc, changes);
   foldSparseVerses(doc, changes);
+  directionLyrics(doc, changes);
   cyrillicLyrics(doc, changes);
   chordWords(doc, changes);
   restoreTempo(doc, log, changes, tempo);
@@ -25,6 +26,7 @@ export function fixOmrScore(xml, log = [], { tempo = null } = {}) {
   markUnmarkedTuplets(doc, changes);
   markTupletGroups(doc, changes);
   restoreTies(doc, changes);
+  if (extras) applyExtras(doc, extras, changes);
   return { xml: changes.length ? new XMLSerializer().serializeToString(doc) : xml, changes };
 }
 
@@ -1524,4 +1526,255 @@ function setDivisions(doc, measure, value) {
   let dv = [...at.children].find((c) => c.nodeName === "divisions");
   if (!dv) { dv = doc.createElement("divisions"); at.insertBefore(dv, at.firstChild); }
   dv.textContent = String(value);
+}
+
+
+// A direction printed under the tune and read as a line of lyrics: "2nd time - sim" ("nd time sim"),
+// "Play", "2nd time only", ">2" (Piano Man bars 87, 93, 191 — sung on the D.S. passes once they're
+// followed). A run of one lyric line on one staff — bars at most one apart — of at most 4
+// syllables that spells such a word, or has no word of two letters, is dropped. (Never verse 1:
+// the tune's own words.)
+const DIRECTION_WORDS = /\b(?:\d*(?:st|nd|rd|th)|time|sim(?:ile)?|play|only|fill|tacet|solo|ad\s*lib|instr?u?mental|intrumental|cues?|repeat|fade)\b/i;
+function directionLyrics(doc, changes) {
+  const kid = (el, name) => { for (const c of el.children) if (c.nodeName === name) return c; return null; };
+  const dropped = [];
+  for (const part of doc.querySelectorAll("score-partwise > part")) {
+    const ms = [...part.children].filter((m) => m.nodeName === "measure");
+    const runs = new Map(); // "staff|number" → [{ i, ls }]
+    ms.forEach((m, i) => {
+      for (const n of m.children) {
+        if (n.nodeName !== "note") continue;
+        const staff = kid(n, "staff")?.textContent || "1";
+        for (const l of n.children) {
+          if (l.nodeName !== "lyric" || !kid(l, "text")) continue;
+          const num = l.getAttribute("number") || "1";
+          if (num === "1") continue;
+          const key = `${staff}|${num}`;
+          if (!runs.has(key)) runs.set(key, []);
+          const list = runs.get(key), last = list[list.length - 1];
+          if (last && i - last.to <= 2) { last.to = i; last.ls.push(l); }
+          else list.push({ from: i, to: i, ls: [l] });
+        }
+      }
+    });
+    for (const [key, list] of runs) for (const r of list) {
+      if (r.ls.length > 4) continue;
+      const text = r.ls.map((l) => kid(l, "text").textContent).join(" ");
+      if (!DIRECTION_WORDS.test(text) && /\p{L}{2}/u.test(text)) continue;
+      for (const l of r.ls) l.remove();
+      dropped.push(`${part.getAttribute("id")} m${ms[r.from].getAttribute("number")} line ${key.split("|")[1]} "${text}"`);
+    }
+  }
+  if (dropped.length) changes.push(`directions read as lyrics dropped: ${dropped.join("; ")}`);
+}
+
+// What the PDF's text layer says that the export lost (extras.js readExtras: the road map — segno,
+// D.S. / D.S.S. / D.C. al Coda / al Fine, To Coda, the Coda headings, Fine — and a verse printed as a
+// paragraph after the music), written into the score:
+// - marks as <sound> in the top part's bar (segno="s1", coda="c1", dalsegno="s2" with
+//   resonate-al="c2" — the Coda it goes on to —, tocoda="c1", dacapo="yes", fine="yes"); the segno and
+//   Coda signs also drawn (a <direction> with <segno/> / <coda/>) where the bar has none;
+// - a verse's lines under the notes that carry verse 1 from the bar of "2. See additional lyrics"
+//   on (the tune's part and staff there), line by line: the paragraph's line breaks matched to the
+//   tune's lines (a comma, a full stop, a rest), each line's syllables to its notes (a word's start
+//   to a word's start where the counts differ). Best effort: the paragraph's words are its own.
+function applyExtras(doc, extras, changes) {
+  const parts = [...doc.querySelectorAll("score-partwise > part")];
+  if (!parts.length) return;
+  const kid = (el, name) => { for (const c of el.children) if (c.nodeName === name) return c; return null; };
+  const measuresOf = (p) => [...p.children].filter((c) => c.nodeName === "measure");
+  const top = measuresOf(parts[0]);
+  const byNumber = (n) => top.find((m) => m.getAttribute("number") === String(n)) || null;
+  const added = [];
+  for (const mk of extras.marks || []) {
+    const m = byNumber(mk.bar);
+    if (!m) continue;
+    const attr = { segno: ["segno", `s${mk.name || 1}`], coda: ["coda", `c${mk.name || 1}`], ds: ["dalsegno", `s${mk.name || 1}`], dc: ["dacapo", "yes"], tocoda: ["tocoda", `c${mk.name || 1}`], fine: ["fine", "yes"] }[mk.kind];
+    if (!attr) continue;
+    if ([...m.querySelectorAll("sound")].some((s) => s.getAttribute(attr[0]) === attr[1])) continue;
+    const snd = doc.createElement("sound");
+    snd.setAttribute(attr[0], attr[1]);
+    if ((mk.kind === "ds" || mk.kind === "dc") && mk.al) snd.setAttribute("resonate-al", `c${mk.al}`);
+    const first = [...m.children].find((c) => c.nodeName === "note" || c.nodeName === "backup" || c.nodeName === "forward") || null;
+    if (mk.kind === "segno" || mk.kind === "coda") {
+      const dir = doc.createElement("direction");
+      dir.setAttribute("placement", "above");
+      if (!m.querySelector(`direction-type > ${mk.kind}`)) {
+        const dt = doc.createElement("direction-type");
+        dt.appendChild(doc.createElement(mk.kind));
+        dir.appendChild(dt);
+        dir.appendChild(snd);
+        m.insertBefore(dir, first);
+      } else m.insertBefore(snd, first);
+    } else m.appendChild(snd);
+    added.push(`${mk.kind}${mk.name ? " " + mk.name : ""} m${mk.bar}`);
+  }
+  if (added.length) changes.push(`road map from the PDF's text: ${added.join(", ")}`);
+  for (const v of extras.verses || []) {
+    const w = verseFromText(doc, parts, v);
+    if (w) changes.push(w);
+  }
+}
+
+// English-ish syllables (vowel groups; a silent final e, -ed, -es; one consonant goes to the next
+// syllable, two or more split after the first; th ch sh ph wh ck ng kept together) — also Cyrillic.
+const VOWEL = /[aeiouyаеёиоуыэюяàâäéèêëîïôöùûü]/i;
+export function syllabify(word) {
+  const m = /^([^\p{L}]*)([\p{L}’'\-]*?)([^\p{L}]*)$/u.exec(word);
+  if (!m || !m[2]) return [word];
+  const [, pre, core, post] = m;
+  const low = core.toLowerCase();
+  const groups = [];
+  for (let i = 0; i < low.length;) {
+    if (VOWEL.test(low[i]) && !(low[i] === "y" && i === 0)) {
+      let j = i;
+      while (j < low.length && VOWEL.test(low[j])) j++;
+      groups.push([i, j]);
+      i = j;
+    } else i++;
+  }
+  // silent endings: a final "e" after a consonant (not "-le"), "-ed" (not after t/d), "-es" (not after s x z ch sh ce ge)
+  const last = groups[groups.length - 1];
+  if (groups.length > 1 && last && last[1] === low.length) {
+    const before = low.slice(0, last[0]);
+    if (low.endsWith("e") && last[1] - last[0] === 1 && !/[^aeiouy]le$/.test(low)) groups.pop();
+  }
+  if (groups.length > 1) {
+    const g = groups[groups.length - 1];
+    const tail = low.slice(g[0]);
+    if ((tail === "ed" && !/[td]ed$/.test(low)) || (tail === "es" && !/(?:[sxz]|ch|sh|ce|ge)es$/.test(low))) groups.pop();
+  }
+  if (groups.length < 2) return [word];
+  const cuts = [];
+  for (let k = 1; k < groups.length; k++) {
+    const a = groups[k - 1][1], b = groups[k][0];
+    const cons = low.slice(a, b);
+    let cut;
+    if (cons.length <= 1) cut = a;
+    else if (/^(?:th|ch|sh|ph|wh|gh)$/.test(cons.slice(0, 2)) && cons.length === 2) cut = a;
+    else if (/^(?:ck|ng)/.test(cons)) cut = a + 2 > b ? b : a + 2;
+    else cut = a + 1;
+    cuts.push(cut);
+  }
+  const out = [];
+  let from = 0;
+  for (const c of cuts) { if (c > from) { out.push(core.slice(from, c)); from = c; } }
+  out.push(core.slice(from));
+  out[0] = pre + out[0];
+  out[out.length - 1] += post;
+  return out.filter((x) => x);
+}
+
+function verseFromText(doc, parts, v) {
+  if (!v || !v.bar || !v.text) return null;
+  const kid = (el, name) => { for (const c of el.children) if (c.nodeName === name) return c; return null; };
+  const n = String(v.n || 2);
+  const numOf = (l) => l.getAttribute("number") || "1";
+  // the tune's part: most lyrics; there, the staff with verse 1 in the anchor bar
+  const lyricCount = parts.map((p) => p.querySelectorAll("lyric").length);
+  const part = parts[lyricCount.indexOf(Math.max(...lyricCount))];
+  if ([...part.querySelectorAll("lyric")].some((l) => numOf(l) === n)) return null; // (there already)
+  const ms = [...part.children].filter((c) => c.nodeName === "measure");
+  const at = ms.findIndex((m) => m.getAttribute("number") === String(v.bar));
+  if (at < 0) return null;
+  const staffs = new Map();
+  for (const note of ms[at].querySelectorAll(":scope > note")) {
+    if ([...note.children].some((l) => l.nodeName === "lyric" && numOf(l) === "1")) {
+      const st = kid(note, "staff")?.textContent || "1";
+      staffs.set(st, (staffs.get(st) || 0) + 1);
+    }
+  }
+  if (!staffs.size) return null;
+  const staff = [...staffs].sort((a, b) => b[1] - a[1])[0][0];
+  // the notes carrying verse 1 from there to the repeat sign (or 160 of them)
+  const T = [];
+  let restSince = false;
+  outer: for (let i = at; i < ms.length; i++) {
+    for (const note of ms[i].children) {
+      if (note.nodeName !== "note" || (kid(note, "staff")?.textContent || "1") !== staff) continue;
+      if (kid(note, "rest")) { restSince = true; continue; }
+      const l1 = [...note.children].find((l) => l.nodeName === "lyric" && numOf(l) === "1" && kid(l, "text"));
+      if (!l1) continue;
+      if (T.length) T[T.length - 1].rest = restSince;
+      restSince = false;
+      const syl = kid(l1, "syllabic")?.textContent || "single";
+      T.push({ note, text: kid(l1, "text").textContent, start: syl === "single" || syl === "begin", rest: false });
+      if (T.length >= 160) break outer;
+    }
+    if ([...ms[i].querySelectorAll(":scope > barline > repeat")].some((r) => r.getAttribute("direction") === "backward")) break;
+  }
+  if (T.length < 2) return null;
+  T[T.length - 1].rest = true;
+  // the paragraph's lines → syllables
+  const lines = v.text.split("\n").map((line) => {
+    const words = line.trim().split(/\s+/).filter(Boolean);
+    const syl = [];
+    for (const wd of words) {
+      const parts2 = syllabify(wd);
+      parts2.forEach((t, k) => syl.push({ t, start: k === 0, end: k === parts2.length - 1 }));
+    }
+    return syl;
+  }).filter((l) => l.length);
+  if (!lines.length) return null;
+  // lines → groups of notes: a group ends where the tune's line ends (punctuation, a rest)
+  const K = lines.length, N = T.length;
+  const endCost = (j) => (/[,.;:!?]["'”’)]*$/.test(T[j - 1].text) || T[j - 1].rest ? 0 : 1.5);
+  const f = Array.from({ length: K + 1 }, () => new Array(N + 1).fill(Infinity));
+  const back = Array.from({ length: K + 1 }, () => new Array(N + 1).fill(-1));
+  f[0][0] = 0;
+  for (let i = 0; i < K; i++) for (let j = 0; j < N; j++) {
+    if (f[i][j] === Infinity) continue;
+    const L = lines[i].length;
+    for (let j2 = j + 1; j2 <= Math.min(N, j + L * 2 + 4); j2++) {
+      const c = f[i][j] + Math.abs(j2 - j - L) + endCost(j2);
+      if (c < f[i + 1][j2]) { f[i + 1][j2] = c; back[i + 1][j2] = j; }
+    }
+  }
+  let end = -1, best = Infinity;
+  for (let j = 1; j <= N; j++) if (f[K][j] < best) { best = f[K][j]; end = j; }
+  if (end < 0 || best > K * 3) return null;
+  const bounds = [];
+  for (let i = K, j = end; i > 0; i--) { const j0 = back[i][j]; bounds.unshift([j0, j]); j = j0; }
+  let written = 0;
+  bounds.forEach(([j0, j1], i) => {
+    const S = lines[i], G = T.slice(j0, j1);
+    // align syllables to notes: a note may get nothing (held), a syllable may join the one before
+    const a = S.length, b = G.length;
+    const d = Array.from({ length: a + 1 }, () => new Array(b + 1).fill(Infinity));
+    const op = Array.from({ length: a + 1 }, () => new Array(b + 1).fill(""));
+    d[0][0] = 0;
+    for (let x = 0; x <= a; x++) for (let y = 0; y <= b; y++) {
+      const c = d[x][y];
+      if (c === Infinity) continue;
+      if (x < a && y < b) { const v2 = c + (S[x].start !== G[y].start ? 0.3 : 0); if (v2 < d[x + 1][y + 1]) { d[x + 1][y + 1] = v2; op[x + 1][y + 1] = "m"; } }
+      if (y < b && y > 0) { const v2 = c + 1; if (v2 < d[x][y + 1]) { d[x][y + 1] = v2; op[x][y + 1] = "h"; } }
+      if (x < a && x > 0 && y > 0) { const v2 = c + 1 + (S[x].start ? 0.5 : 0); if (v2 < d[x + 1][y]) { d[x + 1][y] = v2; op[x + 1][y] = "j"; } }
+    }
+    if (d[a][b] === Infinity) return;
+    const per = Array.from({ length: b }, () => []);
+    for (let x = a, y = b; x > 0 || y > 0;) {
+      const o = op[x][y];
+      if (o === "m") { per[y - 1].unshift(S[x - 1]); x--; y--; }
+      else if (o === "h") { y--; }
+      else if (o === "j") { per[y - 1].unshift(S[x - 1]); x--; }
+      else break;
+    }
+    per.forEach((ss, y) => {
+      if (!ss.length) return;
+      const text = ss.map((s, k) => (k && s.start ? " " : "") + s.t).join("");
+      const first = ss[0], last = ss[ss.length - 1];
+      const syllabic = first.start && last.end ? "single" : first.start ? "begin" : last.end ? "end" : "middle";
+      const note = G[y].note;
+      const lyric = doc.createElement("lyric");
+      lyric.setAttribute("number", n);
+      const sy = doc.createElement("syllabic"); sy.textContent = syllabic;
+      const tx = doc.createElement("text"); tx.textContent = text;
+      lyric.appendChild(sy); lyric.appendChild(tx);
+      const lyrics = [...note.children].filter((c) => c.nodeName === "lyric");
+      const after = lyrics[lyrics.length - 1];
+      note.insertBefore(lyric, after ? after.nextSibling : null);
+      written++;
+    });
+  });
+  return written ? `verse ${n} from the PDF's text (${v.label || "additional lyrics"}): ${written} syllables, m${v.bar}–${T[end - 1].note.parentNode.getAttribute("number")}` : null;
 }

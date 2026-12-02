@@ -14,12 +14,12 @@
 //   else 90 — never the speed menu) or MusicXML (sig: its length + FNV-1a) is worked out again.
 // Every record made ready (stored or worked out) is announced on window as "resonate:fingering"
 // { song, fing, computed (worked out now), from: "score" | "import" }.
-import { ALG, fingerNotes } from "./finger.js?v=143";
-import { prepare } from "./playprep.js?v=143";
-import { timeline, track } from "./playtime.js?v=143";
-import { parseMusicXml, DEFAULT_TEMPO } from "./musicxml.js?v=143";
-import { getSong, saveFing } from "./library.js?v=143";
-import { songXml, SAMPLES } from "./catalog.js?v=143";
+import { ALG, fingerNotes } from "./finger.js?v=144";
+import { prepare } from "./playprep.js?v=144";
+import { timeline, track } from "./playtime.js?v=144";
+import { parseMusicXml, DEFAULT_TEMPO } from "./musicxml.js?v=144";
+import { getSong, saveFing } from "./library.js?v=144";
+import { songXml, SAMPLES } from "./catalog.js?v=144";
 
 export { ALG };
 export const HAND = "sb"; // the hand size (D3: small, the beginner weights) — in the cache key
@@ -125,7 +125,7 @@ function onMain(w) {
 function ensureWorker() {
   if (worker !== null) return worker;
   try {
-    worker = new Worker(`${BASE}finger-worker.js?v=143`, { type: "module" });
+    worker = new Worker(`${BASE}finger-worker.js?v=144`, { type: "module" });
     worker.onmessage = (e) => {
       const w = waiting.get(e.data?.id);
       if (!w) return;
@@ -161,12 +161,12 @@ const announce = (song, fing, computed, from) => { try { window.dispatchEvent(ne
 // { id, xml (as Play reads it: catalog songXml), P (prepare(xml)), T (timeline), bpm, stored (the
 // song's record's fing), rev (the song's rev), from } → { rec, computed, items (ms to build them) } |
 // null (no keyboard part). Throws only when the fingering itself failed.
-export async function fingeringFor({ id, xml, P, T, bpm, stored = null, rev = null, from = "score" }) {
+export async function fingeringFor({ id, xml, P, T, bpm, stored = null, rev = null, from = "score", keep = true }) {
   const kb = keyboardOf(P);
   if (!kb) return null;
   const ts = performance.now();
   const want = { alg: ALG, hand: HAND, bpm, sig: xmlSig(xml) };
-  const sample = !!SAMPLES[id];
+  const sample = !!SAMPLES[id] || !keep; // (keep false: the Score's sung view — its notes written out, not the song's)
   // (a record worked out here already — on this page, or under way — is kept with the song when it
   // isn't yet: its MusicXML read again with the same notes, the conversion and the Score at once)
   const reuse = async (rec) => {
