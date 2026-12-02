@@ -7,7 +7,7 @@
 //
 //   OmrOcr.configure({ coreDir, tessdataPath });
 //   await OmrOcr.warmup('eng');
-//   const records = await OmrOcr.recognize({ gray, width, height, lang, psm, dpi });
+//   const records = await OmrOcr.recognize({ gray, width, height, lang, psm, dpi, stats });
 
 const OEM_TESSERACT_ONLY = 0;
 const RIL_TEXTLINE = 2, RIL_WORD = 3, RIL_SYMBOL = 4;
@@ -66,7 +66,12 @@ async function getApi(langSpec) {
 
 const enc = (s) => encodeURIComponent(s ?? '');
 
-async function recognize({ gray, width, height, lang, psm, dpi }) {
+// stats: also count, in OmrOcr.lastStats, the words of letters only (2 or more) and how many of them
+// are in the language's dictionary — English OCR of Cyrillic text makes words like "HOHb", "Mqa" that
+// aren't (omr-worker.js tells the book's language from it).
+const LETTER_WORD = /^[«"'(„“]?\p{L}{2,}[.,!?:;»"')”]*$/u;
+
+async function recognize({ gray, width, height, lang, psm, dpi, stats = false }) {
   // gray: Uint8Array or ArrayBuffer, width*height bytes
   const TessModule = await loadModule();
   const api = await getApi(lang);
@@ -87,6 +92,8 @@ async function recognize({ gray, width, height, lang, psm, dpi }) {
 
     // Same walk as TesseractOrder.getLines()
     const out = [];
+    const st = { letters: 0, dict: 0 };
+    if (stats) self.OmrOcr.lastStats = st;
     const it = api.GetIterator();
     if (!it) return '';
     let nextLevel;
@@ -102,11 +109,13 @@ async function recognize({ gray, width, height, lang, psm, dpi }) {
         }
         const b = it.getBoundingBox(RIL_WORD);
         const bl = it.getBaseline(RIL_WORD);
+        const text = it.GetUTF8Text(RIL_WORD);
+        if (stats && LETTER_WORD.test((text || '').trim())) { st.letters++; if (it.WordIsFromDictionary()) st.dict++; }
         out.push(['W', b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0, it.Confidence(RIL_WORD),
           +!!font.is_bold, +!!font.is_italic, +!!font.is_underlined, +!!font.is_monospace, +!!font.is_serif, +!!font.is_smallcaps,
           font.pointsize,
           ...(bl.has_baseline ? [bl.x0, bl.y0, bl.x1, bl.y1] : ['-', '-', '-', '-']),
-          enc(it.GetUTF8Text(RIL_WORD))].join('\t'));
+          enc(text)].join('\t'));
       }
       const s = it.getBoundingBox(RIL_SYMBOL);
       out.push(['S', s.x0, s.y0, s.x1 - s.x0, s.y1 - s.y0, enc(it.GetUTF8Text(RIL_SYMBOL))].join('\t'));
@@ -123,4 +132,5 @@ self.OmrOcr = {
   configure: (c) => Object.assign(config, c),
   warmup: (lang = 'eng') => getApi(lang),
   recognize,
+  lastStats: null,
 };

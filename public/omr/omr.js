@@ -103,6 +103,8 @@ export function pdfTitle(pages, firstMusic) {
  *   onEvent(ev)       the Reader's events (readerstate.js): page, meta, phase, engine, sheet, step,
  *                     grid, sym, measures, words, notes — from pdfprep, the worker and the live trace
  *   onBook(s, bytes)  the engine's book (.omr) right after sheet s was stored in it: a resume point
+ *   onLang(lang)      the text's language once found from the first page ('eng' | 'rus'): a resumed run
+ *                     passes it back (resume.lang) so every page is read in it
  *   previews          make each page's small preview (the 'page' events carry it)
  *   dir               the book's folder in CheerpJ's /files (stable per job: '/files/omr-<id>')
  *   locked            the caller holds the engine lock (LOCK); else this takes it (busy → BUSY)
@@ -207,6 +209,7 @@ export async function convertPdf(input, opts = {}) {
     const done = (sheet - 1) * STEPS.length + STEPS.indexOf(name);
     onProgress?.({ phase: 'recognize', sheet, sheets: sheetCount, page: pageOf(sheet), step: name, fraction: done / (sheetCount * STEPS.length) });
   };
+  let lang = resume?.lang || null; // the OCR language, once the worker has found it ('ocrlang')
   const classpath = JARS.map((j) => `/app${new URL(`lib/${j}`, BASE).pathname}`).join(':');
   const worker = new Worker(`${BASE}omr-worker.js?v=142`);
   const stop = () => worker.terminate();
@@ -230,6 +233,9 @@ export async function convertPdf(input, opts = {}) {
           }
         } else if (m.type === 'ocr') {
           for (const ev of trace.ocr(m)) emit(ev);
+        } else if (m.type === 'ocrlang') {
+          lang = m.lang;
+          try { opts.onLang?.(m.lang); } catch (err) { console.warn('onLang', err); }
         } else if (m.type === 'engine') {
           emit({ t: 'engine', milestone: m.milestone, ...(m.detail != null ? { detail: m.detail } : {}) });
         } else if (m.type === 'book') {
@@ -251,7 +257,7 @@ export async function convertPdf(input, opts = {}) {
       worker.onerror = (e) => reject(Object.assign(new Error(e.message || 'the recognition engine crashed'), { kind: 'crash' }));
       worker.postMessage({
         type: 'run', base: BASE, classpath, tiff: tiff.buffer, trace: true,
-        dir: opts.dir || `/files/omr-${Date.now()}`, book: resume?.book || null,
+        dir: opts.dir || `/files/omr-${Date.now()}`, book: resume?.book || null, lang,
       }, [tiff.buffer, ...(resume?.book ? [resume.book] : [])]);
     });
     // Belt and braces: Audiveris exports nothing once its music font proved unusable.
@@ -259,7 +265,7 @@ export async function convertPdf(input, opts = {}) {
     if (mxls.length > 1) addLog(`[engine] ${mxls.length} scores exported (movements); they're joined in order`);
     const failed = mergeFailed(resume?.failed || [], failedSheets(log, pageOf),
       trace.state.failed.map((f) => ({ sheet: f.s, page: pageOf(f.s), step: f.step, reason: f.reason })));
-    return { mxls, pages: music.map((m) => m.page), music, title, tempo, failed, lost: lostMeasures(log, pageOf), log };
+    return { mxls, pages: music.map((m) => m.page), music, title, tempo, lang, failed, lost: lostMeasures(log, pageOf), log };
   } catch (err) {
     if (err?.name === 'AbortError') throw err;
     addLog(`[error] ${err?.message || err}`); // (as it came: Details → Copy log keeps it)

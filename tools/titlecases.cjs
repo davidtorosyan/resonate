@@ -51,6 +51,10 @@ const { chromium } = require('playwright'); const fs = require('fs');
     ['IMG_0042', songbirdCredits, 'Hey, Little Songbird'],
     ['scan0001', credits([['Blzmaj7', 18], ['1999', 14]]), 'scan0001'], // OCR junk only: the file name
     ['Moon River', songbirdCredits, 'Moon River'],
+    // A Russian scan (OCR in Russian): the title in capitals, its subtitle and credits smaller — Title Case.
+    ['Scan 3', credits([['РОМАНС', 12], ['Из телефильма «Дни Турбиных»', 9], ['Музыка В. БАСНЕРА', 10]]), 'Романс'],
+    ['Белая акация', credits([['РОМАНС', 12]]), 'Белая акация'], // a Cyrillic file name is a title
+    ['IMG_7', credits([['SOS', 14]]), 'SOS'], // (a short one kept as printed)
   ]) {
     const t = await p.evaluate(([chunk, name, xml]) => new Function('name', 'xml', `let baseName = name; ${chunk}; return chooseTitle({ title: null }, xml, false, baseName);`)(name, xml), [chunk, name, xml]);
     check(`chooseTitle "${name}"`, t, title);

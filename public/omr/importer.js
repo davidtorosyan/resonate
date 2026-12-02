@@ -449,6 +449,7 @@ export function createImporter(opts = {}) {
       res = await convertPdf(bytes, {
         locked: true, previews: !plan, dir: `/files/omr-${job.id}`, signal: ctl.signal,
         onEvent, onBook, onLog, onProgress: host.onProgress,
+        onLang: (lang) => { job.lang = lang; }, // (kept with the job at its next sheet: a resume reads in it)
         ...(plan ? { resume: plan } : {}),
       });
     } catch (err) {
@@ -533,7 +534,7 @@ export function createImporter(opts = {}) {
     // A page skipped after it stopped the engine twice: drawn blank, so the engine leaves it out.
     const blank = (job.skip || []).filter((s) => !done.includes(s));
     onLog(`[resume] ${job.name}: ${done.length} of ${job.music.length} pages read${blank.length ? `; skipping page ${blank.map((s) => pageOf(job, s)).join(', ')}` : ''}`);
-    return { book: bytes ? bytes.slice(0) : null, music: job.music, done, blank, failed: job.failed || [], title: job.title, tempo: job.tempo };
+    return { book: bytes ? bytes.slice(0) : null, music: job.music, done, blank, failed: job.failed || [], title: job.title, tempo: job.tempo, lang: job.lang || null };
   }
 
   // MusicXML → cleaned, titled song in My songs (as pdf-import.js did before v81).
@@ -703,6 +704,10 @@ function pickTitle(xml, fallback) {
       // Words (letters and digits not run together like "Blzmaj7", "C2"), not a publisher's line.
       if (s > size && /\p{L}{3}|^\d{2,}$/u.test(t) && !/\p{L}\d|\d\p{L}/u.test(t) && !NOT_TITLE.test(t) && t.length >= 2 && t.length <= 80) { size = s; best = t; }
     }
+  }
+  if (best && best === best.toUpperCase() && best !== best.toLowerCase() && !/^\p{L}{1,5}[!.]?$/u.test(best)) {
+    // An all-capitals title ("РОМАНС", "KILLING ME SOFTLY"): as a title reads elsewhere — capital first letters.
+    return best.toLowerCase().replace(/(^|[\s(«"-])(\p{L})/gu, (m, a, b) => a + b.toUpperCase());
   }
   return best || fallback;
 }
