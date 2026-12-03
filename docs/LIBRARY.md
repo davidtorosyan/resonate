@@ -29,8 +29,8 @@ This file is the implementation contract (the parts are built in parallel); keep
 - `listSongs()` rebuilds the index when its ids differ from the store's keys **or any entry lacks `k`** (an index
   from v89, or written by a v89 tab), reading records with a cursor (one at a time, not `getAll`).
 
-**Engine number**: `public/omr/engine.js` — `export const ENGINE_N = 10;` = the number of the newest
-`omr-build/patches/00NN` patch. Bump it with every engine patch, together with omr.js `ENGINE`
+**Engine number**: `public/omr/engine.js` — `export const ENGINE_N` = the conversion's version (since 2026-12-03 not tied to
+the newest `omr-build/patches/00NN`: also bumped for a JS change to the conversion that needs a Reconvert). Bump it with every engine patch, together with omr.js `ENGINE`
 (tools/jobstore.cjs checks it against the patch files).
 
 **Conversion queue** (`public/omr/queue.js`; localStorage `resonate.convert`, in space.js `DATA_KEYS`):

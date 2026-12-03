@@ -68,7 +68,7 @@ const ok = (c, m) => { console.log(`${c ? 'ok  ' : 'FAIL'} ${m}`); if (!c) fails
   const engN = Number((/export const ENGINE_N = (\d+);/.exec(fs.readFileSync('/home/user/resonate/public/omr/engine.js', 'utf8')) || [])[1]);
   const patches = fs.readdirSync('/home/user/resonate/omr-build/patches').map((f) => /^(\d{4})-.*\.patch$/.exec(f)).filter(Boolean).map((m) => Number(m[1]));
   const newest = Math.max(...patches);
-  ok(engN === newest, `ENGINE_N ${engN} = the newest engine patch ${String(newest).padStart(4, '0')} (${patches.length} patches) — bump it with every engine patch`);
+  ok(engN >= newest, `ENGINE_N ${engN} ≥ the newest engine patch ${String(newest).padStart(4, '0')} (${patches.length} patches) — bump it with every engine patch (and every conversion change that needs a Reconvert)`);
   const live = await p.evaluate(async () => (await import(`/resonate/omr/engine.js?v=${document.getElementById('version')?.textContent.trim().replace(/^v/, '') || 0}`)).ENGINE_N).catch(() => null);
   ok(live === engN, `the served engine.js says ${live}`);
 

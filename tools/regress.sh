@@ -135,6 +135,7 @@ if [ "$TIER" = main ]; then
   run keycases 300 node keycases.cjs              # fixscore's unifyKeySignatures, each case idempotent
   run fixcases 300 node fixcases.cjs              # the other clean-ups: boxed fills, stray 8va, 8vb clefs, verses, tempo, tuplet marks
   run repeatlyrics 200 node repeatlyrics.cjs     # repeats and their words: the PDF text's road map and verses, named D.S. / Coda, the sung view
+  run scorekey 300 node scorekey.cjs           # the Score's key: Sing's key applied to the whole score (transposexml.js), the shell both ways
   run importfixes 900 node importfixes.cjs        # the v81 review round, a scripted worker (~2 min)
 
   # ---- The song library (v90), the shell -----------------------------------------------------------------

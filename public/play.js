@@ -14,23 +14,25 @@
 //
 // A PDF only (added, not converted yet: docs/LIBRARY.md) opens straight into its PDF (📄's view, no
 // Verovio): ‹ › and the pedals turn its pages, the keyboard stays under it, ⟳ reads Convert.
-import { spaceChanged } from "./nav.js?v=144";
-import { SAMPLES, loadSong, songChoices, songRev } from "./catalog.js?v=144";
-import { prepare, buildView, VIEW_LABELS, keeps } from "./playprep.js?v=144";
-import { decorate, fullName, labelOf } from "./playnames.js?v=144";
-import { loadPiano, pianoNow, holdPiano, primeHold, playPiano, keepAlive, pianoBus } from "./piano.js?v=144";
-import { parseMusicXml, DEFAULT_TEMPO } from "./musicxml.js?v=144";
-import { timeline, track, onsets, nextOnset, barAt } from "./playtime.js?v=144";
-import { listPdfIds, getPdf, persistent, dbGen } from "./library.js?v=144";
-import * as lib from "./library.js?v=144"; // (getSong; getPages where this library has it)
-import { readLayout, matchMeasures, sheetPages, focusRects, musicPages } from "./pdfmap.js?v=144";
-import { mountKeyboard } from "./keyboard.js?v=144";
-import { chordMoments } from "./chords.js?v=144";
-import { barsText, sliceMeasures, spanInfo, placeOf, textLegend } from "./scoretext.js?v=144";
-import { remote, hasAssistant, shareFocus, shareFingering } from "./assist.js?v=144";
-import { fingerText } from "./fingertext.js?v=144";
-import { fingeringFor, stats as fingStats } from "./fingering.js?v=144";
-import { sungXml } from "./unfoldxml.js?v=144";
+import { spaceChanged } from "./nav.js?v=145";
+import { SAMPLES, loadSong, songChoices, songRev } from "./catalog.js?v=145";
+import { prepare, buildView, VIEW_LABELS, keeps } from "./playprep.js?v=145";
+import { decorate, fullName, labelOf } from "./playnames.js?v=145";
+import { loadPiano, pianoNow, holdPiano, primeHold, playPiano, keepAlive, pianoBus } from "./piano.js?v=145";
+import { parseMusicXml, DEFAULT_TEMPO } from "./musicxml.js?v=145";
+import { timeline, track, onsets, nextOnset, barAt } from "./playtime.js?v=145";
+import { listPdfIds, getPdf, persistent, dbGen } from "./library.js?v=145";
+import * as lib from "./library.js?v=145"; // (getSong; getPages where this library has it)
+import { readLayout, matchMeasures, sheetPages, focusRects, musicPages } from "./pdfmap.js?v=145";
+import { mountKeyboard } from "./keyboard.js?v=145";
+import { chordMoments } from "./chords.js?v=145";
+import { barsText, sliceMeasures, spanInfo, placeOf, textLegend } from "./scoretext.js?v=145";
+import { remote, hasAssistant, shareFocus, shareFingering } from "./assist.js?v=145";
+import { fingerText } from "./fingertext.js?v=145";
+import { fingeringFor, stats as fingStats } from "./fingering.js?v=145";
+import { sungXml } from "./unfoldxml.js?v=145";
+import { transposeXml, scoreShift, keyFor } from "./transposexml.js?v=145";
+import { transposeKey, keyName } from "./music.js?v=145";
 
 const $ = (id) => document.getElementById(id);
 const stage = $("stage"), msgEl = $("msg"), pgEl = $("pg");
@@ -358,6 +360,7 @@ async function open(id) {
   S.unf = null; // (the sung view: unfoldxml.js)
   S.written = "";
   S.sungOk = undefined;
+  S.shift = 0; // (the key: semitones the Score is moved by — Sing's key when it applies to the score)
   S.T = S.Tid = S.qs = S.sel = null;
   S.sing = undefined;
   S.hold = null;
@@ -404,7 +407,9 @@ async function open(id) {
   S.unf = S.st.sung ? sungXml(song.xml) : null;
   if (S.st.sung && !S.unf) delete S.st.sung;
   S.sungOk = S.unf ? true : undefined;
-  S.xml = S.unf ? S.unf.xml : song.xml;
+  S.wkey = writtenKey(song.xml);
+  S.shift = S.st.keyAll ? scoreShift(singKeys()[id]) : 0;
+  S.xml = transposeXml(S.unf ? S.unf.xml : song.xml, S.shift);
   pdfCheck(id, song.source);
   await paint();
   if (gen !== S.gen) return;
@@ -442,17 +447,81 @@ async function open(id) {
 function viewMenu() {
   if (!S.P) return;
   const views = S.P.views;
-  const opts = Object.keys(views).map((k) => new Option((VIEW_LABELS[k] || k) + (S.unf && k === S.view ? " · sung" : ""), k));
+  const tag = (k) => (k !== S.view ? "" : (S.unf ? " · sung" : "") + (S.shift ? ` · ${keyLabel(S.shift)}` : ""));
+  const opts = Object.keys(views).map((k) => new Option((VIEW_LABELS[k] || k) + tag(k), k));
   if (S.sungOk) {
     const g = document.createElement("optgroup");
     g.label = "Repeats";
     g.append(new Option((S.unf ? "" : "✓ ") + "As printed", "order:printed"), new Option((S.unf ? "✓ " : "") + "As sung", "order:sung"));
     opts.push(g);
   }
+  // The key (Sing's, per song: resonate.sing.keys): the Score in it when it applies to the whole
+  // score (resonate.play[id].keyAll), else as printed — Sing alone sings it.
+  const sk = scoreShift(singKeys()[S.song]);
+  const g = document.createElement("optgroup");
+  g.label = "Key";
+  for (let s = -6; s <= 6; s++) g.append(new Option((s === S.shift ? "✓ " : "") + (s ? `${s > 0 ? "+" : "−"}${Math.abs(s)} ` : "") + keyLabel(s, true), `key:${s}`));
+  const a = document.createElement("optgroup");
+  a.label = "Key applies to";
+  const all = !!S.st.keyAll;
+  a.append(new Option((all ? "" : "✓ ") + "Singing only" + (!all && sk ? ` (${keyLabel(sk)})` : ""), "keyto:sing"), new Option((all ? "✓ " : "") + "Singing and score", "keyto:all"));
+  opts.push(g, a);
   handsSel.replaceChildren(...opts);
   handsSel.value = S.view;
-  handsSel.hidden = Object.keys(views).length < 2 && !S.sungOk;
+  handsSel.hidden = false;
 }
+// The song's written key ({ fifths, minor } from its first <key>) and a key's name s semitones away
+const singKeysKey = "resonate.sing.keys";
+function singKeys() { try { const o = JSON.parse(recall(singKeysKey) || "{}"); return o && typeof o === "object" ? o : {}; } catch { return {}; } }
+function writtenKey(xml) {
+  const m = /<key\b[^>]*>([\s\S]*?)<\/key>/.exec(xml || "");
+  const f = m ? Number((/<fifths>\s*(-?\d+)/.exec(m[1]) || [])[1]) || 0 : 0;
+  return { fifths: Math.max(-7, Math.min(7, f)), minor: !!m && /<mode>\s*minor/.test(m[1]) };
+}
+function keyLabel(s, menu = false) {
+  const w = S.wkey || { fifths: 0, minor: false };
+  const name = keyName(s ? transposeKey(w.fifths, s).fifths : w.fifths, w.minor);
+  return menu && !s ? `As written · ${name}` : name;
+}
+// A key picked here: Sing's key moved to it (the singer's octave kept) and applied to the score;
+// "applies to" switches the score in or out of it. The Score opens again in it, at the same place.
+function setKey(v) {
+  const id = S.song;
+  if (!S.P || !id) return viewMenu();
+  if (v.startsWith("key:")) {
+    const s = Number(v.slice(4));
+    const keys = singKeys(), next = keyFor(keys[id], s);
+    if (next === 0) delete keys[id]; else keys[id] = next;
+    if (!spaceChanged()) {
+      keep(singKeysKey, JSON.stringify(keys));
+      ownKey = true;
+      try { window.dispatchEvent(new CustomEvent("resonate:data", { detail: { what: "settings", key: singKeysKey } })); } catch {}
+      ownKey = false;
+      try { window.dispatchEvent(new CustomEvent("resonate:remote", { detail: { state: [id], local: true } })); } catch {} // (Sing, open beside it in the shell, follows)
+    }
+    S.st.keyAll = true;
+  } else if (v === "keyto:all") S.st.keyAll = true;
+  else delete S.st.keyAll;
+  const shift = S.st.keyAll ? scoreShift(singKeys()[id]) : 0;
+  saveState();
+  if (shift === S.shift) return viewMenu();
+  S.st.at = S.at;
+  S.st.view = S.view;
+  saveState();
+  open(id);
+}
+// Sing's key changed (here — the shell — or in another tab): the score follows when it applies
+function keyChanged() {
+  if (!S.song || !S.P || !S.st.keyAll) { if (S.P) viewMenu(); return; }
+  if (scoreShift(singKeys()[S.song]) === S.shift) return viewMenu();
+  S.st.at = S.at;
+  S.st.view = S.view;
+  saveState();
+  open(S.song);
+}
+let ownKey = false;
+window.addEventListener("resonate:data", (e) => { if (e.detail?.key === singKeysKey && !ownKey) setTimeout(keyChanged, 0); });
+addEventListener("storage", (e) => { if (e.key === singKeysKey) keyChanged(); });
 // As sung / as printed: the song opened again in the other form, at the same place (the written bar
 // shown first ↔ its first time played).
 function setSung(on) {
@@ -1268,6 +1337,7 @@ songSel.addEventListener("change", () => {
 handsSel.addEventListener("change", () => {
   const v = handsSel.value;
   if (v.startsWith("order:")) { handsSel.blur(); return setSung(v === "order:sung"); }
+  if (v.startsWith("key")) { handsSel.blur(); return setKey(v); }
   changeView(v);
 });
 async function changeView(v) {
@@ -1995,7 +2065,7 @@ async function fingStart(id) {
   F.t = { start: performance.now() };
   let out = null;
   try {
-    out = await fingeringFor({ id, xml: S.xml, P: S.P, T: songTime(), bpm: tempoBase(), stored: S.unf ? null : F.stored, rev: S.rev, from: "score", keep: !S.unf });
+    out = await fingeringFor({ id, xml: S.xml, P: S.P, T: songTime(), bpm: tempoBase(), stored: S.unf || S.shift ? null : F.stored, rev: S.rev, from: "score", keep: !S.unf && !S.shift });
   } catch (err) {
     console.warn("fingering", err);
     if (gen === F.gen) { F.state = "none"; F.err = String(err?.message || err); fingButton(); }
@@ -2709,7 +2779,7 @@ function chordIds(m) {
       byQCache.set(T, (byQ = new Map()));
       for (const e of T.els) { const k = qKey(e.q); (byQ.get(k) || byQ.set(k, []).get(k)).push(e); }
     }
-    const fits = (e, n) => e && !e.rest && !e.grace && Math.abs(e.q - n.q) < EPS && e.part === n.part && e.staff === n.staff && e.midi === n.midi;
+    const fits = (e, n) => e && !e.rest && !e.grace && Math.abs(e.q - n.q) < EPS && e.part === n.part && e.staff === n.staff && e.midi - (S.shift || 0) === n.midi;
     const used = new Set(), ids = [];
     for (const [i, n] of m.notes.entries()) {
       const hint = S.Tid.get(m.ids[i]);
@@ -2772,7 +2842,7 @@ function addMark() {
   const T = songTime();
   const ids = S.sel.note ? (S.sel.note.all || S.sel.note.ids).slice() : null;
   const sel = ids && S.sel.note.all ? noteSel(ids) || S.sel : S.sel;
-  const notes = ids?.map((id) => { const e = S.Tid.get(id); return e ? { q: e.q, part: e.part, staff: e.staff, midi: e.midi ?? null, voice: e.voice } : null; });
+  const notes = ids?.map((id) => { const e = S.Tid.get(id); return e ? { q: e.q, part: e.part, staff: e.staff, midi: e.midi != null ? e.midi - (S.shift || 0) : null, voice: e.voice } : null; });
   const m = { id: "", q0: sel.q0, end: sel.end, ...(ids ? { ids, ...(notes.every(Boolean) ? { notes } : {}) } : {}),
     from: placeOf(T, sel.q0, numberOf), to: placeOf(T, sel.end, numberOf, true), label: "", at: Date.now(), used: 0 };
   let full = false;
@@ -4379,7 +4449,7 @@ async function songMap(doc) {
     const kept = S.st.pdfMusic;
     if (kept && kept.n === n && Array.isArray(kept.music) && kept.music.length >= last) music = kept.music;
     else {
-      const { findStaves } = await import("./omr/pdfprep.js?v=144");
+      const { findStaves } = await import("./omr/pdfprep.js?v=145");
       const t0 = performance.now();
       music = await musicPages(doc, findStaves, { need: last });
       S.t.pdfMusic = ms(t0);
