@@ -131,7 +131,7 @@ async function layoutChecks(page, tag) {
     ok(d.pages >= 4 && d.page === 1, `synth-pvg opens at page 1 of ${d.pages}`);
     // (v78: the Full score first; E1: a song with no saved view opens in it)
     ok(JSON.stringify(d.views) === JSON.stringify(["score", "both", "rh", "lh", "melody"]) && d.view === "score", `views ${d.views}, open in ${d.view}`);
-    const handsOpts = await page.evaluate(() => [...document.querySelectorAll("#hands option")].map((o) => o.textContent));
+    const handsOpts = await page.evaluate(() => [...document.querySelectorAll("#hands > option")].map((o) => o.textContent)); // (v145: the Key groups after them)
     ok(handsOpts.join("|") === "Full score|Both hands|Right hand|Left hand|Melody", `hands labels ${handsOpts}`);
     // (what follows is Both's: its "+4" — the piano views' size — and its pages)
     await page.selectOption("#hands", "both");
@@ -277,7 +277,7 @@ async function layoutChecks(page, tag) {
     // voice-only song: one view, the hands menu hidden
     await page.selectOption("#song", ids["synth-voice"]);
     await waitReady(page, ids["synth-voice"]);
-    ok(await page.evaluate(() => document.getElementById("hands").hidden), "voice-only: hands hidden");
+    ok(await page.evaluate(() => document.querySelectorAll("#hands > option").length === 1), "voice-only: one view (v145: the menu stays for the key)");
     // wake lock: requested once shown, again when the page is visible again
     const wk = await page.evaluate(() => window.__wake.requests);
     ok(wk >= 1, `wake lock requested (${wk})`);

@@ -372,7 +372,7 @@ async function partB(browser) {
     await page.evaluate((id) => { const all = JSON.parse(localStorage.getItem("resonate.play") || "{}"); all[id] = { view: "both" }; localStorage.setItem("resonate.play", JSON.stringify(all)); }, ids["synth-pvg"]);
     await openSong(page, ids["score-pvg"]);
     let d = await D(page);
-    const opts = await page.evaluate(() => [...document.querySelectorAll("#hands option")].map((o) => o.value + "=" + o.textContent));
+    const opts = await page.evaluate(() => [...document.querySelectorAll("#hands > option")].map((o) => o.value + "=" + o.textContent)); // (v145: the Key groups after them)
     ok(opts.join("|") === "score=Full score|both=Both hands|rh=Right hand|lh=Left hand|melody=Melody", `B1 menu ${opts.join("|")}`);
     ok(d.view === "score", `B1 a song with no saved view opens in the Full score (E1; ${d.view})`);
     // (chosen: Both, then the Full score again — kept per song, below)
@@ -408,7 +408,7 @@ async function partB(browser) {
     ok((await D(page)).view === "both", `B1 another song opens in its own view (${(await D(page)).view})`);
     await openSong(page, ids["synth-voice"]);
     d = await D(page);
-    ok(!d.views.includes("score") && (await page.evaluate(() => document.getElementById("hands").hidden)), `B1 a voice-only song: no Full score, no menu (${d.views})`);
+    ok(!d.views.includes("score") && (await page.evaluate(() => document.querySelectorAll("#hands > option").length === 1)), `B1 a voice-only song: no Full score, one view (${d.views})`);
     await openSong(page, ids["score-pvg"]);
     ok((await D(page)).view === "score", `B1 back to score-pvg: Full score (${(await D(page)).view})`);
     await page.reload();
