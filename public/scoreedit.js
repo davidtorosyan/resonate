@@ -1,13 +1,13 @@
-// The Score's edit mode (v146; v147: select → change, under the music). A song made here (composer.js
-// keeps its text in its MusicXML) written in place — the Score is the preview, drawn again as you
-// write. Every bar is always full: a new song is bars of rests (a rest a beat); a rest or a note is
-// tapped on the music to select it, then changed — a piano key gives it that pitch (and moves on to
-// the next, so a tune is played in key by key; two keys held, a chord), ▲ ▼ or a drag up / down on
-// the music moves it a step, the note chip picks a letter / ♯ ♭ / octave / rest, the length chip a
-// length (shorter: rests fill the rest of it; longer: it takes what follows), a drag sideways on the
-// music steps the length. A tap on the selected one, or on the paper, lets it go. The voice's word
-// for a selected note is typed beside it. The strip sits between the music and the keyboard;
-// ⋯ holds the song's name, tempo, time and key, bars, and the text (composer.js) as an option.
+// The Score's edit mode (v146; v147: select → change, under the music; v150: the joystick). A song
+// made here (composer.js keeps its text in its MusicXML) written in place — the Score is the preview,
+// drawn again as you write. Every bar is always full: a new song is bars of rests (a rest a beat); a
+// rest or a note is tapped on the music to select it, then changed — a piano key gives it that pitch
+// (and moves on to the next; two keys held, a chord), the joystick (up / down a step, left / right a
+// length; a tap on a side, one), the note dropdown (any note of the part's range, or Rest), the length
+// menu (the notes' shapes; shorter: rests fill the rest of it; longer: it takes what follows); a drag
+// on the music moves it too. A tap on the selected one, or on the paper, lets it go. The voice's word
+// for a selected note is typed beside it. Song holds the name, tempo, time and key, bars, and the
+// text (composer.js) as an option.
 //
 //   const ed = mountEditor(afterEl, { src, onChange(src, draw), onDone() })
 //   ed.built(result)        // buildScore's result for the text shown: ids → events
@@ -23,13 +23,23 @@
 import {
   parseLyrics, lyricsText, partEvents, partText, totalOf, setLength, padParts, dropBar, syllableIndex, timeOf,
   spell, stepTo, posOf, pitchOfStep, durLetter, START_OCTAVE,
-} from "./composer.js?v=149";
+} from "./composer.js?v=150";
 
 const PARTS = [["voice", "Voice"], ["rh", "R.H."], ["lh", "L.H."]];
 const PART_LONG = { voice: "Voice", rh: "Right hand", lh: "Left hand" };
 // lengths offered, longest first (divisions: a quarter is 24)
 const LENS = [[96, "Whole"], [72, "Dotted half"], [48, "Half"], [36, "Dotted quarter"], [24, "Quarter"], [18, "Dotted 8th"], [12, "8th"], [6, "16th"]];
 const PLAIN = [96, 48, 24, 12, 6];
+// a length as the note's shape (SVG, currentColor)
+function noteIcon(d) {
+  const dotted = d === 72 || d === 36 || d === 18, base = dotted ? (d * 2) / 3 : d;
+  const hollow = base >= 48, stem = base < 96, flags = base === 12 ? 1 : base <= 6 ? 2 : 0;
+  let g = `<ellipse cx="7" cy="22" rx="5" ry="3.5" transform="rotate(-20 7 22)" ${hollow ? 'fill="none" stroke="currentColor" stroke-width="1.8"' : 'fill="currentColor"'}/>`;
+  if (stem) g += `<rect x="10.9" y="3" width="1.5" height="19" fill="currentColor"/>`;
+  for (let k = 0; k < flags; k++) g += `<path d="M12.4 ${3 + k * 5} c0 4 5 5 4 10 c-0.3 -3.5 -2.5 -5 -4 -5.5z" fill="currentColor"/>`;
+  if (dotted) g += `<circle cx="17.5" cy="22" r="1.7" fill="currentColor"/>`;
+  return `<svg class="ni" viewBox="0 0 20 28" aria-hidden="true">${g}</svg>`;
+}
 const KEYS = [];
 {
   const MAJ = ["C♭", "G♭", "D♭", "A♭", "E♭", "B♭", "F", "C", "G", "D", "A", "E", "B", "F♯", "C♯"];
@@ -53,7 +63,21 @@ const CSS = `
 select.chip { touch-action: manipulation; text-align: center; padding: 0 6px; }
 .se .chip.len { min-width: 52px; font-weight: 400; }
 .se .part { font-size: 12px; color: rgba(232,232,240,0.65); min-width: 3.2em; }
-.se .hint { color: rgba(232,232,240,0.7); }
+.se .chip.len { display: inline-flex; align-items: center; gap: 4px; }
+.se .ni { width: 16px; height: 24px; flex: none; }
+.se .lenwrap { position: relative; display: inline-flex; }
+.se .lenmenu { position: absolute; bottom: calc(100% + 6px); left: 0; z-index: 6; display: flex; flex-direction: column; gap: 2px; padding: 4px; background: #23224a; border: 1px solid rgba(255,255,255,0.2); border-radius: 12px; box-shadow: 0 8px 24px rgba(0,0,0,0.45); min-width: 10.5rem; }
+.se .lenmenu button { display: flex; align-items: center; gap: 8px; justify-content: flex-start; border: 0; background: none; padding: 2px 10px; min-height: 38px; text-align: left; }
+.se .lenmenu button[aria-selected="true"] { background: rgba(166,79,255,0.35); }
+.se .lenmenu .ni { width: 18px; height: 27px; }
+.se .joy { position: relative; flex: none; width: 56px; height: 56px; border-radius: 50%; background: radial-gradient(circle, rgba(255,255,255,0.05), rgba(255,255,255,0.12)); border: 1px solid rgba(255,255,255,0.22); touch-action: none; -webkit-user-select: none; user-select: none; cursor: grab; }
+.se .joy .knob { position: absolute; left: 50%; top: 50%; width: 24px; height: 24px; margin: -12px 0 0 -12px; border-radius: 50%; background: #a64fff; box-shadow: 0 2px 6px rgba(0,0,0,0.45); transition: transform 0.18s cubic-bezier(.3,1.6,.5,1); pointer-events: none; }
+.se .joy[data-on] .knob { transition: none; background: #ff7a1a; }
+.se .joy .ar { position: absolute; font-size: 10px; line-height: 1; color: rgba(232,232,240,0.55); pointer-events: none; }
+.se .joy .u { top: 3px; left: 50%; transform: translateX(-50%); }
+.se .joy .d { bottom: 3px; left: 50%; transform: translateX(-50%); }
+.se .joy .l { left: 4px; top: 50%; transform: translateY(-50%); }
+.se .joy .r { right: 4px; top: 50%; transform: translateY(-50%); }
 .se .sp { flex: 1 1 0; min-width: 0; }
 .se .done { background: #a64fff; border-color: #a64fff; font-weight: 600; }
 .se .word { width: 7.5rem; min-width: 5rem; flex: 0 1 7.5rem; }
@@ -75,7 +99,10 @@ select.chip { touch-action: manipulation; text-align: center; padding: 0 6px; }
   .se .chip { min-width: 54px; }
   .se .part { display: none; }
 }
-#stage .se-sel, #stage .se-sel * { fill: #ff7a1a !important; stroke: #ff7a1a; color: #ff7a1a; }
+#stage .se-sel :not(.nn):not(.nn *):not(g.verse):not(g.verse *) { fill: #ff7a1a; stroke: #ff7a1a; }
+#stage .se-sel > .nn.nb-f rect { fill: #e2600a; stroke: none; }
+#stage .se-sel > .nn.nb-h rect { stroke: #e2600a; fill: #ffe3c7; }
+#stage .se-sel > .nn.nb-h text { fill: #e2600a; }
 `;
 
 const el = (tag, props = {}, kids = []) => { const e = document.createElement(tag); Object.assign(e, props); for (const k of kids) e.append(k); return e; };
@@ -90,8 +117,6 @@ export function mountEditor(after, { src: src0, onChange, onDone }) {
 
   // --- the selection row ------------------------------------------------------------------------
   const partL = el("span", { className: "part" });
-  const prevB = btn("‹", "Previous", () => step(-1));
-  const nextB = btn("›", "Next", () => step(1));
   const pitchB = el("select", { className: "chip" });
   pitchB.setAttribute("aria-label", "Note");
   pitchB.addEventListener("change", () => {
@@ -99,24 +124,38 @@ export function mountEditor(after, { src: src0, onChange, onDone }) {
     if (v === "r") toRest();
     else if (v !== "") setNotes([spell(Number(v), src.fifths)]);
   });
-  const lenB = el("select", { className: "chip len" });
-  lenB.setAttribute("aria-label", "Length");
-  lenB.addEventListener("change", () => { if (lenB.value) setLen(Number(lenB.value)); });
-  const upB = btn("▲", "Up a step", () => nudge(1));
-  const downB = btn("▼", "Down a step", () => nudge(-1));
+  // the length: a menu of note shapes (a native <select> can't draw them)
+  const lenB = btn("", "Length", () => toggle("len"));
+  lenB.className = "chip len";
+  lenB.setAttribute("aria-haspopup", "listbox");
+  const lenM = el("div", { className: "lenmenu", role: "listbox" });
+  lenM.setAttribute("aria-label", "Length");
+  for (const [d, t] of LENS) {
+    const o = btn("", t, () => { E.panel = null; setLen(d); });
+    o.setAttribute("role", "option");
+    o.dataset.d = d;
+    o.innerHTML = noteIcon(d) + `<span>${t}</span>`;
+    lenM.append(o);
+  }
+  const lenWrap = el("span", { className: "lenwrap" }, [lenB, lenM]);
+  // the joystick: up / down = pitch, left / right = length
+  const joy = el("div", { className: "joy", tabIndex: 0 });
+  joy.setAttribute("role", "group");
+  joy.setAttribute("aria-label", "Shape the note: up and down for pitch, left and right for length");
+  const knob = el("div", { className: "knob" });
+  joy.append(el("span", { className: "ar u", textContent: "▴" }), el("span", { className: "ar d", textContent: "▾" }), el("span", { className: "ar l", textContent: "◂" }), el("span", { className: "ar r", textContent: "▸" }), knob);
   const tieB = btn("Tie", "Tie to the next note", () => tie());
   const word = el("input", { className: "word", placeholder: "word", autocomplete: "off", spellcheck: false });
   word.setAttribute("aria-label", "The word sung on this note");
   word.setAttribute("autocapitalize", "off");
   word.setAttribute("autocorrect", "off");
-  const hint = el("span", { className: "hint", textContent: "Tap a rest or a note — or start in" });
-  const starts = el("span", { className: "row" }, PARTS.map(([p, l]) => btn(l, `Start writing the ${PART_LONG[p].toLowerCase()}`, () => startIn(p))));
+  const starts = el("span", { className: "row" }, PARTS.map(([p, l]) => btn("+ " + l, `Write the ${PART_LONG[p].toLowerCase()}`, () => startIn(p))));
   const undoB = btn("Undo", "Undo", () => undo());
   const moreB = btn("Song", "Song: name, tempo, time, key, bars, text", () => toggle("more"));
   const done = btn("Done", "Done editing", () => onDone?.());
   done.className = "done";
-  const selBits = [partL, prevB, pitchB, lenB, nextB, upB, downB, tieB, word];
-  const row = el("div", { className: "row" }, [...selBits, hint, starts, el("span", { className: "sp" }), undoB, moreB, done]);
+  const selBits = [partL, joy, pitchB, lenWrap, tieB, word];
+  const row = el("div", { className: "row" }, [...selBits, starts, el("span", { className: "sp" }), undoB, moreB, done]);
   root.append(row);
 
   // --- panels -----------------------------------------------------------------------------------
@@ -219,11 +258,6 @@ export function mountEditor(after, { src: src0, onChange, onDone }) {
     if (at() >= evsOf(p).length) apply((P) => padParts(P, T().len, T().beat, bars(P) + 1));
     select(p, at());
   }
-  function step(d) {
-    if (!E.sel) return;
-    const n = evsOf(E.sel.part).length;
-    select(E.sel.part, Math.max(0, Math.min(n - 1, E.sel.i + d)));
-  }
   // the next / previous sung note of the voice (for its word)
   function nextSung(d) {
     if (!E.sel) return;
@@ -250,7 +284,8 @@ export function mountEditor(after, { src: src0, onChange, onDone }) {
   }
   function nudge(steps) {
     const e = cur();
-    if (!e || e.kind !== "note" || !steps) return;
+    if (!e || !steps) return;
+    if (e.kind !== "note") { setNotes([stepTo(refPos() + steps, src.fifths)]); return; } // (a rest pushed up / down: a note)
     setNotes(e.notes.map((n) => {
       const m = stepTo(posOf(n) + steps, src.fifths);
       return m.midi < 21 || m.midi > 108 ? n : m;
@@ -314,6 +349,50 @@ export function mountEditor(after, { src: src0, onChange, onDone }) {
     change();
   }
 
+  // --- the joystick ----------------------------------------------------------------------------
+  {
+    let g = null;
+    const STEP_Y = 16, STEP_X = 34, R = 20;
+    const place = (x, y) => { knob.style.transform = `translate(${x}px, ${y}px)`; };
+    joy.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      g = { x: e.clientX, y: e.clientY, id: e.pointerId, axis: null, n: 0 };
+      try { joy.setPointerCapture(e.pointerId); } catch {}
+      joy.dataset.on = "";
+    });
+    joy.addEventListener("pointermove", (e) => {
+      if (!g || e.pointerId !== g.id) return;
+      const dx = e.clientX - g.x, dy = e.clientY - g.y;
+      if (!g.axis && Math.hypot(dx, dy) > 7) g.axis = Math.abs(dy) >= Math.abs(dx) ? "y" : "x";
+      if (g.axis === "y") {
+        place(0, Math.max(-R, Math.min(R, dy)));
+        const n = Math.trunc(-dy / STEP_Y);
+        if (n !== g.n) { nudge(n - g.n); g.n = n; }
+      } else if (g.axis === "x") {
+        place(Math.max(-R, Math.min(R, dx)), 0);
+        const n = Math.trunc(dx / STEP_X);
+        if (n !== g.n) { for (let k = Math.abs(n - g.n); k > 0; k--) stepLength(Math.sign(n - g.n)); g.n = n; }
+      }
+    });
+    const end = (e) => {
+      if (!g || e.pointerId !== g.id) return;
+      if (!g.axis && e.type === "pointerup") {
+        // a tap on a side: one step that way
+        const r = joy.getBoundingClientRect(), dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height / 2);
+        if (Math.hypot(dx, dy) > 8) { if (Math.abs(dy) >= Math.abs(dx)) nudge(dy < 0 ? 1 : -1); else stepLength(dx > 0 ? 1 : -1); }
+      }
+      g = null;
+      delete joy.dataset.on;
+      place(0, 0);
+    };
+    joy.addEventListener("pointerup", end);
+    joy.addEventListener("pointercancel", end);
+    joy.addEventListener("keydown", (e) => {
+      const k = { ArrowUp: () => nudge(1), ArrowDown: () => nudge(-1), ArrowLeft: () => stepLength(-1), ArrowRight: () => stepLength(1) }[e.key];
+      if (k) { e.preventDefault(); k(); }
+    });
+  }
+
   // --- showing ----------------------------------------------------------------------------------
   function toggle(name) { E.panel = E.panel === name ? null : name; show(); }
   function setTab(p) { E.tab = p; showText(); }
@@ -347,22 +426,15 @@ export function mountEditor(after, { src: src0, onChange, onDone }) {
     if (E.sel && !e) E.sel = null;
     const on = !!E.sel;
     for (const b of selBits) b.hidden = !on;
-    hint.hidden = starts.hidden = on;
+    starts.hidden = on;
     if (on) {
       const { part, i } = E.sel, evs = evsOf(part);
       partL.textContent = PARTS.find((p) => p[0] === part)[1];
       fillNotes(part, e);
-      const lk = String(e.dur);
-      if (lenB.dataset.k !== lk) {
-        lenB.dataset.k = lk;
-        const o = LENS.map(([d, t]) => new Option(t, String(d)));
-        if (!LENS.some(([d]) => d === e.dur)) { const x = new Option(durLetter(e.dur) || "Other", ""); x.disabled = true; o.unshift(x); }
-        lenB.replaceChildren(...o);
-        lenB.value = LENS.some(([d]) => d === e.dur) ? lk : "";
-      }
-      prevB.disabled = i <= 0; nextB.disabled = i >= evs.length - 1;
+      lenB.innerHTML = noteIcon(e.dur) + `<span>${(LENS.find(([d]) => d === e.dur) || [0, durLetter(e.dur) || "?"])[1]}</span>`;
+      for (const o of lenM.children) o.setAttribute("aria-selected", String(Number(o.dataset.d) === e.dur));
       const note = e.kind === "note";
-      upB.disabled = downB.disabled = tieB.disabled = !note;
+      tieB.disabled = !note;
       tieB.setAttribute("aria-pressed", String(note && !!e.tie));
       const k = part === "voice" ? syllableIndex(evs, i) : null;
       word.hidden = k == null;
@@ -371,6 +443,9 @@ export function mountEditor(after, { src: src0, onChange, onDone }) {
         word.value = s ? s.text + (s.syllabic === "begin" || s.syllabic === "middle" ? "-" : "") : "";
       }
     }
+    if (!on && E.panel === "len") E.panel = null;
+    lenM.hidden = E.panel !== "len";
+    lenB.setAttribute("aria-expanded", String(E.panel === "len"));
     moreP.hidden = E.panel !== "more";
     moreB.setAttribute("aria-expanded", String(E.panel === "more"));
     undoB.disabled = !E.undo.length;
@@ -419,6 +494,8 @@ export function mountEditor(after, { src: src0, onChange, onDone }) {
   }
   function built(r) { E.built = r; show(); }
 
+  const outside = (e) => { if (E.panel === "len" && !lenWrap.contains(e.target)) { E.panel = null; show(); } };
+  document.addEventListener("pointerdown", outside, true);
   const filled = fill();
   show();
   return {
@@ -428,6 +505,6 @@ export function mountEditor(after, { src: src0, onChange, onDone }) {
     selected: () => (E.sel ? { ...E.sel } : null),
     decorate: (rootEl) => paintSel(rootEl),
     src: () => ({ ...src }),
-    destroy() { for (const n of painted) n.classList.remove("se-sel"); root.remove(); },
+    destroy() { document.removeEventListener("pointerdown", outside, true); for (const n of painted) n.classList.remove("se-sel"); root.remove(); },
   };
 }

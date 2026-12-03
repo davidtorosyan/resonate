@@ -51,12 +51,12 @@ async function run(dev, phone) {
   await settle(page);
   // a length: the second note made a half — it takes the third and the rest; then the first an eighth
   p = await at(page, 'cv1x0x0'); await page.mouse.click(p.x, p.y); await page.waitForTimeout(200);
-  await page.selectOption('.se select.chip.len', '48'); await page.waitForTimeout(100);
+  await page.click('.se .chip.len'); await page.click('.se .lenmenu button[data-d="48"]'); await page.waitForTimeout(100);
   e = await ed(page);
   ok(e.src.voice.startsWith('G Ch rq |'), `${dev}: longer takes what follows, the bar full (${e.src.voice.slice(0, 14)})`);
   await settle(page);
   p = await at(page, 'cv0x0x0'); await page.mouse.click(p.x, p.y); await page.waitForTimeout(200);
-  await page.selectOption('.se select.chip.len', '12');
+  await page.click('.se .chip.len'); await page.click('.se .lenmenu button[data-d="12"]');
   await page.waitForTimeout(100);
   e = await ed(page);
   ok(e.src.voice.startsWith('Ge r Ch rq |'), `${dev}: shorter leaves a rest (${e.src.voice.slice(0, 16)})`);
@@ -65,6 +65,21 @@ async function run(dev, phone) {
   e = await ed(page);
   ok(e.src.voice.startsWith('Ae r C'), `${dev}: the note dropdown sets A4 (${e.src.voice.slice(0, 12)})`);
   await page.selectOption('.se select.chip', '67'); await page.waitForTimeout(100);
+  // the joystick: up a step (pitch), then right (longer), then left back
+  {
+    const J = await page.$eval('.se .joy', (j) => { const r = j.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+    const drag = async (dx, dy) => { await page.mouse.move(J.x, J.y); await page.mouse.down(); for (let k = 1; k <= 6; k++) { await page.mouse.move(J.x + dx * k / 6, J.y + dy * k / 6); await page.waitForTimeout(16); } await page.mouse.up(); await page.waitForTimeout(120); };
+    await drag(0, -20);
+    e = await ed(page);
+    ok(e.src.voice.startsWith('Ae r C'), `${dev}: the joystick up: a step higher (${e.src.voice.slice(0, 12)})`);
+    await drag(40, 0);
+    e = await ed(page);
+    ok(e.src.voice.startsWith('A Ch'), `${dev}: the joystick right: longer (${e.src.voice.slice(0, 12)})`);
+    await drag(-40, 0); await drag(0, 20);
+    e = await ed(page);
+    ok(e.src.voice.startsWith('Ge r C'), `${dev}: and back (${e.src.voice.slice(0, 12)})`);
+    if (process.env.SHOTS) { await page.click('.se .chip.len'); await page.waitForTimeout(100); await page.screenshot({ path: `${process.env.SHOTS}/compose-menu-${phone ? 'phone' : 'ipad'}.png` }); await page.click('.se .chip.len'); }
+  }
   // a word on the first note, Enter → the next note
   await page.fill('.se .word', 'A-');
   await page.press('.se .word', 'Enter');

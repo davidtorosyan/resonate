@@ -11,7 +11,7 @@
 // at the start (the song's own tempo, as Sing plays it at 100%), the score's later tempo marks as
 // ratios of its first.
 
-import { metricAccent } from "./music.js?v=149";
+import { metricAccent } from "./music.js?v=150";
 
 const kids = (el, name) => { const out = []; for (const c of el.children) if (c.nodeName === name) out.push(c); return out; };
 const kid = (el, name) => { for (const c of el.children) if (c.nodeName === name) return c; return null; };
@@ -177,13 +177,20 @@ export function barAt(T, q) {
 //     bars: [{ k, mi, sec }], len, pre }
 export function track(T, { bars, span = null, keep, base, hear = null }) {
   const W = clock(T, base);
-  const byBar = new Map();
+  const byBar = new Map(), restBar = new Map();
   for (const e of T.els) {
+    // (rests: lit as they pass, as notes are — v150; never struck)
+    if (e.rest && !e.cue && !e.grace && e.id) {
+      let ok = false;
+      try { ok = keep(e) && (!hear || hear(e)); } catch {}
+      if (ok && !(span && (e.q < span.q0 - EPS || e.q >= span.q1 - EPS))) (restBar.get(e.mi) || restBar.set(e.mi, []).get(e.mi)).push(e);
+      continue;
+    }
     if (e.rest || e.cue || e.midi == null || !keep(e)) continue;
     if (span && (e.q < span.q0 - EPS || e.q >= span.q1 - EPS)) continue;
     (byBar.get(e.mi) || byBar.set(e.mi, []).get(e.mi)).push(e);
   }
-  const items = [], marks = [];
+  const items = [], marks = [], rests = [];
   const open = new Map(); // part|midi → the sounding item a tie may extend
   let sec = 0; // the start of bar k on the schedule
   const origin = span ? W(span.q0) : 0;
@@ -201,6 +208,11 @@ export function track(T, { bars, span = null, keep, base, hear = null }) {
     const list = (byBar.get(mi) || []).slice().sort((a, b) => a.q - b.q || (a.grace === b.grace ? 0 : a.grace ? -1 : 1));
     // (grace notes: a run of them just before their note, the last one nearest it; a grace chord's
     // notes — <chord/> after the first — share their place)
+    for (const e of restBar.get(mi) || []) {
+      if (W(e.q) - b0 >= end - 1e-9) continue;
+      const at = start + (W(e.q) - b0), stop = Math.min(start + (W(e.q + e.d) - b0), start + end);
+      if (stop > at) rests.push({ id: e.id, sec: at, dur: stop - at, k, rest: true });
+    }
     const graceRank = graceRanks(list);
     for (const e of list) {
       const at = start + (W(e.q) - b0);
@@ -253,7 +265,7 @@ export function track(T, { bars, span = null, keep, base, hear = null }) {
     i = j;
   }
   const pre = items.length ? Math.max(0, -items[0].sec) : 0;
-  return { items, bars: marks, len: Math.max(0, sec), pre };
+  return { items, bars: marks, rests, len: Math.max(0, sec), pre };
 }
 
 // Grace notes' places before their note: 1 = nearest it. A run is one voice's graces at one onset
