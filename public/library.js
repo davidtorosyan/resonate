@@ -38,7 +38,7 @@
 // must not read as "every song deleted". Every change announces itself with a "resonate:data"
 // event so the sync, when it runs, can follow.
 
-import { dbName } from "./space.js?v=145";
+import { dbName } from "./space.js?v=146";
 
 const STORE = "songs";
 const INDEX_KEY = "resonate.songs.index"; // [{ id, title, added, rev?, k, eng?, fail? }]
@@ -147,6 +147,7 @@ function entry(song) {
     id, title, added, ...(rev ? { rev } : {}), k,
     ...(k === "conv" ? { eng: song.engine?.n || 0 } : {}),
     ...(k === "pdf" && song.conv ? { fail: 1 } : {}),
+    ...(k === "xml" && song.source === "compose" ? { c: 1 } : {}), // (written here: Edit on its ⋯)
   };
 }
 

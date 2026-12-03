@@ -17,7 +17,7 @@
 //   bar = the MusicXML measure number. fixscore.js applyExtras writes them into the score.
 //   songExtras(song, getPdf) → the song's (computed once per song and version: the caller saves).
 
-import { readLayout, sheetPages, musicPages } from "./pdfmap.js?v=145";
+import { readLayout, sheetPages, musicPages } from "./pdfmap.js?v=146";
 
 export const EXTRAS_V = 1;
 
@@ -119,7 +119,7 @@ export async function readExtras(doc, xml, { pages = null } = {}) {
   let music = null;
   if (!(Array.isArray(pages) && pages.length) && doc.numPages !== Math.max(...layout.sheets)) {
     // (no record of the sheets' pages: the PDF's pages with staves, as PDF → Song chose them)
-    const { findStaves } = await import("./omr/pdfprep.js?v=145");
+    const { findStaves } = await import("./omr/pdfprep.js?v=146");
     music = await musicPages(doc, findStaves, { need: Math.max(...layout.sheets) });
   }
   const pdfPages = sheetPages(layout, { pages, numPages: doc.numPages, music });

@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#0f0f1e" />
     <title>Resonate · Play</title>
-    <script src="away.js?v=145" data-open="score"></script>
+    <script src="away.js?v=146" data-open="score"></script>
     <style>
       :root { color-scheme: dark; }
       /* An open menu's list takes the option's own colours (Chrome on Windows drew the see-through
@@ -81,7 +81,7 @@
       #smaller, #bigger { line-height: 1; padding: 0; }
       #smaller svg, #bigger svg { width: 22px; height: 22px; display: block; margin: auto; }
       #pdf { padding: 0 0.5rem; }
-      #bar #play, #bar #keys, #bar #chords, #bar #marks { padding: 0; }
+      #bar #play, #bar #keys, #bar #chords, #bar #marks, #bar #edit { padding: 0; }
       #play svg { width: 22px; height: 22px; display: block; margin: auto; }
       #play[data-icon="stop"] { background: rgba(216,107,0,0.25); border-color: #d86b00; }
       #offer { display: inline-flex; align-items: center; gap: 0.3rem; font-size: 0.8rem; color: rgba(255,255,255,0.75); white-space: nowrap; }
@@ -185,7 +185,7 @@
            — no empty break line, whose row gaps made the bar taller than v78's) */
         #bar #song { order: 3; flex: 1 1 calc(100% - 11rem); min-width: 0; max-width: none; }
         #bar .pager, #bar:has(#offer:not([hidden])) .pager { order: 4; margin-left: 0; }
-        #hands, #play, #names, #chords, #keys, .size, #pdf, #offer { order: 6; }
+        #hands, #edit, #play, #names, #chords, #keys, .size, #pdf, #offer { order: 6; }
         /* (the controls' row holds the view menu, ▶, ABC, 🎹, − +, 📄 with v78's gaps a little
            closer) */
         #bar { column-gap: 0.5rem; }
@@ -198,7 +198,7 @@
         #song { flex-basis: 100%; max-width: none; }
         /* (the controls' row sits .3rem under the song's, as when they shared .ctl's gap: the
            stage keeps v78's height) */
-        #hands, #play, #names, #chords, #keys, .size, #pdf, #offer { margin-top: -0.1rem; }
+        #hands, #edit, #play, #names, #chords, #keys, .size, #pdf, #offer { margin-top: -0.1rem; }
       }
       @media (max-width: 420px) and (any-pointer: coarse) { .nav-link { padding: 0.3rem 0.5rem; } }
       /* ▶ takes a place on the controls' row: with the fewer-names chip and 📄 the one-row bar is
@@ -308,10 +308,10 @@
       body[data-keys="on"] #stage { padding-bottom: 0; }
       #strip { flex: 1 1 auto; min-width: 0; height: clamp(56px, 9vh, 110px); touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; cursor: pointer; }
       #strip svg { display: block; width: 100%; height: 100%; }
-      #keys svg, #chords svg { width: 24px; height: 24px; display: block; margin: auto; }
+      #keys svg, #chords svg, #edit svg { width: 24px; height: 24px; display: block; margin: auto; }
       #marks svg { width: 22px; height: 22px; display: block; margin: auto; }
       #marks[aria-expanded="true"] { background: rgba(166,79,255,0.28); border-color: #a64fff; }
-      #keys[aria-pressed="true"], #chords[aria-pressed="true"] { background: rgba(166,79,255,0.28); border-color: #a64fff; }
+      #keys[aria-pressed="true"], #chords[aria-pressed="true"], #edit[aria-pressed="true"] { background: rgba(166,79,255,0.28); border-color: #a64fff; }
       /* ▶: what sounds now — heads and names in the peek's orange. */
       #stage g.note.play .notehead use { fill: #d86b00; }
       #stage g.note.play > .nn.nb-f rect { fill: #c45f00; }
@@ -486,6 +486,7 @@
           <optgroup id="mine" label="My songs" hidden></optgroup>
         </select>
         <select id="hands" aria-label="Hands" hidden></select>
+        <button id="edit" type="button" aria-label="Edit" title="Edit" aria-pressed="false" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M13.5 6.5l4 4" stroke="currentColor" stroke-width="1.8"/></svg></button>
         <button id="play" type="button" aria-label="Play" title="Play" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.2v13.6a.8.8 0 0 0 1.2.7l10.6-6.8a.8.8 0 0 0 0-1.4L9.2 4.5A.8.8 0 0 0 8 5.2z" fill="currentColor"/></svg></button>
         <button id="names" type="button" data-level="all" aria-label="Note names: all" title="Note names: all">ABC</button>
         <button id="chords" type="button" aria-label="Chord names" title="Chord names" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><g fill="currentColor"><ellipse cx="9.6" cy="18.2" rx="3.3" ry="2.3" transform="rotate(-22 9.6 18.2)"/><ellipse cx="9.6" cy="12.6" rx="3.3" ry="2.3" transform="rotate(-22 9.6 12.6)"/><ellipse cx="9.6" cy="7" rx="3.3" ry="2.3" transform="rotate(-22 9.6 7)"/></g><path d="M12.6 18V2.6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><path d="M16 21.2h5.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
@@ -505,7 +506,7 @@
       </span>
       <span class="brk"></span>
       <button id="remote-btn" type="button" hidden aria-pressed="false" aria-label="Let an assistant control this device" title="Let an assistant control this device"><svg class="ai-mark" viewBox="0 0 20 16" aria-hidden="true" focusable="false"><path d="M8 1C8.6 5.2 9.8 6.6 14 8C9.8 9.4 8.6 10.8 8 15C7.4 10.8 6.2 9.4 2 8C6.2 6.6 7.4 5.2 8 1ZM16 .8C16.25 2.4 16.6 2.9 18.4 3.5C16.6 4.1 16.25 4.6 16 6.2C15.75 4.6 15.4 4.1 13.6 3.5C15.4 2.9 15.75 2.4 16 .8Z" fill="currentColor"/></svg></button>
-      <span id="version" class="mono">v145</span>
+      <span id="version" class="mono">v146</span>
       <div id="marklist" role="dialog" aria-label="Bookmarks" hidden></div>
     </header>
     <main id="stage" data-names="all">
@@ -530,7 +531,7 @@
       <div id="hear" class="hear" role="group" aria-label="Hear" hidden></div>
       <div id="strip" aria-hidden="true"></div>
     </div>
-    <script type="module" src="nav.js?v=145"></script>
-    <script type="module" src="play.js?v=145"></script>
+    <script type="module" src="nav.js?v=146"></script>
+    <script type="module" src="play.js?v=146"></script>
   </body>
 </html>

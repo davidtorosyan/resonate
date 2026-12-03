@@ -75,6 +75,7 @@ run gradecases 120 node gradecases.mjs          # grade.js: in time, early, late
 run timingcases 60 node timingcases.mjs         # timing.js: taps → knots → the song's map
 run tempomark 60 node tempomark.mjs             # pdfprep.js tempoMark: "= 104", "in 2", music-text fonts
 run coachcases 60 node coachcases.mjs           # coach.js: every verdict's words; no digits, %, fail, score
+run composecases 60 node composecases.mjs       # composer.js: the notes' text → bars, ties, words, MusicXML, its text kept
 run practicecases 120 node practicecases.mjs    # practice.js: phrases, verdicts, the ladder, a 500-step fuzz
 run guidedverdicts 300 node guidedverdicts.mjs  # synthetic rounds through features → grades → verdicts → words
 run earcases 900 node earcases.mjs              # Ear (E8): synthetic singers → ear.js judgeFree / judgeBeats / holds; the store, Pick words (~5 min; PLAY_SCORES: the owner's songs' lines)
@@ -136,6 +137,7 @@ if [ "$TIER" = main ]; then
   run fixcases 300 node fixcases.cjs              # the other clean-ups: boxed fills, stray 8va, 8vb clefs, verses, tempo, tuplet marks
   run repeatlyrics 200 node repeatlyrics.cjs     # repeats and their words: the PDF text's road map and verses, named D.S. / Coda, the sung view
   run scorekey 300 node scorekey.cjs           # the Score's key: Sing's key applied to the whole score (transposexml.js), the shell both ways
+  run compose 300 node compose.cjs             # the Score's edit mode: New, typed parts, a tapped note, a key, saved, Done / ✎, a phone
   run importfixes 900 node importfixes.cjs        # the v81 review round, a scripted worker (~2 min)
 
   # ---- The song library (v90), the shell -----------------------------------------------------------------

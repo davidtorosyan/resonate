@@ -14,25 +14,27 @@
 //
 // A PDF only (added, not converted yet: docs/LIBRARY.md) opens straight into its PDF (📄's view, no
 // Verovio): ‹ › and the pedals turn its pages, the keyboard stays under it, ⟳ reads Convert.
-import { spaceChanged } from "./nav.js?v=145";
-import { SAMPLES, loadSong, songChoices, songRev } from "./catalog.js?v=145";
-import { prepare, buildView, VIEW_LABELS, keeps } from "./playprep.js?v=145";
-import { decorate, fullName, labelOf } from "./playnames.js?v=145";
-import { loadPiano, pianoNow, holdPiano, primeHold, playPiano, keepAlive, pianoBus } from "./piano.js?v=145";
-import { parseMusicXml, DEFAULT_TEMPO } from "./musicxml.js?v=145";
-import { timeline, track, onsets, nextOnset, barAt } from "./playtime.js?v=145";
-import { listPdfIds, getPdf, persistent, dbGen } from "./library.js?v=145";
-import * as lib from "./library.js?v=145"; // (getSong; getPages where this library has it)
-import { readLayout, matchMeasures, sheetPages, focusRects, musicPages } from "./pdfmap.js?v=145";
-import { mountKeyboard } from "./keyboard.js?v=145";
-import { chordMoments } from "./chords.js?v=145";
-import { barsText, sliceMeasures, spanInfo, placeOf, textLegend } from "./scoretext.js?v=145";
-import { remote, hasAssistant, shareFocus, shareFingering } from "./assist.js?v=145";
-import { fingerText } from "./fingertext.js?v=145";
-import { fingeringFor, stats as fingStats } from "./fingering.js?v=145";
-import { sungXml } from "./unfoldxml.js?v=145";
-import { transposeXml, scoreShift, keyFor } from "./transposexml.js?v=145";
-import { transposeKey, keyName } from "./music.js?v=145";
+import { spaceChanged } from "./nav.js?v=146";
+import { SAMPLES, loadSong, songChoices, songRev } from "./catalog.js?v=146";
+import { prepare, buildView, VIEW_LABELS, keeps } from "./playprep.js?v=146";
+import { decorate, fullName, labelOf } from "./playnames.js?v=146";
+import { loadPiano, pianoNow, holdPiano, primeHold, playPiano, keepAlive, pianoBus } from "./piano.js?v=146";
+import { parseMusicXml, DEFAULT_TEMPO } from "./musicxml.js?v=146";
+import { timeline, track, onsets, nextOnset, barAt } from "./playtime.js?v=146";
+import { listPdfIds, getPdf, persistent, dbGen } from "./library.js?v=146";
+import * as lib from "./library.js?v=146"; // (getSong; getPages where this library has it)
+import { readLayout, matchMeasures, sheetPages, focusRects, musicPages } from "./pdfmap.js?v=146";
+import { mountKeyboard } from "./keyboard.js?v=146";
+import { chordMoments } from "./chords.js?v=146";
+import { barsText, sliceMeasures, spanInfo, placeOf, textLegend } from "./scoretext.js?v=146";
+import { remote, hasAssistant, shareFocus, shareFingering } from "./assist.js?v=146";
+import { fingerText } from "./fingertext.js?v=146";
+import { fingeringFor, stats as fingStats } from "./fingering.js?v=146";
+import { sungXml } from "./unfoldxml.js?v=146";
+import { transposeXml, scoreShift, keyFor } from "./transposexml.js?v=146";
+import { transposeKey, keyName } from "./music.js?v=146";
+import { buildScore, readSource } from "./composer.js?v=146";
+import { mountEditor } from "./scoreedit.js?v=146";
 
 const $ = (id) => document.getElementById(id);
 const stage = $("stage"), msgEl = $("msg"), pgEl = $("pg");
@@ -361,6 +363,9 @@ async function open(id) {
   S.written = "";
   S.sungOk = undefined;
   S.shift = 0; // (the key: semitones the Score is moved by — Sing's key when it applies to the score)
+  S.comp = null; // (a song made here: its text — composer.js — and ✎ shown)
+  if (ED && ED.id !== id) endEdit();
+  editBtn.hidden = true;
   S.T = S.Tid = S.qs = S.sel = null;
   S.sing = undefined;
   S.hold = null;
@@ -404,7 +409,9 @@ async function open(id) {
   // (the sung view — repeats written out, each pass with its own words: unfoldxml.js — when chosen
   // for this song and it has repeats or jumps to write out)
   S.written = song.xml;
-  S.unf = S.st.sung ? sungXml(song.xml) : null;
+  S.comp = readSource(song.xml);
+  editBtn.hidden = !S.comp;
+  S.unf = S.st.sung && !S.comp ? sungXml(song.xml) : null;
   if (S.st.sung && !S.unf) delete S.st.sung;
   S.sungOk = S.unf ? true : undefined;
   S.wkey = writtenKey(song.xml);
@@ -431,6 +438,7 @@ async function open(id) {
   if (gen !== S.gen || !S.ready) return;
   S.t.open = ms(t0);
   songShown();
+  if (S.comp && !ED) { let want = null; try { want = sessionStorage.getItem(EDIT_KEY); } catch {} if (want === id) { try { sessionStorage.removeItem(EDIT_KEY); } catch {} startEdit(); } }
   if (!ac) idle(() => { if (!ac) warmAudio(); }); // (the piano ready for the first press)
   // (what ▶ needs, read while the page waits for a hand: the timeline, Sing's order)
   idle(() => {
@@ -991,6 +999,7 @@ function show() {
   PB.lit = new Map(); // (new elements: what sounds is lit again on the next frame)
   PB.litKey = "";
   drawSel(autoTurn ? "auto" : "place");
+  ED?.ed.decorate(stage);
   pager();
   // the next page(s), ready for the turn
   const lg = S.lgen;
@@ -1437,6 +1446,7 @@ stage.addEventListener("pointerdown", (e) => {
   const g = { id: e.pointerId, primary: e.isPrimary, x: e.clientX, y: e.clientY, t: e.timeStamp, hit, peek: null, drag: false, anchor: null, fx: 0, fy: 0, raf: 0, gen: S.showGen, second: null, picked: false };
   gests.set(e.pointerId, g);
   if (hit) g.peek = peekStart(hit, e, hitMs);
+  if (hit && ED && e.isPrimary) ED.ed.pick(chordItems(hit).map((it) => it.id));
   if (hit && e.isPrimary && tap0 && tap0.gen === S.showGen && e.timeStamp - tap0.t <= DOUBLE) g.second = tap0;
   letGoMenu();
   try { stage.setPointerCapture(e.pointerId); } catch {}
@@ -1677,6 +1687,7 @@ function chordItems(hit) {
 // records: a press stays silent).
 function keyPress(midi, e) {
   if (window.resonatePlay?.quiet?.()) return null;
+  if (ED) ED.ed.key(midi, peeks.filter((pk) => pk.kb && pk.held && !pk.dead).length);
   const flat = keyFlats(), pcN = ((midi % 12) + 12) % 12;
   const name = (flat ? FLAT_NAMES : SHARP_NAMES)[pcN];
   const label = { letter: name[0], acc: name.slice(1), text: name, ks: false };
@@ -4449,7 +4460,7 @@ async function songMap(doc) {
     const kept = S.st.pdfMusic;
     if (kept && kept.n === n && Array.isArray(kept.music) && kept.music.length >= last) music = kept.music;
     else {
-      const { findStaves } = await import("./omr/pdfprep.js?v=145");
+      const { findStaves } = await import("./omr/pdfprep.js?v=146");
       const t0 = performance.now();
       music = await musicPages(doc, findStaves, { need: last });
       S.t.pdfMusic = ms(t0);
@@ -5155,6 +5166,9 @@ window.resonatePlay = Object.assign(window.resonatePlay || {}, {
   sendFocus: () => sendFocus(),
   // (the song deleted — the shell's Delete, before forget.js: its record isn't written back)
   forget: (id) => forget(id),
+  // (edit mode: a song made here — on, off; → on)
+  edit: (on) => { if (on === true) startEdit(); else if (on === false) endEdit(); return !!ED; },
+  editor: () => ED?.ed || null,
 });
 
 // play.html's AI button: an assistant's commands for the Score reach this page (one device at a
@@ -5313,3 +5327,83 @@ window.resonateDebug = () => {
     },
   };
 };
+
+// ---------------------------------------------------------------------------
+// Edit (v146): a song made here (composer.js: its text kept in its MusicXML) written in place — the
+// editor strip over the music (scoreedit.js), the Score drawn again from the text as it changes
+// (prepare → the view → Verovio, the place kept), saved into the song (the same id: Sing, sync and
+// assistants see it) a moment after the last change. A new song (the shell's Songs → + Add → New)
+// opens here in edit mode (sessionStorage EDIT_KEY = its id).
+
+const EDIT_KEY = "resonate.play.edit";
+const editBtn = $("edit") || document.createElement("button");
+let ED = null; // { id, ed, src, drawT, saveT, xml }
+editBtn.addEventListener("click", () => (ED ? endEdit() : startEdit()));
+function startEdit() {
+  if (ED || !S.comp || !S.song) return;
+  stopPlay();
+  ED = { id: S.song, src: { ...S.comp, title: S.comp.title || S.title }, drawT: 0, saveT: 0, xml: S.written };
+  ED.ed = mountEditor(stage, { src: ED.src, onChange: editChanged, onDone: () => endEdit() });
+  ED.ed.built(buildScore(ED.src));
+  editBtn.setAttribute("aria-pressed", "true");
+  document.documentElement.toggleAttribute("data-editing", true);
+  sized(true);
+}
+function endEdit() {
+  if (!ED) return;
+  const E = ED;
+  clearTimeout(E.drawT);
+  if (E.saveT) { clearTimeout(E.saveT); saveEdit(E); }
+  E.ed.destroy();
+  ED = null;
+  editBtn.setAttribute("aria-pressed", "false");
+  document.documentElement.toggleAttribute("data-editing", false);
+  if (S.song) sized(true);
+}
+function editChanged(src, draw = true) {
+  const E = ED;
+  if (!E) return;
+  E.src = src;
+  clearTimeout(E.drawT);
+  E.drawT = setTimeout(() => { if (ED === E) redrawEdit(E); }, draw ? 200 : 600);
+}
+async function redrawEdit(E) {
+  const r = buildScore(E.src);
+  E.ed.built(r);
+  E.xml = r.xml;
+  clearTimeout(E.saveT);
+  E.saveT = setTimeout(() => saveEdit(E), 1200);
+  if (S.song !== E.id) return;
+  const gen = ++S.gen;
+  clearPeek();
+  stopPlay();
+  S.title = E.src.title || S.title;
+  S.comp = E.src;
+  S.written = r.xml;
+  S.unf = null;
+  S.wkey = writtenKey(r.xml);
+  S.shift = S.st.keyAll ? scoreShift(singKeys()[S.song]) : 0;
+  S.xml = transposeXml(r.xml, S.shift);
+  S.T = S.Tid = S.qs = S.sel = null;
+  S.sing = undefined;
+  try { S.P = prepare(S.xml); } catch (err) { console.warn("edit prepare", err); return; }
+  S.built = new Map();
+  const views = S.P.views;
+  // (the full score once it has one — the voice came — unless a view was chosen by hand)
+  if (!(S.view in views) || (!(S.st.view in views) && "score" in views)) S.view = "score" in views ? "score" : "both" in views ? "both" : Object.keys(views)[0];
+  viewMenu();
+  fingReset(S.song);
+  await loadView(gen);
+}
+async function saveEdit(E) {
+  clearTimeout(E.saveT);
+  E.saveT = 0;
+  if (!E.xml || spaceChanged()) return;
+  try {
+    const song = await lib.replaceSong(E.id, E.xml, { title: String(E.src.title || "").trim() || "Untitled" });
+    if (!song) return;
+    if (S.song === E.id) S.rev = song.rev ?? null;
+    window.dispatchEvent(new CustomEvent("resonate:remote", { detail: { replaced: new Set([E.id]), songs: true, local: true } }));
+  } catch (err) { console.warn("edit save", err); }
+}
+addEventListener("pagehide", () => { if (ED?.saveT) saveEdit(ED); });
