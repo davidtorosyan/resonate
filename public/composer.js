@@ -156,9 +156,11 @@ export function parseLyrics(text) {
   for (const word of String(text || "").split(/\s+/).filter(Boolean)) {
     if (/^_+$/.test(word)) { for (let i = 0; i < word.length; i++) out.push(null); continue; }
     const syl = word.split("-").filter((s) => s !== "");
+    const open = /-$/.test(word); // ("A-" at the end: a word the next syllable goes on with)
     syl.forEach((s, i) => {
       const parts = s.split(/(_+)$/); // ("star_" = star, then held)
-      out.push({ text: parts[0], syllabic: syl.length === 1 ? "single" : i === 0 ? "begin" : i === syl.length - 1 ? "end" : "middle" });
+      const last = i === syl.length - 1 && !open;
+      out.push({ text: parts[0], syllabic: syl.length === 1 && !open ? "single" : i === 0 ? "begin" : last ? "end" : "middle" });
       for (let k = 0; k < (parts[1] || "").length; k++) out.push(null);
     });
   }
@@ -289,7 +291,7 @@ function staffXml(bars, { len, fifths, voice, staff, part, beat, lyrics, ids, no
   return out;
 }
 
-const timeOf = (t) => {
+export const timeOf = (t) => {
   const m = /^(\d+)\/(\d+)$/.exec(t || "");
   const beats = m ? Math.max(1, Math.min(16, Number(m[1]))) : 4, type = m && [2, 4, 8, 16].includes(Number(m[2])) ? Number(m[2]) : 4;
   return { beats, type, len: (beats * 4 * DIV) / type, beat: type === 8 && beats % 3 === 0 && beats > 3 ? 36 : type === 8 ? 12 : type === 2 ? 48 : 24 };
@@ -346,6 +348,10 @@ export function buildScore(src) {
 <score-partwise version="4.0"><work><work-title>${esc(title)}</work-title></work><movement-title>${esc(title)}</movement-title><identification><encoding><software>Resonate Compose</software></encoding><miscellaneous><miscellaneous-field name="resonate-compose">${esc(keep)}</miscellaneous-field></miscellaneous></identification><part-list>${list.join("")}</part-list>${body.join("")}</score-partwise>
 `;
   notes.sort((a, b) => a.t - b.t);
+  // (each id's event counted without bar lines: the editor's index)
+  const kOf = {};
+  for (const p of ["voice", "rh", "lh"]) { let k = 0; kOf[p] = parts[p].events.map((e) => (e.kind === "bar" ? -1 : k++)); }
+  for (const v of ids.values()) v.k = kOf[v.part][v.ev];
   return { xml, ids, notes, errors, bars: nBars, len: (nBars * T.len / DIV) * sec, empty: !parts.voice.has && !hasPiano && !lyrics.length };
 }
 
@@ -357,3 +363,151 @@ export function readSource(xml) {
 }
 
 export { PART_NAMES };
+
+// --- Editing as events (v147: the Score's edit mode works on these; the text is written back) ----
+// An event: { kind: "note" | "rest", notes: [{ step, alter, octave, midi }], dur (divisions), tie }.
+
+// A pitch spelled for the key: its own letter where the key has one, else ♯ (♭ in a flat key).
+export function spell(midi, fifths = 0) {
+  const ka = keyAlters(fifths), pc = ((midi % 12) + 12) % 12;
+  let step = null, alter = 0;
+  for (const L of LETTERS) if (((PC[LETTERS.indexOf(L)] + ka[L]) % 12 + 12) % 12 === pc) { step = L; alter = ka[L]; }
+  if (!step) [step, alter] = (fifths < 0 ? FLAT : SHARP)[pc];
+  const octave = (midi - alter - PC[LETTERS.indexOf(step)]) / 12 - 1;
+  return { step, alter, octave, midi };
+}
+export const pitchOfStep = (step, alter, octave) => ({ step, alter, octave, midi: midiOf(step, alter, octave) });
+export const posOf = (n) => 7 * n.octave + LETTERS.indexOf(n.step);
+// a staff position (7 × octave + letter) moved to a note with the key's alteration
+export function stepTo(pos, fifths) {
+  const l = ((pos % 7) + 7) % 7, step = LETTERS[l], octave = (pos - l) / 7;
+  return pitchOfStep(step, keyAlters(fifths)[step], octave);
+}
+
+export const partEvents = (text, opts) => parsePart(text, opts).events.filter((e) => e.kind !== "bar")
+  .map((e) => ({ kind: e.kind, notes: e.notes.map((n) => ({ ...n })), dur: e.dur, tie: e.tie }));
+export const totalOf = (evs) => evs.reduce((a, e) => a + e.dur, 0);
+// (a length → written values, longest first: a note split this way is tied)
+export const pieces = (d) => written(d).map((w) => w[0]);
+
+// Rests filling [a, b) — a rest a beat, the part of a beat before / after a boundary on its own.
+export function restsBetween(a, b, beat) {
+  const out = [];
+  for (let pos = a; pos < b;) {
+    const next = Math.min(b, (Math.floor(pos / beat) + 1) * beat);
+    for (const d of pieces(next - pos)) out.push({ kind: "rest", notes: [], dur: d, tie: false });
+    pos = next;
+  }
+  return out;
+}
+
+// Events → the part's text: each length only where it changes, each octave only where "nearest
+// the note before" wouldn't give it, a bar line where a bar ends.
+export function partText(events, { octave = 4, fifths = 0 } = {}, len = 96) {
+  const ka = keyAlters(fifths);
+  const MARK = { "-2": "bb", "-1": "b", 0: "n", 1: "#", 2: "##" };
+  let ref = 7 * octave + 3, cur = DUR.q, pos = 0;
+  const out = [];
+  const name = (n) => {
+    const l = LETTERS.indexOf(n.step), near = Math.round((ref - l) / 7);
+    const t = n.step + (n.alter === ka[n.step] ? "" : MARK[n.alter] ?? "") + (near === n.octave ? "" : String(n.octave));
+    ref = 7 * n.octave + l;
+    return t;
+  };
+  const total = totalOf(events);
+  events.forEach((e) => {
+    const ds = durLetter(e.dur) ? [e.dur] : pieces(e.dur);
+    ds.forEach((d, k) => {
+      const lt = d === cur ? "" : durLetter(d) || "q";
+      cur = d;
+      const tie = e.kind === "note" && (k < ds.length - 1 || e.tie) ? "~" : "";
+      if (e.kind === "rest") out.push("r" + lt);
+      else if (e.notes.length > 1) {
+        const first = ref;
+        const names = e.notes.map(name);
+        void first;
+        ref = posOf(e.notes[0]);
+        out.push(`[${names.join(" ")}]${lt}${tie}`);
+      } else out.push(name(e.notes[0]) + lt + tie);
+      pos += d;
+      if (pos % len === 0 && pos < total) out.push("|");
+    });
+  });
+  return out.join(" ");
+}
+
+// The editor's operations on one part's events (i: an event's index). Every bar stays full: a note
+// made shorter leaves rests after it, one made longer takes what follows (rests, else notes).
+export function setLength(evs, i, d, beat) {
+  const e = evs[i];
+  if (!e || d === e.dur || d <= 0) return evs;
+  const at = totalOf(evs.slice(0, i));
+  if (d < e.dur) {
+    const rest = restsBetween(at + d, at + e.dur, beat);
+    e.dur = d;
+    evs.splice(i + 1, 0, ...rest);
+    return evs;
+  }
+  let need = d - e.dur;
+  while (need > 0 && i + 1 < evs.length) {
+    const n = evs[i + 1];
+    if (n.dur <= need) { need -= n.dur; evs.splice(i + 1, 1); continue; }
+    const left = n.dur - need, from = at + d;
+    if (n.kind === "rest") evs.splice(i + 1, 1, ...restsBetween(from, from + left, beat));
+    else n.dur = left;
+    need = 0;
+  }
+  e.dur = d;
+  return evs;
+}
+// The parts made the same length, whole bars, at least `min` bars: rests at the end where short.
+export function padParts(parts, len, beat, min = 1) {
+  const end = Math.max(min * len, ...Object.values(parts).map(totalOf));
+  const to = Math.ceil(end / len) * len;
+  for (const evs of Object.values(parts)) { const t = totalOf(evs); if (t < to) evs.push(...restsBetween(t, to, beat)); }
+  return to;
+}
+// The last bar cut off every part (never the only one).
+export function dropBar(parts, len) {
+  const end = Math.max(...Object.values(parts).map(totalOf));
+  const to = (Math.ceil(end / len) - 1) * len;
+  if (to < len) return false;
+  for (const evs of Object.values(parts)) {
+    let pos = 0, i = 0;
+    for (; i < evs.length; i++) { if (pos >= to) break; if (pos + evs[i].dur > to) { evs[i].dur = to - pos; evs[i].tie = false; i++; break; } pos += evs[i].dur; }
+    evs.splice(i);
+  }
+  return true;
+}
+
+// Words ↔ the voice's notes: the syllable a note event sings (its index in parseLyrics' list), or
+// null (a rest, a note tied from the one before).
+export function syllableIndex(evs, i) {
+  let k = 0;
+  for (let j = 0; j <= i; j++) {
+    const e = evs[j];
+    const cont = e.kind === "note" && j > 0 && evs[j - 1].kind === "note" && evs[j - 1].tie && evs[j - 1].notes.some((n) => n.midi === e.notes[0].midi);
+    if (e.kind !== "note" || cont) { if (j === i) return null; continue; }
+    if (j === i) return k;
+    k++;
+  }
+  return null;
+}
+// parseLyrics' list back to text ({ text, syllabic } | null held)
+export function lyricsText(list) {
+  const words = [];
+  let w = "";
+  for (const e of list) {
+    if (!e || !e.text) {
+      if (w) w = w.endsWith("-") ? w.slice(0, -1) + "_-" : w + "_";
+      else if (words.length) words[words.length - 1] += "_";
+      else words.push("_");
+      continue;
+    }
+    const cont = e.syllabic === "begin" || e.syllabic === "middle";
+    w += e.text.replace(/[\s_-]+/g, "") + (cont ? "-" : "");
+    if (!cont) { words.push(w); w = ""; }
+  }
+  if (w) words.push(w);
+  return words.join(" ");
+}

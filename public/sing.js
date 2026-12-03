@@ -2,27 +2,27 @@
 // line with their lyrics; after a count-in you sing along, and each score
 // note is graded on the pitch you held during its own time slot (any octave).
 
-import { parseMusicXml, readScoreFile, notesForVerse, lyricLines } from "./musicxml.js?v=146";
-import { noteName as nameOf, BLACK, fold, median, centsLabel, transposeKey, keyName, spellTransposed } from "./music.js?v=146";
-import { openMic, createReader, soundGone, ANALYSIS_LAG, FFT_SIZE, MIN_RMS } from "./pitch.js?v=146";
-import { gradeTake, gradeLive, takeScore, timingTendency, MAX_SHIFT, GOOD_CENTS, OK_CENTS } from "./grade.js?v=146";
-import { analyzeLines, lineDelta, feedback, rhythmText, roundResult, runResult, securedText } from "./coach.js?v=146";
-import * as P from "./practice.js?v=146";
-import { knotsFromTaps, mergeKnots, makeTiming, splitPauses, MIN_GAP } from "./timing.js?v=146";
-import { startCapture, playVoice } from "./capture.js?v=146";
-import { loadPiano, pianoReady, playPiano, holdPiano, playClick, clickWave, CLICK_GAIN, scheduleAhead, keepAlive, ownContext, sleepAudio } from "./piano.js?v=146";
-import { makeFeatures, findClicks, tolOn, attackTimes, soundSpan } from "./rhythm.js?v=146";
-import * as TR from "./takerhythm.js?v=146";
-import * as E from "./ear.js?v=146";
-import { SINGERS, renderSinger } from "./testsinger.js?v=146";
-import { listSongs, getSong, addSong, persistent, getTake, putTake, putClip, getClip, listClips } from "./library.js?v=146";
-import { SAMPLES, songXml, songRev, songInfo, withExtras } from "./catalog.js?v=146";
-import { forgetSong } from "./forget.js?v=146";
-import { activeProfile } from "./profiles.js?v=146";
-import { fitOptions, fitKey, fitToRange } from "./fit.js?v=146";
-import { DATA_KEYS } from "./space.js?v=146";
-import { spaceChanged } from "./nav.js?v=146";
-import { shareSong, takeStarted, lineDone, takeEnded, remote, paintRemote } from "./assist.js?v=146";
+import { parseMusicXml, readScoreFile, notesForVerse, lyricLines } from "./musicxml.js?v=147";
+import { noteName as nameOf, BLACK, fold, median, centsLabel, transposeKey, keyName, spellTransposed, metricAccent } from "./music.js?v=147";
+import { openMic, createReader, soundGone, ANALYSIS_LAG, FFT_SIZE, MIN_RMS } from "./pitch.js?v=147";
+import { gradeTake, gradeLive, takeScore, timingTendency, MAX_SHIFT, GOOD_CENTS, OK_CENTS } from "./grade.js?v=147";
+import { analyzeLines, lineDelta, feedback, rhythmText, roundResult, runResult, securedText } from "./coach.js?v=147";
+import * as P from "./practice.js?v=147";
+import { knotsFromTaps, mergeKnots, makeTiming, splitPauses, MIN_GAP } from "./timing.js?v=147";
+import { startCapture, playVoice } from "./capture.js?v=147";
+import { loadPiano, pianoReady, playPiano, holdPiano, playClick, clickWave, CLICK_GAIN, scheduleAhead, keepAlive, ownContext, sleepAudio } from "./piano.js?v=147";
+import { makeFeatures, findClicks, tolOn, attackTimes, soundSpan } from "./rhythm.js?v=147";
+import * as TR from "./takerhythm.js?v=147";
+import * as E from "./ear.js?v=147";
+import { SINGERS, renderSinger } from "./testsinger.js?v=147";
+import { listSongs, getSong, addSong, persistent, getTake, putTake, putClip, getClip, listClips } from "./library.js?v=147";
+import { SAMPLES, songXml, songRev, songInfo, withExtras } from "./catalog.js?v=147";
+import { forgetSong } from "./forget.js?v=147";
+import { activeProfile } from "./profiles.js?v=147";
+import { fitOptions, fitKey, fitToRange } from "./fit.js?v=147";
+import { DATA_KEYS } from "./space.js?v=147";
+import { spaceChanged } from "./nav.js?v=147";
+import { shareSong, takeStarted, lineDone, takeEnded, remote, paintRemote } from "./assist.js?v=147";
 
 const $ = (id) => document.getElementById(id);
 const canvas = $("lane");
@@ -178,6 +178,13 @@ const qToT = (q) => (useMap && tmap ? tmap.qToT(q) / rate : q * secPerQuarter())
 // (The meter is the one in effect at a measure; the beat you feel — takerhythm.js.)
 const meterAt = (mi) => TR.meterAt(score, mi);
 const measureAt = (q) => TR.measureAt(score, q);
+// (a note's metric accent: louder on a bar's first beat, a touch on its other strong one — music.js)
+function accentOf(n) {
+  if (!score?.measures?.length || n.q == null) return 1;
+  const mi = measureAt(n.q), m0 = score.measures[mi], m1 = score.measures[mi + 1];
+  const [b, t] = meterAt(mi);
+  return metricAccent(n.q - m0, b, t, m1 != null ? m1 - m0 : null);
+}
 const feltBeat = TR.feltBeat;
 const beatQ = (mi = entryIdx) => feltBeat(meterAt(mi)).q;
 function beatSecAt(q, limit = score.length, meter = meterAt(measureAt(q))) {
@@ -874,7 +881,7 @@ async function beginSing(part) {
   if (piano) for (const n of notes.slice(j0, j1)) guideItems.push({ when: songT0 + n.t, end: songT0 + n.t + n.d, n });
   guideItems.sort((a, b) => a.when - b.when);
   keepAlive(ac, nodes);
-  scheduleAhead(ac, guideItems, (it) => it.n ? playPiano(ac, piano, it.when, it.n.d, it.n.midi, 0.9, nodes) : playClick(ac, it.when, it.accent, nodes), nodes);
+  scheduleAhead(ac, guideItems, (it) => it.n ? playPiano(ac, piano, it.when, it.n.d, it.n.midi, 0.9 * accentOf(it.n), nodes) : playClick(ac, it.when, it.accent, nodes), nodes);
 
   // The singer follows what they hear (output latency); the mic hears them
   // late (input latency); a pitch frame lags its audio (analysis window).
@@ -1163,7 +1170,7 @@ async function beginPlay(kind, from, opts) {
       items.push({ when: songT0 + st, end: songT0 + n.t + n.d, n });
     }
     // (a few seconds ahead at a time: a whole song's notes at once made WebKit choppy)
-    scheduleAhead(ac, items, (it) => playPiano(ac, piano, it.when, it.end - it.when, it.n.midi, wantVoice ? 0.8 : 1.4, nodes), nodes);
+    scheduleAhead(ac, items, (it) => playPiano(ac, piano, it.when, it.end - it.when, it.n.midi, (wantVoice ? 0.8 : 1.4) * (it.when > songT0 + it.n.t + 1e-3 ? 1 : accentOf(it.n)), nodes), nodes);
   }
   if (wantVoice) playVoice(ac, voice, start, from, nodes);
   let endRes;

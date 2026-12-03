@@ -1,7 +1,7 @@
 // Compose (v146): composer.js in node — the notes' text, bars, ties, words, the source kept in the
 // MusicXML, and spelling for the keyboard. The page (edit mode in the Score): compose.cjs.
 import C from './lib/check.cjs';
-import { parsePart, parseLyrics, buildScore, readSource, pitchText, tokenize, splitToken, stateAfter } from '../public/composer.js';
+import { parsePart, parseLyrics, buildScore, readSource, pitchText, tokenize, splitToken, stateAfter, partEvents, partText, setLength, padParts, dropBar, syllableIndex, lyricsText, restsBetween } from '../public/composer.js';
 const { ok, done } = C;
 const nm = (e) => e.notes.map((n) => n.step + (n.alter > 0 ? '#' : n.alter < 0 ? 'b' : '') + n.octave).join('+');
 {
@@ -53,5 +53,28 @@ const nm = (e) => e.notes.map((n) => n.step + (n.alter > 0 ? '#' : n.alter < 0 ?
   ok(tokenize('C D | [E G]h').map((t) => t.text).join(',') === 'C,D,|,[E G]h', 'tokens');
   ok(splitToken('F#4q.~').head === 'F#4' && splitToken('F#4q.~').tail === 'q.~' && splitToken('[C E]h').tail === 'h', 'a token split into pitch and length');
   ok(stateAfter('C4 Dh', { octave: 4 }).dur === 48, 'the length in effect after a text');
+}
+// v147: the editor's events — whole bars kept
+{
+  const o = { octave: 4, fifths: 0 };
+  const P = { voice: [], rh: partEvents('C', o), lh: [] };
+  padParts(P, 96, 24, 2);
+  ok(partText(P.voice, o, 96) === 'r r r r | r r r r' && partText(P.rh, o, 96) === 'C r r r | r r r r', 'empty parts: bars of a rest a beat, every part as long');
+  const v = partEvents('C D E F | G', o);
+  setLength(v, 0, 12, 24);
+  ok(partText(v, o, 96) === 'Ce r Dq E F | G', 'shorter: a rest fills the rest of it');
+  setLength(v, 0, 48, 24);
+  ok(partText(v, o, 96) === 'Ch Eq F | G', 'longer: it takes what follows');
+  const w = partEvents('C D E F', o); setLength(w, 0, 36, 24);
+  ok(partText(w, o, 96) === 'Cq. De Eq F', 'longer by half a note: the next one shortened from its start');
+  ok(restsBetween(12, 60, 24).map((e) => e.dur).join(',') === '12,24,12', 'rests on the beats');
+  const six = partEvents('[C E G]h.', o); padParts({ a: six }, 72, 36, 2);
+  ok(partText(six, o, 72) === '[C E G]h. | rq. r', 'a chord, and 6/8 rests a dotted quarter');
+  const Q = { a: partEvents('C D E F | G A B C', o) }; dropBar(Q, 96);
+  ok(partText(Q.a, o, 96) === 'C D E F', 'the last bar dropped');
+  const t = partEvents('C~ C D r E', o);
+  ok([0, 1, 2, 3, 4].map((i) => syllableIndex(t, i)).join(',') === '0,,1,,2', 'a syllable a note, not a tied one or a rest');
+  ok(lyricsText(parseLyrics('A-ma-zing grace_ how sweet')) === 'A-ma-zing grace_ how sweet' && parseLyrics('A-').at(-1).syllabic === 'begin' && lyricsText(parseLyrics('A-')) === 'A-', 'words written back as they were read, a word going on kept');
+  ok(partText(partEvents('C D', { octave: 4, fifths: 0 }).map((e) => ({ ...e, dur: 60 })), o, 96) === 'Ch~ Ce Dh~ De', 'a length with no letter: tied written values');
 }
 done();

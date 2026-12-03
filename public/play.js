@@ -14,27 +14,27 @@
 //
 // A PDF only (added, not converted yet: docs/LIBRARY.md) opens straight into its PDF (📄's view, no
 // Verovio): ‹ › and the pedals turn its pages, the keyboard stays under it, ⟳ reads Convert.
-import { spaceChanged } from "./nav.js?v=146";
-import { SAMPLES, loadSong, songChoices, songRev } from "./catalog.js?v=146";
-import { prepare, buildView, VIEW_LABELS, keeps } from "./playprep.js?v=146";
-import { decorate, fullName, labelOf } from "./playnames.js?v=146";
-import { loadPiano, pianoNow, holdPiano, primeHold, playPiano, keepAlive, pianoBus } from "./piano.js?v=146";
-import { parseMusicXml, DEFAULT_TEMPO } from "./musicxml.js?v=146";
-import { timeline, track, onsets, nextOnset, barAt } from "./playtime.js?v=146";
-import { listPdfIds, getPdf, persistent, dbGen } from "./library.js?v=146";
-import * as lib from "./library.js?v=146"; // (getSong; getPages where this library has it)
-import { readLayout, matchMeasures, sheetPages, focusRects, musicPages } from "./pdfmap.js?v=146";
-import { mountKeyboard } from "./keyboard.js?v=146";
-import { chordMoments } from "./chords.js?v=146";
-import { barsText, sliceMeasures, spanInfo, placeOf, textLegend } from "./scoretext.js?v=146";
-import { remote, hasAssistant, shareFocus, shareFingering } from "./assist.js?v=146";
-import { fingerText } from "./fingertext.js?v=146";
-import { fingeringFor, stats as fingStats } from "./fingering.js?v=146";
-import { sungXml } from "./unfoldxml.js?v=146";
-import { transposeXml, scoreShift, keyFor } from "./transposexml.js?v=146";
-import { transposeKey, keyName } from "./music.js?v=146";
-import { buildScore, readSource } from "./composer.js?v=146";
-import { mountEditor } from "./scoreedit.js?v=146";
+import { spaceChanged } from "./nav.js?v=147";
+import { SAMPLES, loadSong, songChoices, songRev } from "./catalog.js?v=147";
+import { prepare, buildView, VIEW_LABELS, keeps } from "./playprep.js?v=147";
+import { decorate, fullName, labelOf } from "./playnames.js?v=147";
+import { loadPiano, pianoNow, holdPiano, primeHold, playPiano, keepAlive, pianoBus } from "./piano.js?v=147";
+import { parseMusicXml, DEFAULT_TEMPO } from "./musicxml.js?v=147";
+import { timeline, track, onsets, nextOnset, barAt } from "./playtime.js?v=147";
+import { listPdfIds, getPdf, persistent, dbGen } from "./library.js?v=147";
+import * as lib from "./library.js?v=147"; // (getSong; getPages where this library has it)
+import { readLayout, matchMeasures, sheetPages, focusRects, musicPages } from "./pdfmap.js?v=147";
+import { mountKeyboard } from "./keyboard.js?v=147";
+import { chordMoments } from "./chords.js?v=147";
+import { barsText, sliceMeasures, spanInfo, placeOf, textLegend } from "./scoretext.js?v=147";
+import { remote, hasAssistant, shareFocus, shareFingering } from "./assist.js?v=147";
+import { fingerText } from "./fingertext.js?v=147";
+import { fingeringFor, stats as fingStats } from "./fingering.js?v=147";
+import { sungXml } from "./unfoldxml.js?v=147";
+import { transposeXml, scoreShift, keyFor } from "./transposexml.js?v=147";
+import { transposeKey, keyName } from "./music.js?v=147";
+import { buildScore, readSource } from "./composer.js?v=147";
+import { mountEditor } from "./scoreedit.js?v=147";
 
 const $ = (id) => document.getElementById(id);
 const stage = $("stage"), msgEl = $("msg"), pgEl = $("pg");
@@ -1347,6 +1347,7 @@ handsSel.addEventListener("change", () => {
   const v = handsSel.value;
   if (v.startsWith("order:")) { handsSel.blur(); return setSung(v === "order:sung"); }
   if (v.startsWith("key")) { handsSel.blur(); return setKey(v); }
+  if (ED) ED.viewPicked = true;
   changeView(v);
 });
 async function changeView(v) {
@@ -1446,7 +1447,14 @@ stage.addEventListener("pointerdown", (e) => {
   const g = { id: e.pointerId, primary: e.isPrimary, x: e.clientX, y: e.clientY, t: e.timeStamp, hit, peek: null, drag: false, anchor: null, fx: 0, fy: 0, raf: 0, gen: S.showGen, second: null, picked: false };
   gests.set(e.pointerId, g);
   if (hit) g.peek = peekStart(hit, e, hitMs);
-  if (hit && ED && e.isPrimary) ED.ed.pick(chordItems(hit).map((it) => it.id));
+  // (edit mode: a note or a rest tapped is selected — the selected one again, or the paper, lets it
+  // go at the lift; a drag from it moves it: up / down a step, sideways a length)
+  if (ED && e.isPrimary) {
+    const ids = hit ? chordItems(hit).map((it) => it.id) : ED.ed.restAt(e.clientX, e.clientY, stage);
+    const again = !!ids && ED.ed.isSel(ids);
+    if (!again) ED.ed.pick(ids);
+    g.edit = ids ? { again, n: 0, m: 0, axis: null, px: Math.max(10, (S.sp || 8) * 0.75) } : null;
+  }
   if (hit && e.isPrimary && tap0 && tap0.gen === S.showGen && e.timeStamp - tap0.t <= DOUBLE) g.second = tap0;
   letGoMenu();
   try { stage.setPointerCapture(e.pointerId); } catch {}
@@ -1456,6 +1464,24 @@ const letGoMenu = () => document.activeElement?.closest?.("#bar select, #selbar 
 stage.addEventListener("pointermove", (e) => {
   const g = gests.get(e.pointerId);
   if (!g || !g.primary) return;
+  if (g.edit && ED) {
+    const dx = e.clientX - g.x, dy = g.y - e.clientY;
+    if (!g.drag) {
+      if (Math.hypot(dx, dy) <= MOVE) return;
+      g.drag = true;
+      g.edit.axis = Math.abs(dy) >= Math.abs(dx) ? "y" : "x";
+      if (g.peek) { peekCancel(g.peek); g.peek = null; }
+      if (g.edit.again === false) g.edit.again = null;
+    }
+    if (g.edit.axis === "y") {
+      const n = Math.trunc(dy / g.edit.px);
+      if (n !== g.edit.n) { ED.ed.nudge(n - g.edit.n); g.edit.n = n; }
+    } else {
+      const m = Math.trunc(dx / 40);
+      if (m !== g.edit.m) { ED.ed.stepLength(Math.sign(m - g.edit.m)); g.edit.m = m; }
+    }
+    return;
+  }
   if (!g.drag) {
     if (Math.hypot(e.clientX - g.x, e.clientY - g.y) <= MOVE) return;
     g.drag = true;
@@ -1473,6 +1499,7 @@ stage.addEventListener("pointerup", (e) => {
   const g = gests.get(e.pointerId);
   if (!g) return;
   gests.delete(e.pointerId);
+  if (ED && g.primary && !g.drag && (g.edit?.again || !g.edit)) ED.ed.pick(null);
   if (g.drag) {
     tap0 = null;
     if (g.anchor) { cancelAnimationFrame(g.raf); g.fx = e.clientX; g.fy = e.clientY; pickSel(g); focusSoon(); }
@@ -1486,6 +1513,7 @@ stage.addEventListener("pointerup", (e) => {
 // A tap on a note (no drag; after its sound): the first of a double-tap is remembered, the second —
 // on the same chord, the drawing unchanged — picks it.
 function noteTap(g, e) {
+  if (ED) return; // (edit mode: a tap selects for the editor)
   if (!S.ready || pdf.on || g.gen !== S.showGen) { tap0 = null; return; }
   const ids = chordItems(g.hit).map((it) => it.id);
   if (g.second && ids.some((id) => g.second.ids.includes(id))) { tap0 = null; selectNote(ids); g.picked = true; return; }
@@ -3329,7 +3357,7 @@ function pump() {
     const x = { id: e.id, midi: e.midi, when, end: when + Math.max(e.dur / PB.speed, MIN_LIT), sound: e.sound, muted: !!e.muted, X, round: PB.round, hand: e.hand ??= handOf(S.P.facts.get(e.id) || {}, e.id) };
     if (e.sound) {
       const hold = e.hold / PB.speed, tmp = [];
-      x.g = playPiano(a, PB.piano, Math.max(when, now), hold, e.midi, level(e.n), tmp, PB.bus);
+      x.g = playPiano(a, PB.piano, Math.max(when, now), hold, e.midi, level(e.n) * (e.acc || 1), tmp, PB.bus);
       x.src = tmp[0];
       x.off = when + hold;
       x.stop = when + Math.max(0.12, hold) + 0.8;
@@ -4460,7 +4488,7 @@ async function songMap(doc) {
     const kept = S.st.pdfMusic;
     if (kept && kept.n === n && Array.isArray(kept.music) && kept.music.length >= last) music = kept.music;
     else {
-      const { findStaves } = await import("./omr/pdfprep.js?v=146");
+      const { findStaves } = await import("./omr/pdfprep.js?v=147");
       const t0 = performance.now();
       music = await musicPages(doc, findStaves, { need: last });
       S.t.pdfMusic = ms(t0);
@@ -5345,6 +5373,9 @@ function startEdit() {
   ED = { id: S.song, src: { ...S.comp, title: S.comp.title || S.title }, drawT: 0, saveT: 0, xml: S.written };
   ED.ed = mountEditor(stage, { src: ED.src, onChange: editChanged, onDone: () => endEdit() });
   ED.ed.built(buildScore(ED.src));
+  // (a new song's bars of rests, or text typed by hand made whole bars: drawn, kept)
+  if (ED.ed.filled) { ED.src = ED.ed.src(); redrawEdit(ED); }
+  else if ("score" in (S.P?.views || {}) && S.view !== "score") { S.view = "score"; viewMenu(); loadView(++S.gen); }
   editBtn.setAttribute("aria-pressed", "true");
   document.documentElement.toggleAttribute("data-editing", true);
   sized(true);
@@ -5390,7 +5421,7 @@ async function redrawEdit(E) {
   S.built = new Map();
   const views = S.P.views;
   // (the full score once it has one — the voice came — unless a view was chosen by hand)
-  if (!(S.view in views) || (!(S.st.view in views) && "score" in views)) S.view = "score" in views ? "score" : "both" in views ? "both" : Object.keys(views)[0];
+  if (!(S.view in views) || (!ED?.viewPicked && "score" in views)) S.view = "score" in views ? "score" : "both" in views ? "both" : Object.keys(views)[0];
   viewMenu();
   fingReset(S.song);
   await loadView(gen);

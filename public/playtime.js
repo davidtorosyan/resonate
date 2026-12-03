@@ -11,6 +11,8 @@
 // at the start (the song's own tempo, as Sing plays it at 100%), the score's later tempo marks as
 // ratios of its first.
 
+import { metricAccent } from "./music.js?v=147";
+
 const kids = (el, name) => { const out = []; for (const c of el.children) if (c.nodeName === name) out.push(c); return out; };
 const kid = (el, name) => { for (const c of el.children) if (c.nodeName === name) return c; return null; };
 const txt = (el) => (el ? el.textContent.trim() : "");
@@ -42,11 +44,11 @@ function metronomeBpm(met) {
 export function timeline(doc, facts = new Map()) {
   const root = doc.documentElement;
   const parts = kids(root, "part");
-  const lens = [], nominal = [], raw = [], marks = [];
+  const lens = [], nominal = [], sigs = [], raw = [], marks = [];
   let metered = false; // (a score with no time signature: bars as long as their notes)
   parts.forEach((part) => {
     const pid = part.getAttribute("id");
-    let div = 1, meter = 4;
+    let div = 1, meter = 4, sig = [4, 4];
     kids(part, "measure").forEach((m, mi) => {
       let pos = 0, max = 0, last = 0;
       for (const el of m.children) {
@@ -55,7 +57,7 @@ export function timeline(doc, facts = new Map()) {
           const dv = num(kid(el, "divisions"), 0);
           if (dv > 0) div = dv;
           const t = kid(el, "time");
-          if (t && kid(t, "beats")) { meter = (num(kid(t, "beats"), 4) || 4) * 4 / (num(kid(t, "beat-type"), 4) || 4); metered = true; }
+          if (t && kid(t, "beats")) { sig = [num(kid(t, "beats"), 4) || 4, num(kid(t, "beat-type"), 4) || 4]; meter = sig[0] * 4 / sig[1]; metered = true; }
         } else if (name === "backup") pos -= num(kid(el, "duration"), 0) / div;
         else if (name === "forward") { pos += num(kid(el, "duration"), 0) / div; max = Math.max(max, pos); }
         else if (name === "sound" || name === "direction") {
@@ -88,6 +90,7 @@ export function timeline(doc, facts = new Map()) {
       }
       lens[mi] = Math.max(lens[mi] ?? 0, max);
       nominal[mi] ??= meter;
+      sigs[mi] ??= metered ? sig : null;
     });
   });
   const bars = [];
@@ -97,7 +100,7 @@ export function timeline(doc, facts = new Map()) {
     // voice OMR overfilled (a half note where a quarter is printed) is cut at the barline (track)
     // instead of pushing every later bar late, as Verovio would. An empty bar: its time signature.
     const len = lens[mi] > EPS ? (metered && nominal[mi] ? Math.min(lens[mi], nominal[mi]) : lens[mi]) : nominal[mi] || 4;
-    bars.push({ q, len });
+    bars.push({ q, len, sig: sigs[mi] || null });
     q += len;
   }
   for (const e of raw) {
@@ -219,8 +222,9 @@ export function track(T, { bars, span = null, keep, base, hear = null }) {
         if (!e.tieStart) open.delete(key);
         continue;
       }
+      const acc = bar.sig ? metricAccent(e.q - bar.q, bar.sig[0], bar.sig[1], bar.len) : 1;
       const it = muted ? { id: e.id, midi: e.midi, sec: at, dur, sound: false, hold: 0, k, q: e.q, muted, len: dur }
-        : { id: e.id, midi: e.midi, sec: at, dur, sound: true, hold: dur, k, q: e.q };
+        : { id: e.id, midi: e.midi, sec: at, dur, sound: true, hold: dur, k, q: e.q, ...(acc !== 1 ? { acc } : {}) };
       items.push(it);
       if (e.tieStart) open.set(key, it); else open.delete(key);
     }

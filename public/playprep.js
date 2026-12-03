@@ -7,7 +7,7 @@
 //
 // Note ids ("n<i>", document order over the whole score) are set once on the parsed score, so
 // every view shares them and the facts map (built from the whole score) serves them all.
-import { pickMelody } from "./musicxml.js?v=146";
+import { pickMelody } from "./musicxml.js?v=147";
 
 const STEP_PC = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
 const PIANO = /piano|pno|keyboard|klavier|clavier|organ/i;
@@ -103,6 +103,28 @@ export function planViews(doc, parts = partsOf(doc)) {
   const views = {};
   // (parts that really play: pitched notes in ≥ 10% of measures — not a few stray OCR notes)
   const live = (p) => p.notes > 0 && p.live >= 0.1;
+  // A song written here (composer.js): its parts as written, rests and all — the voice is a tune
+  // before it has words, the piano a piano before it has notes (the editor taps their rests).
+  if (doc.documentElement.querySelector("software")?.textContent === "Resonate Compose") {
+    const voice = parts.find((p) => p.id === "P1"), pno = parts.find((p) => p.id === "P2");
+    if (pno) {
+      views.both = view("both", { parts: [pno.id], staves: pno.staves });
+      views.rh = view("rh", { parts: [pno.id], staff: 1 });
+      views.lh = view("lh", { parts: [pno.id], staff: 2 });
+    }
+    if (voice) {
+      const melody = view("melody", { kind: "melody", parts: [voice.id], voice: "1", lyrics: true });
+      if (pno) {
+        views.melody = melody;
+        const ids = parts.map((p) => p.id);
+        const out = { score: view("score", { kind: "score", parts: ids, brace: false, braced: null, lyrics: true, staves: parts.reduce((s, p) => s + p.staves, 0), sung: [voice.id], condense: false, words: { part: voice.id, staff: null, also: [], tune: { staff: 1, voice: "1" } } }), ...views };
+        for (const v of Object.values(out)) v.low = v.parts.includes(pno.id) && v.staff !== 1 ? [pno.id + "|2"] : [];
+        return out;
+      }
+      views.both = { ...melody, key: "both", label: VIEW_LABELS.both, kind: "parts" };
+    }
+    if (views.both) { for (const v of Object.values(views)) v.low = v.parts.includes(pno?.id) && v.staff !== 1 ? [pno.id + "|2"] : []; return views; }
+  }
   let piano = null;
   const pianos = parts.filter((p) => p.notes > 0 && (p.staves >= 2 || PIANO.test(p.name) || PIANO.test(p.instrument) || (p.program >= 1 && p.program <= 8)));
   if (pianos.length) {
