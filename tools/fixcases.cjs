@@ -16,6 +16,8 @@
 //   chordWords          chord names read as words (Сm7, 67, СшБ) → <harmony>
 //   keyboardClefs       a piano's alto / baritone / 8vb clefs → plain ones, notes moved; a tenor part's C clef stays
 //   unifyKeySignatures  (one case here) a lone mid-system key on one staff of three is no key change
+//   doubleDotFigures, sharedHeadOverruns, orphanBeamEnds, misplacedDots, strayRests  Killing Me Softly's piano
+//                       rhythm misreads (a 16th's flag, a flag lost, two stems joined, a stray dot, a stray rest)
 // (unifyKeySignatures: keycases.cjs; restoreTies and markUnmarkedTuplets: tiecases.cjs.)
 //   node fixcases.cjs        (BASE=http://localhost:8097/resonate/)
 const { chromium } = require('playwright');
@@ -307,6 +309,87 @@ const cases = [];
     words: /P1: tuplet marks added \(m1\)/,
     facts: (doc) => [...doc.querySelectorAll('measure[number="1"] > note')].map((x) => [...x.querySelectorAll('notations > tuplet')].map((t) => t.getAttribute('type')).join('') || '-'),
     expect: (f) => [[f.join(' ') === 'start - stop -', `the triplet's first and last note marked (${f.join(' ')})`]],
+  });
+}
+
+// The rhythm clean-ups of Killing Me Softly's piano (Dec 3): raw notes, as the engine writes them.
+{
+  // note(pitch | null for a rest, duration, { x, v (voice), st (staff), type, dots, chord, beams: [[n, kind]], extra })
+  const nt = (pt, d, o = {}) => `<note default-x="${o.x}">${o.chord ? '<chord/>' : ''}${pt ? `<pitch><step>${pt[0]}</step>${pt[1] === '#' ? '<alter>1</alter>' : ''}<octave>${pt.slice(-1)}</octave></pitch>` : '<rest/>'}` +
+    `<duration>${d}</duration><voice>${o.v || 1}</voice><type>${o.type}</type>${'<dot/>'.repeat(o.dots || 0)}<staff>${o.st || 1}</staff>` +
+    `${(o.beams || []).map(([k, t]) => `<beam number="${k}">${t}</beam>`).join('')}</note>`;
+  const bk = (d) => `<backup><duration>${d}</duration></backup>`;
+  const fw = (d, v, st) => `<forward><duration>${d}</duration><voice>${v}</voice><staff>${st}</staff></forward>`;
+  const piano = (body) => score([{ id: 'P1', name: 'Piano', measures: [
+    m(1, attrs('<divisions>4</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time><staves>2</staves>' + clef('G', 2) + clef('F', 4).replace('<clef>', '<clef number="2">')) + body)] }]);
+  // each staff's notes as "onset:pitch:duration", in time order (voices ignored), rests as R
+  const facts = (doc) => {
+    const out = { 1: [], 2: [] };
+    let t = 0, last = 0;
+    for (const el of doc.querySelector('measure').children) {
+      const d = Number(el.querySelector(':scope > duration')?.textContent || 0);
+      if (el.nodeName === 'backup') t -= d;
+      else if (el.nodeName === 'forward') t += d;
+      else if (el.nodeName === 'note') {
+        const on = el.querySelector(':scope > chord') ? last : t;
+        if (!el.querySelector(':scope > chord')) { last = t; t += d; }
+        const p = el.querySelector('pitch');
+        out[el.querySelector('staff')?.textContent || '1'].push([on, p ? p.querySelector('step').textContent + (p.querySelector('alter') ? '#' : '') + p.querySelector('octave').textContent : 'R', d]);
+      }
+    }
+    for (const k of [1, 2]) out[k] = out[k].sort((a, b) => a[0] - b[0] || (a[1] < b[1] ? -1 : 1)).map((x) => x.join(':')).join(' ');
+    return out;
+  };
+  const C5 = nt('C5', 16, { x: 20, type: 'whole' }) + bk(16);
+  cases.push({
+    name: 'doubleDotFigures: a 16th read as an eighth, the rest in a voice of its own',
+    xml: piano(C5 + nt('A2', 7, { x: 19, v: 5, st: 2, type: 'quarter', dots: 2 }) + nt('A2', 2, { x: 122, v: 5, st: 2, type: 'eighth' }) +
+      nt('A2', 4, { x: 219, v: 5, st: 2, type: 'quarter' }) + bk(13) + fw(8, 6, 2) + nt('A2', 4, { x: 155, v: 6, st: 2, type: 'quarter' }) + bk(12)),
+    words: /P1: double-dotted figures \(m1\)/, facts,
+    expect: (f) => [[f[2] === '0:A2:7 7:A2:1 8:A2:4 12:A2:4', `the figure ♩.. 𝅘𝅥𝅯 ♩ ♩ (${f[2]})`], [f[1] === '0:C5:16', 'the other staff untouched']],
+  });
+  cases.push({
+    name: 'doubleDotFigures: the 16th a flagless quarter, its flag a rest beside it',
+    xml: piano(C5 + nt('D2', 7, { x: 19, v: 5, st: 2, type: 'quarter', dots: 2 }) + nt(null, 4, { x: 204, v: 5, st: 2, type: 'quarter' }) + bk(11) +
+      fw(7, 6, 2) + nt('D2', 4, { x: 191, v: 6, st: 2, type: 'quarter' }) + bk(11) + fw(8, 7, 2) + nt('D2', 8, { x: 224, v: 7, st: 2, type: 'half' }) + bk(16)),
+    words: /P1: double-dotted figures \(m1\)/, facts,
+    expect: (f) => [[f[2] === '0:D2:7 7:D2:1 8:D2:8', `♩.. 𝅘𝅥𝅯 𝅗𝅥, no rest (${f[2]})`]],
+  });
+  cases.push({
+    name: 'sharedHeadOverruns: the upper voice\'s last note lost its flag',
+    xml: piano(nt(null, 8, { x: 19, type: 'half' }) + nt('A3', 2, { x: 154, type: 'eighth' }) + nt('A3', 4, { x: 209, type: 'quarter' }) + nt('B3', 4, { x: 319, type: 'quarter' }) + bk(18) +
+      nt('F3', 8, { x: 20, v: 2, type: 'half' }) + nt('F3', 2, { x: 154, v: 2, type: 'eighth' }) + nt('F3', 4, { x: 209, v: 2, type: 'quarter' }) + nt('G#3', 2, { x: 319, v: 2, type: 'eighth' }) + bk(16) +
+      nt('C2', 16, { x: 20, v: 5, st: 2, type: 'whole' })),
+    words: /P1: notes past the barline given their chord's length \(m1\)/, facts,
+    expect: (f) => [[f[1].includes('14:B3:2') && !f[1].includes('14:B3:4'), `B3 an eighth (${f[1]})`]],
+  });
+  cases.push({
+    name: 'orphanBeamEnds: two voices\' last stems joined, the chord ending both beams',
+    xml: piano(nt('C5', 8, { x: 20, type: 'half' }) + nt('A4', 2, { x: 174, type: 'eighth', beams: [[1, 'begin']] }) + nt('A4', 2, { x: 232, type: 'eighth', beams: [[1, 'continue']] }) +
+      nt('A4', 2, { x: 291, type: 'eighth', beams: [[1, 'continue']] }) + nt('G4', 1, { x: 364, type: '16th', beams: [[1, 'end'], [2, 'end']] }) +
+      nt('A4', 1, { x: 350, chord: true, type: '16th', beams: [[1, 'end'], [2, 'end']] }) + bk(15) + nt('C2', 16, { x: 20, v: 5, st: 2, type: 'whole' })),
+    words: /P1: a beam ended that never began \(m1\)/, facts,
+    expect: (f) => [[f[1] === '0:C5:8 8:A4:2 10:A4:2 12:A4:2 14:A4:2 14:G4:2', `the last chord an eighth (${f[1]})`]],
+  });
+  cases.push({
+    name: 'misplacedDots: a dot that puts the next chord after its column',
+    xml: piano([75, 134, 179, 225, 291, 337, 383, 429].map((x) => nt('G4', 2, { x, type: 'eighth' })).join('') + bk(16) +
+      nt('B3', 6, { x: 74, v: 2, type: 'quarter', dots: 1 }) + nt('B3', 3, { x: 225, v: 2, type: 'eighth', dots: 1 }) + nt('B3', 6, { x: 291, v: 2, type: 'quarter', dots: 1 }) + bk(15) +
+      nt('C2', 16, { x: 20, v: 5, st: 2, type: 'whole' })),
+    words: /P1: dots that put a note after its column taken off \(m1\)/, facts,
+    expect: (f) => [[f[1].includes('6:B3:2') && f[1].includes('8:B3:6'), `B3 at 2½ an eighth, the next at 3 (${f[1]})`]],
+  });
+  cases.push({
+    name: 'strayRests: a voice of one 16th rest after a gap',
+    xml: piano(nt('C5', 16, { x: 20, type: 'whole' }) + bk(16) + fw(14, 3, 1) + nt(null, 1, { x: 415, v: 3, type: '16th' }) + bk(15) + nt('C2', 16, { x: 20, v: 5, st: 2, type: 'whole' })),
+    words: /P1: stray rests dropped \(m1\)/, facts,
+    expect: (f) => [[f[1] === '0:C5:16', `the rest gone (${f[1]})`]],
+  });
+  cases.push({
+    name: 'strayRests: a second voice\'s rest under the first\'s stays',
+    xml: piano(nt(null, 4, { x: 75, type: 'quarter' }) + nt('E4', 12, { x: 174, type: 'half', dots: 1 }) + bk(16) + nt(null, 2, { x: 75, v: 2, type: '16th' }) + bk(2) + nt('C2', 16, { x: 20, v: 5, st: 2, type: 'whole' })),
+    words: null, facts,
+    expect: (f) => [[f[1].split(' ').length === 3, `both rests kept (${f[1]})`]],
   });
 }
 

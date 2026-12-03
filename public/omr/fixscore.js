@@ -23,6 +23,11 @@ export function fixOmrScore(xml, log = [], { tempo = null, extras = null } = {})
   unifyKeySignatures(doc, changes);
   keyboardClefs(doc, changes);
   unifyOctaveClefs(doc, changes);
+  doubleDotFigures(doc, changes);
+  sharedHeadOverruns(doc, changes);
+  orphanBeamEnds(doc, changes);
+  misplacedDots(doc, changes);
+  strayRests(doc, changes);
   markUnmarkedTuplets(doc, changes);
   markTupletGroups(doc, changes);
   restoreTies(doc, changes);
@@ -926,6 +931,352 @@ function unifyOctaveClefs(doc, changes) {
   }
 }
 
+// Double-dotted figures. A double-dotted note is followed by its complement — a double-dotted
+// quarter by a 16th, together a half: Killing Me Softly's left hand, bar after bar. The 16th's
+// double flag hugs its stem and is read as one flag (an eighth), or lost (a quarter), and the
+// engine, the bar now too long, puts the rest of the figure in a voice of its own at the wrong
+// beats. When a staff's notes in a bar, read left to right, are one line of notes (no two at the
+// same place) that fills the bar exactly once the note after a double-dotted one gets its
+// complement, that's what it is: the staff is written again as that one voice. Only where the
+// staff has voices of its own in the bar (no other staff's notes, no directions among them).
+const SMALLER = { whole: "quarter", half: "eighth", quarter: "16th", eighth: "32nd", "16th": "64th" };
+function doubleDotFigures(doc, changes) {
+  const kids = (el, name) => [...el.children].filter((c) => c.nodeName === name);
+  const val = (el, name) => { const c = el && kids(el, name)[0]; return c ? Number(c.textContent) : null; };
+  const staffOf = (n) => kids(n, "staff")[0]?.textContent || "1";
+  for (const part of doc.querySelectorAll("score-partwise > part")) {
+    let divisions = 1, beats = 4, beatType = 4;
+    const fixed = [];
+    for (const measure of kids(part, "measure")) {
+      for (const at of kids(measure, "attributes")) {
+        divisions = val(at, "divisions") ?? divisions;
+        const time = kids(at, "time")[0];
+        if (time) { beats = val(time, "beats") ?? beats; beatType = val(time, "beat-type") ?? beatType; }
+      }
+      const expected = (beats * 4 / beatType) * divisions;
+      const els = [...measure.children];
+      const notes = kids(measure, "note");
+      for (const staff of new Set(notes.map(staffOf))) {
+        const mine = notes.filter((n) => staffOf(n) === staff);
+        if (mine.some((n) => kids(n, "grace").length || kids(n, "cue").length || kids(n, "time-modification").length)) continue;
+        const leads = mine.filter((n) => !kids(n, "chord").length);
+        if (leads.some((n) => !n.hasAttribute("default-x"))) continue;
+        const x = (n) => Number(n.getAttribute("default-x"));
+        leads.sort((a, b) => x(a) - x(b));
+        if (leads.some((n, i) => i && x(n) - x(leads[i - 1]) < 4)) continue;
+        const di = leads.findIndex((n, i) => i + 1 < leads.length && kids(n, "dot").length === 2 && !kids(n, "rest").length &&
+          val(n, "duration") % 7 === 0 && SMALLER[kids(n, "type")[0]?.textContent]);
+        if (di < 0) continue;
+        const d = leads[di], nx = leads[di + 1], c = val(d, "duration") / 7;
+        if (val(nx, "duration") === c || kids(nx, "rest").length) continue;
+        // a rest just right of that note, where its stem and flag are, is the flag misread
+        const flagRests = leads.filter((r) => kids(r, "rest").length && x(r) - x(nx) > 0 && x(r) - x(nx) <= 20);
+        if (flagRests.length > 1) continue;
+        for (const r of flagRests) leads.splice(leads.indexOf(r), 1);
+        const total = leads.reduce((t, n) => t + val(n, "duration"), 0);
+        if (total - val(nx, "duration") + c !== expected) continue;
+        // The runs (between backups) holding this staff's notes must hold nothing else.
+        const runs = [[]];
+        for (const el of els) el.nodeName === "backup" ? runs.push([el]) : runs[runs.length - 1].push(el);
+        const keepAnywhere = new Set(["attributes", "print", "barline", "sound"]);
+        // (or hold them last, after notes of another staff: a voice the engine shared between them)
+        let ok = true;
+        const drop = new Set();
+        for (const run of runs) {
+          const first = run.findIndex((el) => el.nodeName === "note" && staffOf(el) === staff);
+          if (first < 0) continue;
+          const before = run.slice(0, first);
+          const whole = !before.some((el) => el.nodeName === "note");
+          for (const el of whole ? run : run.slice(first)) {
+            if (el.nodeName === "note") { if (staffOf(el) !== staff) ok = false; else drop.add(el); }
+            else if (el.nodeName === "forward") { if (kids(el, "staff").length && staffOf(el) !== staff) ok = false; else drop.add(el); }
+            else if (el.nodeName === "backup") { if (whole) drop.add(el); }
+            else if (!keepAnywhere.has(el.nodeName)) ok = false;
+          }
+          if (!whole && before.some((el) => el.nodeName !== "note" && el.nodeName !== "backup" && !keepAnywhere.has(el.nodeName))) ok = false;
+        }
+        if (!ok) continue;
+        // Where each remaining backup brought the time back to, in the bar as written.
+        let t = 0, last = 0;
+        const target = new Map();
+        for (const el of els) {
+          if (el.nodeName === "note") { if (kids(el, "chord").length) continue; last = t; t += val(el, "duration") || 0; }
+          else if (el.nodeName === "forward") t += val(el, "duration") || 0;
+          else if (el.nodeName === "backup") { t -= val(el, "duration") || 0; target.set(el, t); }
+        }
+        // Again without the dropped elements: each backup to its time, if it can.
+        t = 0;
+        const plan = [];
+        for (const el of els) {
+          if (drop.has(el)) continue;
+          if (el.nodeName === "note") { if (!kids(el, "chord").length) t += val(el, "duration") || 0; }
+          else if (el.nodeName === "forward") t += val(el, "duration") || 0;
+          else if (el.nodeName === "backup") {
+            const back = t - target.get(el);
+            if (back < 0) { ok = false; break; }
+            plan.push([el, back]); t -= back;
+          }
+        }
+        if (!ok) continue;
+        // Write it.
+        const voice = kids(d, "voice")[0]?.textContent || "1";
+        const groups = leads.map((lead) => {
+          const g = [lead];
+          for (let el = lead.nextElementSibling; el && el.nodeName === "note" && kids(el, "chord").length; el = el.nextElementSibling) g.push(el);
+          return g;
+        });
+        for (const el of drop) el.remove();
+        for (const [el, back] of plan) back ? (kids(el, "duration")[0].textContent = String(back)) : el.remove();
+        const tail = kids(measure, "barline").filter((b) => b.getAttribute("location") === "right")[0] || null;
+        const put = (el) => measure.insertBefore(el, tail);
+        if (t > 0) {
+          const bk = doc.createElement("backup"), du = doc.createElement("duration");
+          du.textContent = String(t); bk.append(du); put(bk);
+        }
+        const smaller = SMALLER[kids(d, "type")[0].textContent];
+        for (const group of groups) {
+          const lead = group[0];
+          for (const n of group) {
+            for (const v of kids(n, "voice")) v.textContent = voice;
+            if (lead === nx) {
+              kids(n, "duration")[0].textContent = String(c);
+              for (const dot of kids(n, "dot")) dot.remove();
+              const ty = kids(n, "type")[0];
+              if (ty) ty.textContent = smaller;
+            }
+          }
+          group.forEach(put);
+        }
+        fixed.push(measure.getAttribute("number"));
+      }
+    }
+    if (fixed.length) changes.push(`part ${part.getAttribute("id")}: double-dotted figures (m${fixed.join(", m")})`);
+  }
+}
+
+// A chord of two voices — stems up and down from the same heads, each with its flag — whose
+// up-flag (small, under a tie) is lost: the upper voice's last note becomes a quarter and runs past
+// the barline (Killing Me Softly bars 37 and 67: B3 an eighth over G♯3, stem down, flagged). When a
+// voice's last note overruns its bar by e, and another voice of that staff has a chord at the same
+// place lasting exactly e less, the note takes that chord's length.
+function sharedHeadOverruns(doc, changes) {
+  const kids = (el, name) => [...el.children].filter((c) => c.nodeName === name);
+  const val = (el, name) => { const c = el && kids(el, name)[0]; return c ? Number(c.textContent) : null; };
+  const voiceOf = (n) => kids(n, "voice")[0]?.textContent || "1";
+  const staffOf = (n) => kids(n, "staff")[0]?.textContent || "1";
+  for (const part of doc.querySelectorAll("score-partwise > part")) {
+    let divisions = 1, beats = 4, beatType = 4;
+    const fixed = [];
+    for (const measure of kids(part, "measure")) {
+      for (const at of kids(measure, "attributes")) {
+        divisions = val(at, "divisions") ?? divisions;
+        const time = kids(at, "time")[0];
+        if (time) { beats = val(time, "beats") ?? beats; beatType = val(time, "beat-type") ?? beatType; }
+      }
+      const expected = (beats * 4 / beatType) * divisions;
+      const notes = kids(measure, "note").filter((n) => !kids(n, "grace").length && !kids(n, "cue").length);
+      if (notes.some((n) => kids(n, "time-modification").length)) continue;
+      // each voice's onset of every lead note (from the measure's stream)
+      let t = 0;
+      const end = new Map(), lastOf = new Map(), onset = new Map();
+      for (const el of measure.children) {
+        if (el.nodeName === "note") {
+          if (kids(el, "grace").length) continue;
+          if (kids(el, "chord").length) { onset.set(el, onset.get(el.previousElementSibling) ?? t); continue; }
+          onset.set(el, t); t += val(el, "duration") || 0;
+          end.set(voiceOf(el), t); lastOf.set(voiceOf(el), el);
+        } else if (el.nodeName === "forward") t += val(el, "duration") || 0;
+        else if (el.nodeName === "backup") t -= val(el, "duration") || 0;
+      }
+      for (const [v, last] of lastOf) {
+        const e = end.get(v) - expected;
+        if (e <= 0 || kids(last, "rest").length || !last.hasAttribute("default-x")) continue;
+        const dur = val(last, "duration") - e;
+        if (dur <= 0) continue;
+        const x = Number(last.getAttribute("default-x"));
+        const other = notes.find((n) => voiceOf(n) !== v && staffOf(n) === staffOf(last) && !kids(n, "rest").length &&
+          n.hasAttribute("default-x") && Math.abs(Number(n.getAttribute("default-x")) - x) <= 3 &&
+          onset.get(n) === onset.get(last) && val(n, "duration") === dur);
+        if (!other) continue;
+        const group = [last];
+        for (let el = last.nextElementSibling; el && el.nodeName === "note" && kids(el, "chord").length; el = el.nextElementSibling) group.push(el);
+        for (const n of group) {
+          kids(n, "duration")[0].textContent = String(dur);
+          for (const dot of kids(n, "dot")) dot.remove();
+          const ty = kids(n, "type")[0], oty = kids(other, "type")[0];
+          if (ty && oty) ty.textContent = oty.textContent;
+          if (ty) for (const dot of kids(other, "dot")) ty.after(dot.cloneNode(true));
+        }
+        // a backup that went back over the overlong voice now goes back over the bar
+        for (let el = group[group.length - 1].nextElementSibling; el; el = el.nextElementSibling) {
+          if (el.nodeName === "backup") { kids(el, "duration")[0].textContent = String(val(el, "duration") - e); break; }
+          if (el.nodeName === "note" || el.nodeName === "forward") break;
+        }
+        fixed.push(measure.getAttribute("number"));
+      }
+    }
+    if (fixed.length) changes.push(`part ${part.getAttribute("id")}: notes past the barline given their chord's length (m${fixed.join(", m")})`);
+  }
+}
+
+// Two voices beamed apart (stems up to a beam above, down to a beam below) whose last stems
+// nearly touch: the engine joins those two heads into one chord on one stem that ends both beams,
+// so its beam count says 16th (Killing Me Softly bar 6, [G4 A4] at beat 4½). A voice's last chord
+// ending a beam level no note before it began, and stopping short of the barline by exactly its own
+// length, is one level less: an eighth (that fills the bar).
+const LONGER = { "16th": "eighth", "32nd": "16th", "64th": "32nd" };
+function orphanBeamEnds(doc, changes) {
+  const kids = (el, name) => [...el.children].filter((c) => c.nodeName === name);
+  const val = (el, name) => { const c = el && kids(el, name)[0]; return c ? Number(c.textContent) : null; };
+  const voiceOf = (n) => kids(n, "voice")[0]?.textContent || "1";
+  for (const part of doc.querySelectorAll("score-partwise > part")) {
+    let divisions = 1, beats = 4, beatType = 4;
+    const fixed = [];
+    for (const measure of kids(part, "measure")) {
+      for (const at of kids(measure, "attributes")) {
+        divisions = val(at, "divisions") ?? divisions;
+        const time = kids(at, "time")[0];
+        if (time) { beats = val(time, "beats") ?? beats; beatType = val(time, "beat-type") ?? beatType; }
+      }
+      const expected = (beats * 4 / beatType) * divisions;
+      if (kids(measure, "note").some((n) => kids(n, "time-modification").length)) continue;
+      let t = 0, run = 0;
+      const open = new Map(), end = new Map(), lastOf = new Map(), orphan = new Set();
+      for (const el of measure.children) {
+        if (el.nodeName === "note") {
+          if (kids(el, "grace").length) continue;
+          const v = `${voiceOf(el)}|${run}`; // (the engine can write one voice twice, in two runs)
+          if (!open.has(v)) open.set(v, new Set());
+          const lv = open.get(v);
+          for (const b of kids(el, "beam")) {
+            const n = b.getAttribute("number") || "1", ty = b.textContent.trim();
+            if (ty === "begin") lv.add(n);
+            else if (ty === "continue" || ty === "end") { if (!lv.has(n)) orphan.add(el); if (ty === "end") lv.delete(n); }
+          }
+          if (kids(el, "chord").length) continue;
+          t += val(el, "duration") || 0; end.set(v, t); lastOf.set(v, el);
+        } else if (el.nodeName === "forward") t += val(el, "duration") || 0;
+        else if (el.nodeName === "backup") { t -= val(el, "duration") || 0; run++; }
+      }
+      for (const [v, last] of lastOf) {
+        const group = [last];
+        for (let el = last.nextElementSibling; el && el.nodeName === "note" && kids(el, "chord").length; el = el.nextElementSibling) group.push(el);
+        if (!group.some((n) => orphan.has(n))) continue;
+        const d = val(last, "duration"), ty = kids(last, "type")[0]?.textContent;
+        if (!LONGER[ty] || kids(last, "dot").length || end.get(v) + d !== expected) continue;
+        const beamsOf = (n) => kids(n, "beam").length;
+        if (beamsOf(last) < 2) continue;
+        for (const n of group) {
+          kids(n, "duration")[0].textContent = String(2 * d);
+          const tyEl = kids(n, "type")[0];
+          if (tyEl) tyEl.textContent = LONGER[ty];
+          const bs = kids(n, "beam");
+          const deepest = String(Math.max(...bs.map((b) => Number(b.getAttribute("number") || "1"))));
+          for (const b of bs) if ((b.getAttribute("number") || "1") === deepest) b.remove();
+        }
+        for (let el = group[group.length - 1].nextElementSibling; el; el = el.nextElementSibling) {
+          if (el.nodeName === "backup") { kids(el, "duration")[0].textContent = String(val(el, "duration") + d); break; }
+          if (el.nodeName === "note" || el.nodeName === "forward") break;
+        }
+        fixed.push(measure.getAttribute("number"));
+      }
+    }
+    if (fixed.length) changes.push(`part ${part.getAttribute("id")}: a beam ended that never began (m${fixed.join(", m")})`);
+  }
+}
+
+// A dot read beside a head that has none (a staccato dot, a dot of the voice below, a speck): its
+// note lasts half as long again and everything after it in its voice comes late (Killing Me Softly
+// bar 26 on a phone's reading: the eighth chord at beat 2½ dotted, the next chord at 3¼). Notes
+// drawn at the same place are struck together: when a voice's note stands where another voice's
+// note does (default-x within 3) but comes exactly the dot's value later, and the note before it in
+// its voice has one dot, that dot is taken off.
+function misplacedDots(doc, changes) {
+  const kids = (el, name) => [...el.children].filter((c) => c.nodeName === name);
+  const val = (el, name) => { const c = el && kids(el, name)[0]; return c ? Number(c.textContent) : null; };
+  const voiceOf = (n) => kids(n, "voice")[0]?.textContent || "1";
+  for (const part of doc.querySelectorAll("score-partwise > part")) {
+    const fixed = [];
+    for (const measure of kids(part, "measure")) {
+      if (kids(measure, "note").some((n) => kids(n, "time-modification").length || kids(n, "grace").length)) continue;
+      // every lead note's onset, voice and run
+      let t = 0, run = 0;
+      const leads = [];
+      for (const el of measure.children) {
+        if (el.nodeName === "note") {
+          if (kids(el, "chord").length) continue;
+          leads.push({ el, on: t, run, v: voiceOf(el), x: el.hasAttribute("default-x") ? Number(el.getAttribute("default-x")) : null });
+          t += val(el, "duration") || 0;
+        } else if (el.nodeName === "forward") t += val(el, "duration") || 0;
+        else if (el.nodeName === "backup") { t -= val(el, "duration") || 0; run++; }
+      }
+      for (let i = 1; i < leads.length; i++) {
+        const a = leads[i - 1], b = leads[i];
+        if (a.run !== b.run || a.v !== b.v || b.x == null || kids(a.el, "dot").length !== 1) continue;
+        // (the two notes must follow each other: no forward between them)
+        if ([...measure.children].slice([...measure.children].indexOf(a.el) + 1, [...measure.children].indexOf(b.el))
+          .some((el) => el.nodeName === "forward" || el.nodeName === "backup")) continue;
+        const d = val(a.el, "duration") / 3;
+        if (!Number.isInteger(d) || d <= 0) continue;
+        const with_ = (on) => leads.some((o) => o.v !== b.v && o.x != null && Math.abs(o.x - b.x) <= 3 && o.on === on);
+        if (!with_(b.on - d) || with_(b.on)) continue;
+        const group = [a.el];
+        for (let el = a.el.nextElementSibling; el && el.nodeName === "note" && kids(el, "chord").length; el = el.nextElementSibling) group.push(el);
+        for (const n of group) {
+          kids(n, "duration")[0].textContent = String(val(n, "duration") - d);
+          for (const dot of kids(n, "dot")) dot.remove();
+        }
+        // the run ends d sooner: its closing backup goes back d less
+        const runEnd = leads.filter((o) => o.run === a.run).pop().el;
+        for (let el = runEnd.nextElementSibling; el; el = el.nextElementSibling) {
+          if (el.nodeName === "backup") { kids(el, "duration")[0].textContent = String(val(el, "duration") - d); break; }
+        }
+        fixed.push(measure.getAttribute("number"));
+        break; // one a measure (the onsets moved)
+      }
+    }
+    if (fixed.length) changes.push(`part ${part.getAttribute("id")}: dots that put a note after its column taken off (m${fixed.join(", m")})`);
+  }
+}
+
+// A voice that is a gap and one 16th rest, nothing else (Killing Me Softly bar 62 on a phone's
+// reading: a 16th rest far above the staff, a mark misread; The Longest Time bar 62: one two octaves
+// under the treble staff): it holds nothing to play or show but a stray rest. That run — the forward,
+// the rest, the backup closing it — goes.
+function strayRests(doc, changes) {
+  const kids = (el, name) => [...el.children].filter((c) => c.nodeName === name);
+  const val = (el, name) => { const c = el && kids(el, name)[0]; return c ? Number(c.textContent) : null; };
+  for (const part of doc.querySelectorAll("score-partwise > part")) {
+    const fixed = [];
+    for (const measure of kids(part, "measure")) {
+      const els = [...measure.children];
+      // runs: a backup and what follows it up to the next backup
+      for (let i = 0; i < els.length; i++) {
+        if (els[i].nodeName !== "backup") continue;
+        let j = i + 1;
+        while (j < els.length && els[j].nodeName !== "backup") j++;
+        const body = els.slice(i + 1, j);
+        if (j >= els.length) continue; // (a run closed by a backup only)
+        const notes = body.filter((el) => el.nodeName === "note");
+        if (notes.length !== 1 || !kids(notes[0], "rest").length || body.some((el) => !["note", "forward"].includes(el.nodeName))) continue;
+        const rest = notes[0];
+        // (mid-bar after a gap, and a 16th or shorter: a second voice's rest stacked under the
+        // first's — Songbird bar 43, Stumblin' In bar 18 — is the voice's own and stays)
+        if (body[0].nodeName !== "forward" || !(val(body[0], "duration") > 0)) continue;
+        if (!["16th", "32nd", "64th"].includes(kids(rest, "type")[0]?.textContent)) continue;
+        // the run starts where the backup before it went back to and ends where the next one leaves
+        const len = body.reduce((t, el) => t + (val(el, "duration") || 0), 0);
+        if (len !== val(els[j], "duration")) continue;
+        for (const el of body) el.remove();
+        els[j].remove();
+        fixed.push(measure.getAttribute("number"));
+        break;
+      }
+    }
+    if (fixed.length) changes.push(`part ${part.getAttribute("id")}: stray rests dropped (m${fixed.join(", m")})`);
+  }
+}
+
 // Unmarked tuplets. Audiveris only knows "3" and "6" tuplet signs, and misses some of those, so
 // a voice can end up longer than its measure: 4 quarters of a quadruplet in 3/4 ("I'm a bu-sy",
 // the 4th of which patch 0007 now keeps instead of dropping it with its syllable), or 3 eighths of
@@ -1497,7 +1848,9 @@ function restoreTies(doc, changes, debug = null, { round = 0, where = new Map(),
         const In = link(A, B);
         if (In.miss.length || !In.pairs.every(([, y]) => tiedIn(y.el))) continue;
         const E = (p.byBar[e.mi] || []).filter((y) => y.staff === a.staff && y.on < EPS);
-        const L = link(A, E);
+        // (the notes held into the first ending, as that ending has them: one of them can be
+        // missing from the strike before — Killing bar 37's B3, its flag lost, a quarter of its own)
+        const L = link(B.filter((y) => tiedIn(y.el)), E);
         // (only the held notes there, not struck again: a new syllable, an articulation, a grace
         // note or another chord is a new strike — the key's then; one tied into already, the engine's
         // tie, takes its accidental from that tie: rule 4's — both carrying, they'd undo each other)

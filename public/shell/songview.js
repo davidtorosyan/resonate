@@ -20,14 +20,14 @@
 // alone, on its PDF — on every device, unsaved, whatever opened it (Next-up, the Reader's links, an
 // assistant): no Sing toggle, the Score's ▶ stays in its bar (hidden: nothing to play), the Piano as
 // saved (its keyboard under the PDF, the Score's). Converted (reload), the saved modules come back.
-import { openPage, closePage, openOverlay, closeOverlay, overlayOpen, device } from "./chrome.js?v=150";
-import { mountSing } from "./singview.js?v=150";
-import { mountScore } from "./scoreview.js?v=150";
-import { mountPiano, rangeOf } from "./pianoview.js?v=150";
-import { settle, slideIn, slideOut, fadeIn, fadeOut, ghost, morph, glide, drop, running } from "./motion.js?v=150";
-import { loadSong, songInfo } from "../catalog.js?v=150";
-import { parseMusicXml } from "../musicxml.js?v=150";
-import { titleOf } from "./songlist.js?v=150";
+import { openPage, closePage, openOverlay, closeOverlay, overlayOpen, device } from "./chrome.js?v=151";
+import { mountSing } from "./singview.js?v=151";
+import { mountScore } from "./scoreview.js?v=151";
+import { mountPiano, rangeOf } from "./pianoview.js?v=151";
+import { settle, slideIn, slideOut, fadeIn, fadeOut, ghost, morph, glide, drop, running } from "./motion.js?v=151";
+import { loadSong, songInfo } from "../catalog.js?v=151";
+import { parseMusicXml } from "../musicxml.js?v=151";
+import { titleOf } from "./songlist.js?v=151";
 
 const $ = (id) => document.getElementById(id);
 const PREF = "resonate.shell.modules"; // { phone | tablet | desktop: ["sing", "score", "piano"] } — this device's

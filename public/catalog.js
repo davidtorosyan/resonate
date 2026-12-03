@@ -1,8 +1,8 @@
 // The songs the Sing and Play pages offer: the bundled samples and My songs (library.js), and a
 // song's MusicXML as the pages read it — a converted (Audiveris) score with the OMR clean-ups.
-import { listSongs, getSong, saveClean, saveExtras, getPdf, isMusicXml } from "./library.js?v=150";
-import { fixOmrScore } from "./omr/fixscore.js?v=150";
-import { EXTRAS_V } from "./extras.js?v=150";
+import { listSongs, getSong, saveClean, saveExtras, getPdf, isMusicXml } from "./library.js?v=151";
+import { fixOmrScore } from "./omr/fixscore.js?v=151";
+import { EXTRAS_V } from "./extras.js?v=151";
 
 // Bundled sample scores (songs/README.md). sing.html also lists them in its Samples optgroup.
 export const SAMPLES = { "amazing-grace": { title: "Amazing Grace", url: "songs/amazing-grace.musicxml" } };
@@ -75,7 +75,7 @@ export async function withExtras(song) {
   if (!song || song.extras?.v === EXTRAS_V || extrasFailed.has(song.id)) return song;
   if (typeof song.xml !== "string" || !/<software>\s*Audiveris/.test(song.xml.slice(0, 4000))) return song;
   try {
-    const { songExtras } = await import("./extras.js?v=150");
+    const { songExtras } = await import("./extras.js?v=151");
     const ex = await Promise.race([songExtras(song, getPdf), new Promise((_, no) => setTimeout(() => no(new Error("timeout")), 12000))]);
     if (!ex) { extrasFailed.add(song.id); return song; }
     await saveExtras(song.id, ex, song.xml);

@@ -69,3 +69,21 @@ patterns: 8 small notes, 11 navigation marks, 12 dots, 13 flags, 14 melisma syll
 - Pairs: scratchpad `acc/pairs19/` from the native engine-19 exports `acc/r19/` (`RUN=r19 PAIRS=pairs19 tools/accuracy/pairs-run.sh <the 9 slugs>`; 246 systems, Piano Man's 5 boxed fills without a score picture as before; the clean-ups as of v94).
 - Comparison + triage against round 2: `tools/accuracy/review-workflow.js` (now takes `round`, `engine`, `prev`, `out`, `counts`, `noScore` as args), run wf_9513a8b6-0df — resume it with `resumeFromRunId` and the same args (in the run's journal) if it stops. The triage goes to `acc/triage19.md`.
 - **Parked (2026-11-21, the owner: "aggressively put the accuracy checks on the back burner … ship what you have … continue with the other work").** Engine 19 is live (v94); round 3 only measured. The comparison stopped at 129 of 246 systems (32 of 64 batches, cached in run wf_9513a8b6-0df; the 116 findings so far in scratchpad `acc/r3-partial-findings.json`): 48 play wrong, ~0.37 a system against round 2's 0.86 (211 / 246). Nothing new looked critical: the largest left is round 2's pattern 5 (Piano Man's LH octaves below the staff, bars 40–49 empty), then ties over breaks and into endings, cue notes in a voice of their own, Piano Man's navigation marks (segno, To Coda II, D.S.S.), grace notes. To pick it up: resume the run (same args), read `acc/triage19.md`, then the next patterns (docs above).
+
+## Killing Me Softly, the owner's 14 bars (2026-12-03, clean-ups v151)
+
+The owner's phone conversion (engine 19, Nov 22) against the PDF: 14 bars of the piano part off. Two of the 14 were not errors: bar 42's G4 is a whole note over half-note chords, and bars 40–41 carry the G♯ held into the 2nd ending. The engine is pixel-sensitive on this song, so the loop used 16 renderings of the PDF: pdftoppm / pdftocairo at half-pixel offsets, binarization cuts 140–240, and Chromium's and WebKitGTK's pdf.js TIFFs (tools/mktiffwk.mjs). Each was run through native engine 19 and scored bar by bar against a ground truth checked on the PDF, as sets of (staff, onset, pitch, duration), voices ignored.
+
+Results, wrong bars across the 16 renderings:
+- Engine 19 with the clean-ups before v151: 132.
+- After v151's five rhythm clean-ups and restoreTies rule 5 (CLAUDE.md "Rhythm misreads in a piano part"): 22.
+- Chromium, WebKitGTK and a real in-browser CheerpJ conversion: 0.
+- The owner's stored copy, cleaned again at load: 14 → 2 (bar 20, a triplet misread; bar 46, a lost head).
+
+What's left, per rendering:
+- Bar 7: an A4 head beside G4 (a second) removed at REDUCTION.
+- Bar 46: a chord head lost.
+- Bar 30: a dot missed.
+- Bars 10, 32, 34, 42, 44: one each.
+
+The Java patch (a rest drawn over a stem-linked flag goes; SigReducer `checkRestsOnFlags` in AdapterForLinks) fixed the rest but left the flag an eighth, and the clean-up covers both. It changed nothing in the other 8 songs, and it is not in the build.
