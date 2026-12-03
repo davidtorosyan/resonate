@@ -1,0 +1,95 @@
+// A whole score moved to another key, as a notation editor transposes: the new key with the fewest
+// accidentals (music.js transposeKey, from the score's first key) and every note, key signature and
+// chord symbol moved by that one interval — its semitones and its size in letters — so C minor up a
+// tone is D minor, its A♭ a B♭ and its leading tone B♮ a C♯. Moving by an interval keeps every note's
+// alteration against its key, so a printed accidental stays printed (its sign follows the new
+// alteration) and an unmarked note stays unmarked. Parts with a <transpose> move the same way (their
+// written pitch). Rests, ids, lyrics, everything else untouched.
+//
+//   transposeXml(xml, semis) → xml (the same string for 0)
+//   scoreShift(key) → the Score's semitones for Sing's per-song key (resonate.sing.keys): a whole-song
+//     shift folded into −5…+6 (the octave is the singer's: the piano stays where it's printed), a
+//     key split by phrase octaves ("fit:s") its key s, else 0
+//   keyFor(old, s) → Sing's key after the Score picked s: the singer's octave kept (−12 then +2 → −10),
+//     a split stays a split in that key
+
+import { transposeKey } from "./music.js?v=145";
+
+const LETTERS = "CDEFGAB";
+const PC = [0, 2, 4, 5, 7, 9, 11];
+const ACC = { "-2": "flat-flat", "-1": "flat", 0: "natural", 1: "sharp", 2: "double-sharp" };
+
+export const fold = (t) => { const r = ((Math.round(t) % 12) + 12) % 12; return r > 6 ? r - 12 : r; };
+export function scoreShift(key) {
+  if (typeof key === "number" && Number.isFinite(key)) return fold(key);
+  if (typeof key === "string" && /^fit:-?\d+$/.test(key)) return fold(Number(key.slice(4)));
+  return 0;
+}
+export function keyFor(old, s) {
+  if (typeof old === "string" && /^fit:-?\d+$/.test(old)) return `fit:${s === 6 ? -6 : s}`;
+  const o = typeof old === "number" && Number.isFinite(old) ? old : 0;
+  return s + 12 * Math.round((o - s) / 12);
+}
+
+const kid = (el, name) => [...el.children].find((c) => c.nodeName === name) || null;
+
+// (step, alter, octave) moved by semis / steps; double sharps and flats beyond are respelled
+function move(step, alter, octave, semis, steps) {
+  const l = LETTERS.indexOf(step);
+  if (l < 0) return null;
+  const midi = 12 * (octave + 1) + PC[l] + alter + semis;
+  let idx = 7 * octave + l + steps;
+  let o = Math.floor(idx / 7), nl = idx - 7 * o;
+  let a = midi - (12 * (o + 1) + PC[nl]);
+  if (Math.abs(a) > 2) { // (an enharmonic letter: the nearest one)
+    idx += a > 0 ? 1 : -1;
+    o = Math.floor(idx / 7); nl = idx - 7 * o;
+    a = midi - (12 * (o + 1) + PC[nl]);
+  }
+  return { step: LETTERS[nl], alter: a, octave: o };
+}
+const setText = (parent, name, value, before = null) => {
+  let el = kid(parent, name);
+  if (value === null) { el?.remove(); return; }
+  if (!el) { el = parent.ownerDocument.createElement(name); parent.insertBefore(el, before); }
+  el.textContent = String(value);
+};
+
+export function transposeXml(xml, semis) {
+  semis = Math.round(semis || 0);
+  if (!semis || typeof xml !== "string") return xml;
+  const doc = new DOMParser().parseFromString(xml, "application/xml");
+  if (doc.querySelector("parsererror")) return xml;
+  const first = doc.querySelector("key > fifths");
+  const f0 = first ? Number(first.textContent) || 0 : 0;
+  const { steps } = transposeKey(Math.max(-7, Math.min(7, f0)), semis);
+  const dFifths = 7 * semis - 12 * steps;
+  for (const f of doc.querySelectorAll("key > fifths")) {
+    let n = (Number(f.textContent) || 0) + dFifths;
+    if (n > 7) n -= 12; else if (n < -7) n += 12;
+    f.textContent = String(n);
+  }
+  for (const p of doc.querySelectorAll("note > pitch")) {
+    const step = kid(p, "step")?.textContent.trim(), oct = Number(kid(p, "octave")?.textContent);
+    const alter = Number(kid(p, "alter")?.textContent || 0) || 0;
+    if (!step || !Number.isFinite(oct)) continue;
+    const m = move(step, alter, oct, semis, steps);
+    if (!m) continue;
+    kid(p, "step").textContent = m.step;
+    setText(p, "alter", m.alter || null, kid(p, "octave"));
+    kid(p, "octave").textContent = String(m.octave);
+    const acc = kid(p.parentNode, "accidental");
+    if (acc) acc.textContent = ACC[m.alter] || "natural";
+  }
+  for (const [s, a] of [["root-step", "root-alter"], ["bass-step", "bass-alter"]]) {
+    for (const el of doc.querySelectorAll(`harmony ${s}`)) {
+      const par = el.parentNode, al = kid(par, a);
+      const m = move(el.textContent.trim(), Number(al?.textContent || 0) || 0, 4, semis, steps);
+      if (!m) continue;
+      el.textContent = m.step;
+      if (m.alter) { if (al) al.textContent = String(m.alter); else { const n = doc.createElement(a); n.textContent = String(m.alter); el.after(n); } }
+      else al?.remove();
+    }
+  }
+  return new XMLSerializer().serializeToString(doc);
+}
