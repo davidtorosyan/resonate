@@ -51,12 +51,12 @@ async function run(dev, phone) {
   await settle(page);
   // a length: the second note made a half — it takes the third and the rest; then the first an eighth
   p = await at(page, 'cv1x0x0'); await page.mouse.click(p.x, p.y); await page.waitForTimeout(200);
-  await page.click('.se .chip.len'); await page.click('.se .lens button[data-d="48"]'); await page.waitForTimeout(100);
+  await page.selectOption('.se select.chip.len', '48'); await page.waitForTimeout(100);
   e = await ed(page);
   ok(e.src.voice.startsWith('G Ch rq |'), `${dev}: longer takes what follows, the bar full (${e.src.voice.slice(0, 14)})`);
   await settle(page);
   p = await at(page, 'cv0x0x0'); await page.mouse.click(p.x, p.y); await page.waitForTimeout(200);
-  await page.click('.se .lens button[data-d="12"]').catch(async () => { await page.click('.se .chip.len'); await page.click('.se .lens button[data-d="12"]'); });
+  await page.selectOption('.se select.chip.len', '12');
   await page.waitForTimeout(100);
   e = await ed(page);
   ok(e.src.voice.startsWith('Ge r Ch rq |'), `${dev}: shorter leaves a rest (${e.src.voice.slice(0, 16)})`);
@@ -117,7 +117,7 @@ async function run(dev, phone) {
   ok(saved.sing?.n >= 2 && saved.sing.words >= 2, `${dev}: Sing reads its melody and words (${JSON.stringify(saved.sing)})`);
   const h = await page.evaluate(() => document.querySelector('.se').getBoundingClientRect().height / innerHeight);
   ok(h < (phone ? 0.2 : 0.12), `${dev}: the editor takes ${Math.round(h * 100)}% of the height`);
-  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/compose-${phone ? 'phone' : 'ipad'}.png` });
+  if (process.env.SHOTS) { const q = await at(page, 'cv0x0x0'); await page.mouse.click(q.x, q.y); await page.waitForTimeout(300); await page.screenshot({ path: `${process.env.SHOTS}/compose-${phone ? 'phone' : 'ipad'}.png` }); }
   await page.click('.se .done');
   await page.waitForTimeout(400);
   ok(!(await page.$('.se')) && (await page.evaluate(() => window.resonatePlay.edit())) === false, `${dev}: Done closes it`);

@@ -23,14 +23,13 @@
 import {
   parseLyrics, lyricsText, partEvents, partText, totalOf, setLength, padParts, dropBar, syllableIndex, timeOf,
   spell, stepTo, posOf, pitchOfStep, durLetter, START_OCTAVE,
-} from "./composer.js?v=148";
+} from "./composer.js?v=149";
 
 const PARTS = [["voice", "Voice"], ["rh", "R.H."], ["lh", "L.H."]];
 const PART_LONG = { voice: "Voice", rh: "Right hand", lh: "Left hand" };
 // lengths offered, longest first (divisions: a quarter is 24)
-const LENS = [[96, "𝅝", "Whole"], [72, "𝅗𝅥.", "Dotted half"], [48, "𝅗𝅥", "Half"], [36, "♩.", "Dotted quarter"], [24, "♩", "Quarter"], [18, "♪.", "Dotted eighth"], [12, "♪", "Eighth"], [6, "𝅘𝅥𝅯", "Sixteenth"]];
+const LENS = [[96, "Whole"], [72, "Dotted half"], [48, "Half"], [36, "Dotted quarter"], [24, "Quarter"], [18, "Dotted 8th"], [12, "8th"], [6, "16th"]];
 const PLAIN = [96, 48, 24, 12, 6];
-const glyphOf = (d) => LENS.find((l) => l[0] === d)?.[1] || (durLetter(d) || "?");
 const KEYS = [];
 {
   const MAJ = ["C♭", "G♭", "D♭", "A♭", "E♭", "B♭", "F", "C", "G", "D", "A", "E", "B", "F♯", "C♯"];
@@ -52,7 +51,7 @@ const CSS = `
 .se button[aria-pressed="true"], .se button[aria-expanded="true"] { background: rgba(166,79,255,0.35); border-color: #a64fff; }
 .se .chip { min-width: 64px; font-weight: 700; font-size: 17px; touch-action: none; }
 select.chip { touch-action: manipulation; text-align: center; padding: 0 6px; }
-.se .chip.len { min-width: 52px; font-size: 21px; font-weight: 400; }
+.se .chip.len { min-width: 52px; font-weight: 400; }
 .se .part { font-size: 12px; color: rgba(232,232,240,0.65); min-width: 3.2em; }
 .se .hint { color: rgba(232,232,240,0.7); }
 .se .sp { flex: 1 1 0; min-width: 0; }
@@ -60,7 +59,6 @@ select.chip { touch-action: manipulation; text-align: center; padding: 0 6px; }
 .se .word { width: 7.5rem; min-width: 5rem; flex: 0 1 7.5rem; }
 .se .panel { display: flex; flex-wrap: wrap; gap: 6px; }
 .se [hidden] { display: none !important; }
-.se .lens button { font-size: 20px; }
 .se .title { flex: 1 1 9rem; min-width: 7rem; font-weight: 600; }
 .se .tempo { display: flex; align-items: center; gap: 4px; }
 .se .tempo input { width: 4.4rem; }
@@ -101,28 +99,27 @@ export function mountEditor(after, { src: src0, onChange, onDone }) {
     if (v === "r") toRest();
     else if (v !== "") setNotes([spell(Number(v), src.fifths)]);
   });
-  const lenB = btn("", "Length — tap to choose, swipe sideways to change", () => toggle("len"));
-  lenB.className = "chip len";
+  const lenB = el("select", { className: "chip len" });
+  lenB.setAttribute("aria-label", "Length");
+  lenB.addEventListener("change", () => { if (lenB.value) setLen(Number(lenB.value)); });
   const upB = btn("▲", "Up a step", () => nudge(1));
   const downB = btn("▼", "Down a step", () => nudge(-1));
-  const tieB = btn("⁀", "Tie to the next", () => tie());
+  const tieB = btn("Tie", "Tie to the next note", () => tie());
   const word = el("input", { className: "word", placeholder: "word", autocomplete: "off", spellcheck: false });
   word.setAttribute("aria-label", "The word sung on this note");
   word.setAttribute("autocapitalize", "off");
   word.setAttribute("autocorrect", "off");
   const hint = el("span", { className: "hint", textContent: "Tap a rest or a note — or start in" });
   const starts = el("span", { className: "row" }, PARTS.map(([p, l]) => btn(l, `Start writing the ${PART_LONG[p].toLowerCase()}`, () => startIn(p))));
-  const undoB = btn("↶", "Undo", () => undo());
-  const moreB = btn("⋯", "Song: name, tempo, time, key, bars, text", () => toggle("more"));
+  const undoB = btn("Undo", "Undo", () => undo());
+  const moreB = btn("Song", "Song: name, tempo, time, key, bars, text", () => toggle("more"));
   const done = btn("Done", "Done editing", () => onDone?.());
   done.className = "done";
   const selBits = [partL, prevB, pitchB, lenB, nextB, upB, downB, tieB, word];
   const row = el("div", { className: "row" }, [...selBits, hint, starts, el("span", { className: "sp" }), undoB, moreB, done]);
   root.append(row);
-  swipe(lenB);
 
   // --- panels -----------------------------------------------------------------------------------
-  const lenP = el("div", { className: "panel lens" }, LENS.map(([d, g, t]) => { const b = btn(g, t, () => setLen(d)); b.dataset.d = d; return b; }));
   // the song
   const title = el("input", { className: "title", value: src.title, placeholder: "Title" });
   title.setAttribute("aria-label", "Title");
@@ -159,7 +156,7 @@ export function mountEditor(after, { src: src0, onChange, onDone }) {
   const help = el("div", { className: "help" });
   help.innerHTML = `<code>C D E</code> notes (octave nearest the one before; <code>C4</code> = middle C) · <code>#</code> <code>b</code> <code>n</code> · lengths after a note <code>w h q e s</code>, a dot <code>.</code> · <code>r</code> rest · <code>[C E G]h</code> chord · <code>~</code> tie · <code>|</code> bar line. Words: <code>Twin-kle twin-kle</code>, <code>_</code> holds a note.`;
   const textP = el("div", { className: "panel textp" }, [tabs, ta, err, help]);
-  root.append(lenP, moreP, textP);
+  root.append(moreP, textP);
   after.after(root);
 
   word.addEventListener("input", () => setWord(word.value));
@@ -317,20 +314,6 @@ export function mountEditor(after, { src: src0, onChange, onDone }) {
     change();
   }
 
-  // --- swipes on the chips ----------------------------------------------------------------------
-  function swipe(b) {
-    let g = null;
-    b.addEventListener("pointerdown", (e) => { g = { x: e.clientX, y: e.clientY, n: 0, moved: false, id: e.pointerId }; try { b.setPointerCapture(e.pointerId); } catch {} });
-    b.addEventListener("pointermove", (e) => {
-      if (!g || e.pointerId !== g.id) return;
-      const n = Math.trunc((e.clientX - g.x) / 34);
-      if (n !== g.n) { stepLength(Math.sign(n - g.n)); g.n = n; g.moved = true; }
-    });
-    const end = () => { if (g?.moved) b.addEventListener("click", (c) => { c.stopImmediatePropagation(); c.preventDefault(); }, { once: true, capture: true }); g = null; };
-    b.addEventListener("pointerup", end);
-    b.addEventListener("pointercancel", () => { g = null; });
-  }
-
   // --- showing ----------------------------------------------------------------------------------
   function toggle(name) { E.panel = E.panel === name ? null : name; show(); }
   function setTab(p) { E.tab = p; showText(); }
@@ -369,7 +352,14 @@ export function mountEditor(after, { src: src0, onChange, onDone }) {
       const { part, i } = E.sel, evs = evsOf(part);
       partL.textContent = PARTS.find((p) => p[0] === part)[1];
       fillNotes(part, e);
-      lenB.textContent = glyphOf(e.dur);
+      const lk = String(e.dur);
+      if (lenB.dataset.k !== lk) {
+        lenB.dataset.k = lk;
+        const o = LENS.map(([d, t]) => new Option(t, String(d)));
+        if (!LENS.some(([d]) => d === e.dur)) { const x = new Option(durLetter(e.dur) || "Other", ""); x.disabled = true; o.unshift(x); }
+        lenB.replaceChildren(...o);
+        lenB.value = LENS.some(([d]) => d === e.dur) ? lk : "";
+      }
       prevB.disabled = i <= 0; nextB.disabled = i >= evs.length - 1;
       const note = e.kind === "note";
       upB.disabled = downB.disabled = tieB.disabled = !note;
@@ -380,12 +370,8 @@ export function mountEditor(after, { src: src0, onChange, onDone }) {
         const s = parseLyrics(src.lyrics)[k];
         word.value = s ? s.text + (s.syllabic === "begin" || s.syllabic === "middle" ? "-" : "") : "";
       }
-      for (const b of lenP.children) b.setAttribute("aria-pressed", String(Number(b.dataset.d) === e.dur));
     }
-    if (!on && E.panel === "len") E.panel = null;
-    lenP.hidden = E.panel !== "len";
     moreP.hidden = E.panel !== "more";
-    lenB.setAttribute("aria-expanded", String(E.panel === "len"));
     moreB.setAttribute("aria-expanded", String(E.panel === "more"));
     undoB.disabled = !E.undo.length;
     showText();
