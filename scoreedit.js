@@ -1,22 +1,36 @@
-// The Score's edit mode (v146): a song made here (composer.js keeps its text in its MusicXML) written
-// in place — the Score above is the preview, drawn again as you write. A strip over the music: the
-// song's name, ♩, time, key; Voice · Right hand · Left hand · Words, each a line of text (composer.js
-// says how notes are written); lengths, rest, tie, bar, ‹ › and ⌫ for the selected note. A note
-// tapped on the music selects it (its text); a piano key writes a note — over the selected one, else
-// at the cursor —, two keys held together a chord. Every change keeps what comes after it: a note
-// that took its octave or length from the one changed is given its own.
+// The Score's edit mode (v146; v147: select → change, under the music). A song made here (composer.js
+// keeps its text in its MusicXML) written in place — the Score is the preview, drawn again as you
+// write. Every bar is always full: a new song is bars of rests (a rest a beat); a rest or a note is
+// tapped on the music to select it, then changed — a piano key gives it that pitch (and moves on to
+// the next, so a tune is played in key by key; two keys held, a chord), ▲ ▼ or a drag up / down on
+// the music moves it a step, the note chip picks a letter / ♯ ♭ / octave / rest, the length chip a
+// length (shorter: rests fill the rest of it; longer: it takes what follows), a drag sideways on the
+// music steps the length. A tap on the selected one, or on the paper, lets it go. The voice's word
+// for a selected note is typed beside it. The strip sits between the music and the keyboard;
+// ⋯ holds the song's name, tempo, time and key, bars, and the text (composer.js) as an option.
 //
-//   const ed = mountEditor(beforeEl, { src, onChange(src), onDone() })
-//   ed.built(result)        // buildScore's result for the text shown: ids → text, what wasn't read
-//   ed.pick(ids)            // notes tapped on the music
+//   const ed = mountEditor(afterEl, { src, onChange(src, draw), onDone() })
+//   ed.built(result)        // buildScore's result for the text shown: ids → events
+//   ed.pick(ids | null)     // a note / rest tapped on the music (null: the paper — let go)
+//   ed.isSel(ids)           // is that the one selected?
+//   ed.restAt(x, y, root)   // the ids of a rest under a tap (notes are found by the page)
+//   ed.nudge(steps)         // move the selected note by staff steps
+//   ed.stepLength(dir)      // the next shorter / longer length
 //   ed.key(midi, held)      // a key pressed (held: keys already down)
-//   ed.decorate(root)       // the selection's notes coloured in the drawn music
+//   ed.decorate(root)       // the selection coloured in the drawn music
 //   ed.destroy()
 
-import { parsePart, tokenize, splitToken, pitchText, refOf, stateAfter, durLetter, DURS, START_OCTAVE } from "./composer.js?v=146";
+import {
+  parseLyrics, lyricsText, partEvents, partText, totalOf, setLength, padParts, dropBar, syllableIndex, timeOf,
+  spell, stepTo, posOf, pitchOfStep, durLetter, START_OCTAVE,
+} from "./composer.js?v=147";
 
-const PARTS = [["voice", "Voice"], ["rh", "R.H."], ["lh", "L.H."], ["lyrics", "Words"]];
-const LENS = [["w", "𝅝", "Whole"], ["h", "𝅗𝅥", "Half"], ["q", "♩", "Quarter"], ["e", "♪", "Eighth"], ["s", "𝅘𝅥𝅯", "Sixteenth"]];
+const PARTS = [["voice", "Voice"], ["rh", "R.H."], ["lh", "L.H."]];
+const PART_LONG = { voice: "Voice", rh: "Right hand", lh: "Left hand" };
+// lengths offered, longest first (divisions: a quarter is 24)
+const LENS = [[96, "𝅝", "Whole"], [72, "𝅗𝅥.", "Dotted half"], [48, "𝅗𝅥", "Half"], [36, "♩.", "Dotted quarter"], [24, "♩", "Quarter"], [18, "♪.", "Dotted eighth"], [12, "♪", "Eighth"], [6, "𝅘𝅥𝅯", "Sixteenth"]];
+const PLAIN = [96, 48, 24, 12, 6];
+const glyphOf = (d) => LENS.find((l) => l[0] === d)?.[1] || (durLetter(d) || "?");
 const KEYS = [];
 {
   const MAJ = ["C♭", "G♭", "D♭", "A♭", "E♭", "B♭", "F", "C", "G", "D", "A", "E", "B", "F♯", "C♯"];
@@ -25,324 +39,408 @@ const KEYS = [];
   for (let f = -6; f <= 6; f++) KEYS.push([`${f}:minor`, `${MIN[f + 7]} minor`]);
 }
 const TIMES = ["4/4", "3/4", "2/4", "2/2", "6/8", "3/8", "9/8", "12/8", "5/4"];
+const ACC = { "-2": "𝄫", "-1": "♭", 0: "", 1: "♯", 2: "𝄪" };
+const nameOf = (n) => n.step + (ACC[n.alter] ?? "") + n.octave;
 
 const CSS = `
-.se { display: flex; flex-direction: column; gap: 6px; padding: 6px 8px 8px; background: #17163a; border-bottom: 1px solid rgba(255,255,255,0.12); color: #e8e8f0; font: 14px system-ui, -apple-system, "Segoe UI", sans-serif; flex: none; }
+.se { flex: none; display: flex; flex-direction: column; gap: 6px; padding: 6px max(8px, env(safe-area-inset-right)) 6px max(8px, env(safe-area-inset-left)); background: #17163a; border-top: 1px solid rgba(255,255,255,0.14); color: #e8e8f0; font: 14px system-ui, -apple-system, "Segoe UI", sans-serif; }
 .se .row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .se input, .se select, .se button, .se textarea { font: inherit; color: inherit; background: rgba(255,255,255,0.07); border: 1px solid rgba(255,255,255,0.18); border-radius: 10px; }
-.se input, .se select { min-height: 36px; padding: 0 8px; }
-.se button { min-height: 36px; min-width: 36px; padding: 0 8px; touch-action: manipulation; -webkit-user-select: none; user-select: none; }
-.se button[aria-pressed="true"] { background: rgba(166,79,255,0.35); border-color: #a64fff; }
+.se input, .se select { min-height: 40px; padding: 0 8px; }
+.se button { min-height: 40px; min-width: 40px; padding: 0 8px; touch-action: manipulation; -webkit-user-select: none; user-select: none; }
+.se button:disabled { opacity: 0.35; }
+.se button[aria-pressed="true"], .se button[aria-expanded="true"] { background: rgba(166,79,255,0.35); border-color: #a64fff; }
+.se .chip { min-width: 64px; font-weight: 700; font-size: 17px; touch-action: none; }
+.se .chip.len { min-width: 52px; font-size: 21px; font-weight: 400; }
+.se .part { font-size: 12px; color: rgba(232,232,240,0.65); min-width: 3.2em; }
+.se .hint { color: rgba(232,232,240,0.7); }
+.se .sp { flex: 1 1 0; min-width: 0; }
+.se .done { background: #a64fff; border-color: #a64fff; font-weight: 600; }
+.se .word { width: 7.5rem; min-width: 5rem; flex: 0 1 7.5rem; }
+.se .panel { display: flex; flex-wrap: wrap; gap: 6px; }
+.se [hidden] { display: none !important; }
+.se .lens button { font-size: 20px; }
 .se .title { flex: 1 1 9rem; min-width: 7rem; font-weight: 600; }
 .se .tempo { display: flex; align-items: center; gap: 4px; }
-.se .tempo input { width: 4.2rem; }
-.se .done { margin-left: auto; background: #a64fff; border-color: #a64fff; font-weight: 600; }
-.se .tabs { display: flex; gap: 4px; }
+.se .tempo input { width: 4.4rem; }
+.se .textp { flex-direction: column; align-items: stretch; }
+.se textarea { width: 100%; box-sizing: border-box; min-height: 3.4em; max-height: 8em; padding: 6px 8px; resize: vertical; font-family: ui-monospace, "SF Mono", "Cascadia Code", monospace; font-size: 15px; line-height: 1.45; }
 .se .tabs button[aria-selected="true"] { background: rgba(166,79,255,0.35); border-color: #a64fff; }
-.se textarea { width: 100%; box-sizing: border-box; min-height: 3.4em; max-height: 9em; padding: 6px 8px; resize: vertical; font-family: ui-monospace, "SF Mono", "Cascadia Code", monospace; font-size: 15px; line-height: 1.45; }
-.se .lens button { font-size: 19px; padding: 0 6px; }
-.se .gap { width: 6px; }
-.se .facts { display: contents; }
-.se .factsbtn { display: none; }
-@media (max-width: 699px) {
-  .se { gap: 5px; padding: 5px 6px 6px; }
-  .se .factsbtn { display: inline-block; }
-  .se .facts { display: none; }
-  .se[data-facts] .facts { display: flex; gap: 6px; flex-basis: 100%; order: 5; }
-  .se .tools { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
-  .se .tools::-webkit-scrollbar { display: none; }
-  .se .tools > *, .se .lens > * { flex: none; }
-  .se .lens { flex-wrap: nowrap; }
-  .se button, .se input, .se select { min-height: 34px; }
-  .se textarea { min-height: 2.6em; max-height: 6em; }
-  .se .help { display: none; }
-}
-.se .err { color: #ffb86b; font-size: 12.5px; min-height: 0; }
+.se .err { color: #ffb86b; font-size: 12.5px; }
 .se .err:empty { display: none; }
 .se .help { font-size: 12.5px; color: rgba(232,232,240,0.7); }
-.se .help summary { cursor: pointer; }
-.se .help code { color: #fff; }
+@media (max-width: 499px) {
+  .se { gap: 5px; padding-top: 5px; padding-bottom: 5px; }
+  .se .row, .se .panel { gap: 5px; }
+  .se button { min-width: 38px; padding: 0 6px; }
+  .se .chip { min-width: 54px; }
+  .se .part { display: none; }
+}
 #stage .se-sel, #stage .se-sel * { fill: #ff7a1a !important; stroke: #ff7a1a; color: #ff7a1a; }
 `;
 
 const el = (tag, props = {}, kids = []) => { const e = document.createElement(tag); Object.assign(e, props); for (const k of kids) e.append(k); return e; };
-const btn = (text, title, on) => { const b = el("button", { type: "button", textContent: text, title }); b.setAttribute("aria-label", title); b.addEventListener("click", on); return b; };
+const btn = (text, title, on) => { const b = el("button", { type: "button", textContent: text, title }); b.setAttribute("aria-label", title); if (on) b.addEventListener("click", on); return b; };
 
-export function mountEditor(before, { src: src0, onChange, onDone }) {
+export function mountEditor(after, { src: src0, onChange, onDone }) {
   if (!document.getElementById("se-style")) document.head.append(el("style", { id: "se-style", textContent: CSS }));
   const src = { title: "", tempo: 90, time: "4/4", fifths: 0, mode: "major", voice: "", lyrics: "", rh: "", lh: "", ...src0 };
-  const E = { part: src.voice || !(src.rh || src.lh) ? "voice" : "rh", sel: { voice: null, rh: null, lh: null, lyrics: null }, len: "q", dots: 0, built: null, last: null, undo: [], ids: [] };
+  const E = { sel: null, built: null, last: null, undo: [], panel: null, text: false, tab: "voice" };
   const root = el("section", { className: "se" });
   root.setAttribute("aria-label", "Edit the song");
 
-  // --- the song's facts -------------------------------------------------------------------------
-  const title = el("input", { className: "title", value: src.title, placeholder: "Title", ariaLabel: "Title" });
-  const tempo = el("input", { type: "number", min: 20, max: 300, step: 1, value: src.tempo, ariaLabel: "Tempo, quarter notes a minute" });
-  const time = el("select", { ariaLabel: "Time signature" }, TIMES.map((t) => new Option(t, t)));
-  time.value = TIMES.includes(src.time) ? src.time : "4/4";
-  const keySel = el("select", { ariaLabel: "Key" }, KEYS.map(([v, t]) => new Option(t, v)));
-  keySel.value = `${src.fifths}:${src.mode}`;
-  if (!keySel.value) keySel.value = "0:major";
+  // --- the selection row ------------------------------------------------------------------------
+  const partL = el("span", { className: "part" });
+  const prevB = btn("‹", "Previous", () => step(-1));
+  const nextB = btn("›", "Next", () => step(1));
+  const pitchB = btn("", "Note — tap to choose, swipe up / down to move", () => toggle("pitch"));
+  pitchB.className = "chip";
+  const lenB = btn("", "Length — tap to choose, swipe sideways to change", () => toggle("len"));
+  lenB.className = "chip len";
+  const upB = btn("▲", "Up a step", () => nudge(1));
+  const downB = btn("▼", "Down a step", () => nudge(-1));
+  const tieB = btn("⁀", "Tie to the next", () => tie());
+  const word = el("input", { className: "word", placeholder: "word", autocomplete: "off", spellcheck: false });
+  word.setAttribute("aria-label", "The word sung on this note");
+  word.setAttribute("autocapitalize", "off");
+  word.setAttribute("autocorrect", "off");
+  const hint = el("span", { className: "hint", textContent: "Tap a rest or a note — or start in" });
+  const starts = el("span", { className: "row" }, PARTS.map(([p, l]) => btn(l, `Start writing the ${PART_LONG[p].toLowerCase()}`, () => startIn(p))));
+  const undoB = btn("↶", "Undo", () => undo());
+  const moreB = btn("⋯", "Song: name, tempo, time, key, bars, text", () => toggle("more"));
   const done = btn("Done", "Done editing", () => onDone?.());
   done.className = "done";
+  const selBits = [partL, prevB, pitchB, lenB, nextB, upB, downB, tieB, word];
+  const row = el("div", { className: "row" }, [...selBits, hint, starts, el("span", { className: "sp" }), undoB, moreB, done]);
+  root.append(row);
+  for (const ch of [pitchB, lenB]) swipe(ch);
+
+  // --- panels -----------------------------------------------------------------------------------
+  const pitchP = el("div", { className: "panel" });
+  for (const L of "CDEFGAB") pitchP.append(btn(L, L, () => letter(L)));
+  pitchP.append(btn("♯", "Sharp", () => accidental(1)), btn("♮", "Natural", () => accidental(0)), btn("♭", "Flat", () => accidental(-1)),
+    btn("8va", "Up an octave", () => nudge(7)), btn("8vb", "Down an octave", () => nudge(-7)), btn("𝄽 Rest", "Make it a rest", () => toRest()));
+  const lenP = el("div", { className: "panel lens" }, LENS.map(([d, g, t]) => { const b = btn(g, t, () => setLen(d)); b.dataset.d = d; return b; }));
+  // the song
+  const title = el("input", { className: "title", value: src.title, placeholder: "Title" });
+  title.setAttribute("aria-label", "Title");
+  const tempo = el("input", { type: "number", min: 20, max: 300, step: 1, value: src.tempo });
+  tempo.setAttribute("aria-label", "Tempo, quarter notes a minute");
+  const time = el("select", {}, TIMES.map((t) => new Option(t, t)));
+  time.setAttribute("aria-label", "Time signature");
+  time.value = TIMES.includes(src.time) ? src.time : "4/4";
+  const keySel = el("select", {}, KEYS.map(([v, t]) => new Option(t, v)));
+  keySel.setAttribute("aria-label", "Key");
+  keySel.value = `${src.fifths}:${src.mode}`;
+  if (!keySel.value) keySel.value = "0:major";
   title.addEventListener("input", () => { src.title = title.value; change(false); });
   tempo.addEventListener("change", () => { src.tempo = Math.max(20, Math.min(300, Math.round(Number(tempo.value) || 90))); tempo.value = src.tempo; change(); });
-  time.addEventListener("change", () => { snap(); src.time = time.value; change(); });
+  time.addEventListener("change", () => apply(() => { src.time = time.value; }));
   keySel.addEventListener("change", () => { snap(); const [f, m] = keySel.value.split(":"); src.fifths = Number(f); src.mode = m; change(); });
-  const facts = el("span", { className: "facts" }, [el("label", { className: "tempo", textContent: "♩ =" }, [tempo]), time, keySel]);
-  const factsBtn = btn("♩", "Tempo, time and key", () => { const on = root.toggleAttribute("data-facts"); factsBtn.setAttribute("aria-expanded", String(on)); });
-  factsBtn.className = "factsbtn";
-  factsBtn.setAttribute("aria-expanded", "false");
-  root.append(el("div", { className: "row" }, [title, factsBtn, facts, done]));
-
-  // --- the parts --------------------------------------------------------------------------------
-  const tabs = el("div", { className: "tabs" });
-  tabs.setAttribute("role", "tablist");
-  const tabBtn = new Map();
-  for (const [p, label] of PARTS) {
-    const b = btn(label, label === "R.H." ? "Right hand" : label === "L.H." ? "Left hand" : label, () => setPart(p));
-    b.setAttribute("role", "tab");
-    tabBtn.set(p, b);
-    tabs.append(b);
-  }
-  const ta = el("textarea", { spellcheck: false, autocapitalize: "off", autocomplete: "off" });
-  ta.setAttribute("autocorrect", "off");
-  const err = el("div", { className: "err" });
-  ta.addEventListener("input", () => { src[E.part] = ta.value; keepSel(); change(); });
-  for (const ev of ["select", "keyup", "click", "focus"]) ta.addEventListener(ev, keepSel);
-  ta.addEventListener("blur", keepSel);
-
-  // --- the tools --------------------------------------------------------------------------------
-  const lenBtn = new Map();
-  const lens = el("span", { className: "row lens" });
-  for (const [k, glyph, name] of LENS) { const b = btn(glyph, name, () => setLen(k)); lenBtn.set(k, b); lens.append(b); }
-  const dotB = btn("•", "Dotted", () => setLen(E.len, E.dots ? 0 : 1));
-  lens.append(dotB);
-  const tools = el("div", { className: "row tools" }, [
-    tabs, el("span", { className: "gap" }), lens,
-    btn("𝄽", "Rest", () => rest()), btn("⁀", "Tie to the next", () => tie()), btn("|", "Bar line", () => insert("|")),
-    btn("‹", "Previous note", () => step(-1)), btn("›", "Next note", () => step(1)), btn("⌫", "Delete", () => del()), btn("↶", "Undo", () => undo()),
+  const textB = btn("Text", "Show the notes as text", () => { E.text = !E.text; textB.setAttribute("aria-pressed", String(E.text)); showText(); });
+  textB.setAttribute("aria-pressed", "false");
+  const moreP = el("div", { className: "panel" }, [
+    title, el("label", { className: "tempo", textContent: "♩ =" }, [tempo]), time, keySel,
+    btn("+ Bar", "Add a bar at the end", () => apply((P) => { padParts(P, T().len, T().beat, bars(P) + 1); })),
+    btn("− Bar", "Remove the last bar", () => apply((P) => { dropBar(P, T().len); })),
+    textB,
   ]);
-  const help = el("details", { className: "help" });
-  help.innerHTML = `<summary>How to write</summary><p><code>C D E</code> notes (octave nearest the one before; <code>C4</code> = middle C) · <code>#</code> <code>b</code> <code>n</code> · lengths after a note: <code>w h q e s</code>, a dot <code>.</code> — a length holds for the notes after it · <code>r</code> rest · <code>[C E G]h</code> chord · <code>~</code> tie · <code>|</code> bar line.<br>Words: <code>Twin-kle twin-kle lit-tle star</code>, <code>_</code> holds a note.</p>`;
-  root.append(tools, ta, err, help);
-  before.before(root);
+  // the text (an option)
+  const tabs = el("div", { className: "row tabs" });
+  const tabBtn = new Map();
+  for (const [p, l] of [...PARTS, ["lyrics", "Words"]]) { const b = btn(l, l, () => setTab(p)); b.setAttribute("role", "tab"); tabBtn.set(p, b); tabs.append(b); }
+  const ta = el("textarea", { spellcheck: false, autocomplete: "off" });
+  ta.setAttribute("autocapitalize", "off");
+  ta.setAttribute("autocorrect", "off");
+  ta.addEventListener("input", () => { src[E.tab] = ta.value; change(); });
+  const err = el("div", { className: "err" });
+  const help = el("div", { className: "help" });
+  help.innerHTML = `<code>C D E</code> notes (octave nearest the one before; <code>C4</code> = middle C) · <code>#</code> <code>b</code> <code>n</code> · lengths after a note <code>w h q e s</code>, a dot <code>.</code> · <code>r</code> rest · <code>[C E G]h</code> chord · <code>~</code> tie · <code>|</code> bar line. Words: <code>Twin-kle twin-kle</code>, <code>_</code> holds a note.`;
+  const textP = el("div", { className: "panel textp" }, [tabs, ta, err, help]);
+  root.append(pitchP, lenP, moreP, textP);
+  after.after(root);
 
-  // --- state ------------------------------------------------------------------------------------
+  word.addEventListener("input", () => setWord(word.value));
+  word.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || (e.key === "Tab" && !e.shiftKey)) { e.preventDefault(); nextSung(1); }
+    else if (e.key === "Tab" && e.shiftKey) { e.preventDefault(); nextSung(-1); }
+  });
+
+  // --- the model --------------------------------------------------------------------------------
+  const T = () => timeOf(src.time);
   const opts = (p) => ({ octave: START_OCTAVE[p] ?? 4, fifths: src.fifths });
-  const isNotes = () => E.part !== "lyrics";
-  function setPart(p) {
-    keepSel();
-    E.part = p;
-    for (const [k, b] of tabBtn) b.setAttribute("aria-selected", String(k === p));
-    ta.value = src[p] || "";
-    ta.placeholder = p === "lyrics" ? "A-ma-zing grace, how sweet the sound" : p === "voice" ? "G4q C5h E8 C | E h D q | C h A4 q | G h" : p === "rh" ? "[C4 E G]h [C E G]h | …" : "C3w | F2h G | …";
-    const s = E.sel[p];
-    if (s) try { ta.setSelectionRange(s[0], s[1]); } catch {}
-    lens.style.visibility = isNotes() ? "" : "hidden";
-    E.last = null;
-    showLen();
-    paintSel();
-  }
-  function keepSel() { E.sel[E.part] = [ta.selectionStart, ta.selectionEnd]; showLen(); paintSel(); }
-  const selOf = () => E.sel[E.part] || [ta.value.length, ta.value.length];
-  function setSel(a, b) { E.sel[E.part] = [a, b]; try { ta.setSelectionRange(a, b); } catch {} showLen(); paintSel(); }
-  // the token selected (the selection is exactly one), else null
-  function selected() {
-    const [a, b] = selOf();
-    return tokenize(ta.value).find((t) => t.from === a && t.to === b) || null;
-  }
-  function snap() { E.undo.push(JSON.stringify(src)); if (E.undo.length > 100) E.undo.shift(); }
+  const evsOf = (p) => partEvents(src[p], opts(p));
+  const all = () => ({ voice: evsOf("voice"), rh: evsOf("rh"), lh: evsOf("lh") });
+  const bars = (P) => Math.ceil(Math.max(...Object.values(P).map(totalOf)) / T().len);
+  const cur = () => (E.sel ? evsOf(E.sel.part)[E.sel.i] || null : null);
+  function snap() { E.undo.push(JSON.stringify({ src, sel: E.sel })); if (E.undo.length > 100) E.undo.shift(); }
   function undo() {
     const s = E.undo.pop();
     if (!s) return;
-    Object.assign(src, JSON.parse(s));
+    const o = JSON.parse(s);
+    Object.assign(src, o.src);
+    E.sel = o.sel;
     title.value = src.title; tempo.value = src.tempo; time.value = src.time; keySel.value = `${src.fifths}:${src.mode}`;
-    ta.value = src[E.part] || "";
     E.last = null;
     change();
+    show();
   }
-  let quietChange = 0;
-  function change(draw = true) { if (!quietChange) onChange?.({ ...src }, draw); }
-
-  // Write `text` over [a, b) of the part, spaces kept between tokens, the notes after it kept as they
-  // were: the first one that took its octave or its length from what came before is given its own.
-  function write(a, b, text, { select = false } = {}) {
-    if (!isNotes()) return null;
+  let quiet = 0;
+  function change(draw = true) { if (!quiet) onChange?.({ ...src }, draw); }
+  // A change to the parts' events: made, every part padded to whole bars, written back.
+  function apply(fn) {
     snap();
-    const p = E.part, old = src[p] || "";
-    const o = parsePart(old, opts(p)).events.find((e) => e.kind !== "bar" && e.from >= b) || null;
-    let pre = old.slice(0, a), post = old.slice(b);
-    if (text && pre && !/\s$/.test(pre)) pre += " ";
-    if (text && post && !/^\s/.test(post)) post = " " + post;
-    if (!text) { pre = pre.replace(/\s+$/, ""); post = post.replace(/^\s+/, ""); if (pre && post) pre += " "; }
-    let out = pre + text + post;
-    const from = pre.length, to = from + text.length;
-    if (o) {
-      const tail = old.slice(o.from);
-      const n = parsePart(out, opts(p)).events.find((e) => e.kind !== "bar" && e.from >= to && out.slice(e.from) === tail);
-      const sp = n && splitToken(out.slice(n.from, n.to));
-      if (sp) {
-        let { head, tail: t } = sp;
-        if (n.kind === "note" && n.notes.length === 1 && n.notes[0].midi !== o.notes[0].midi && !/\d$/.test(head)) head += String(o.notes[0].octave);
-        if (n.dur !== o.dur && !/^[whqest]/.test(t)) t = (durLetter(o.dur) || "q") + t;
-        out = out.slice(0, n.from) + head + t + out.slice(n.to);
-      }
-    }
-    src[p] = out;
-    ta.value = out;
-    const c = to + (out[to] === " " ? 1 : 0);
-    if (select) setSel(from, to); else setSel(c, c);
+    const P = all();
+    fn(P);
+    padParts(P, T().len, T().beat, 1);
+    for (const p of ["voice", "rh", "lh"]) src[p] = partText(P[p], opts(p), T().len);
     change();
-    return [from, to];
+    show();
+    return P;
   }
-
-  function noteText(midis, a) {
-    const p = E.part, st = stateAfter((src[p] || "").slice(0, a), opts(p));
-    let ref = refOf(st.last, START_OCTAVE[p] ?? 4);
-    const names = midis.map((m) => { const r = pitchText(m, ref, src.fifths); ref = r.ref; return r.text; });
-    return { head: names.length > 1 ? `[${names.join(" ")}]` : names[0], st };
+  // a new song, or text typed by hand: whole bars of rests (four, at first)
+  function fill() {
+    const P = all();
+    const empty = !Object.values(P).some((e) => e.length);
+    const before = ["voice", "rh", "lh"].map((p) => src[p]).join("\n");
+    padParts(P, T().len, T().beat, empty ? 4 : 1);
+    for (const p of ["voice", "rh", "lh"]) src[p] = partText(P[p], opts(p), T().len);
+    return ["voice", "rh", "lh"].map((p) => src[p]).join("\n") !== before;
   }
-  const want = () => Math.round(DURS[E.len] * (E.dots ? 1.5 : 1));
-  const lenText = (st) => (st.dur === want() ? "" : durLetter(want()) || E.len);
 
   // --- actions ----------------------------------------------------------------------------------
-  function key(midi, held = 0) {
-    if (!isNotes()) setPart("voice");
-    const now = performance.now();
-    const L = E.last;
-    if (held > 0 && L && L.part === E.part && now - L.t < 3000 && !L.midis.includes(midi)) {
-      const midis = [...L.midis, midi].sort((a, b) => a - b);
-      const { head } = noteText(midis, L.from);
-      const r = write(L.from, L.to, head + L.tail, { select: L.select });
-      if (r) E.last = { ...L, from: r[0], to: r[1], midis, t: now };
-      return;
-    }
-    const tok = selected();
-    if (tok) {
-      const sp = splitToken(tok.text);
-      if (sp) {
-        const { head } = noteText([midi], tok.from);
-        const r = write(tok.from, tok.to, head + sp.tail, { select: true });
-        if (r) E.last = { part: E.part, from: r[0], to: r[1], midis: [midi], tail: sp.tail, t: now, select: true };
-        return;
-      }
-    }
-    const [a, b] = selOf();
-    const { head, st } = noteText([midi], a);
-    const tail = lenText(st);
-    const r = write(a, b, head + tail);
-    if (r) E.last = { part: E.part, from: r[0], to: r[1], midis: [midi], tail, t: now, select: false };
+  function select(part, i) {
+    E.sel = part && i != null && i >= 0 ? { part, i } : null;
+    E.last = null;
+    if (E.sel) E.tab = part;
+    show();
   }
-  function rest() {
-    const tok = selected();
-    if (tok) { const sp = splitToken(tok.text); if (sp) { write(tok.from, tok.to, "r" + sp.tail, { select: true }); return; } }
-    const [a, b] = selOf();
-    write(a, b, "r" + lenText(stateAfter((src[E.part] || "").slice(0, a), opts(E.part))));
-  }
-  function insert(text) { const [a, b] = selOf(); write(a, b, text); }
-  // the token selected, else the one ending at / before the cursor
-  function near() {
-    const tok = selected();
-    if (tok) return tok;
-    const [a] = selOf();
-    return tokenize(ta.value).filter((t) => t.to <= a).at(-1) || null;
-  }
-  function tie() {
-    const tok = near();
-    if (!tok || tok.text === "|") return;
-    const t = tok.text.endsWith("~") ? tok.text.slice(0, -1) : tok.text + "~";
-    write(tok.from, tok.to, t, { select: !!selected() });
-  }
-  function setLen(k, dots = 0) {
-    E.len = k; E.dots = dots;
-    const tok = selected();
-    if (tok) {
-      const sp = splitToken(tok.text);
-      if (sp && sp.head !== "|") {
-            const tail = (durLetter(want()) || k) + (sp.tail.endsWith("~") ? "~" : "");
-        write(tok.from, tok.to, sp.head + tail, { select: true });
-      }
-    }
-    showLen();
-  }
-  function del() {
-    const tok = near();
-    if (!tok) return;
-    write(tok.from, tok.to, "");
-    // the token before selected: ⌫ again goes on back
-    const prev = tokenize(ta.value).filter((t) => t.to <= tok.from).at(-1);
-    if (prev && selected() === null && E.sel[E.part]) setSel(prev.from, prev.to);
+  function startIn(p) {
+    const at = () => evsOf(p).findLastIndex((e) => e.kind === "note") + 1;
+    if (at() >= evsOf(p).length) apply((P) => padParts(P, T().len, T().beat, bars(P) + 1));
+    select(p, at());
   }
   function step(d) {
-    const toks = tokenize(ta.value).filter((t) => t.text !== "|");
-    if (!toks.length) return;
-    const [a, b] = selOf();
-    let i = d > 0 ? toks.findIndex((t) => t.from >= b) : toks.findLastIndex((t) => t.to <= a);
-    if (i < 0) i = d > 0 ? toks.length - 1 : 0;
-    setSel(toks[i].from, toks[i].to);
+    if (!E.sel) return;
+    const n = evsOf(E.sel.part).length;
+    select(E.sel.part, Math.max(0, Math.min(n - 1, E.sel.i + d)));
   }
-  function showLen() {
-    if (!isNotes()) return;
-    const tok = selected();
-    let d = null;
-    if (tok) {
-      const evs = parsePart(ta.value, opts(E.part)).events;
-      d = evs.find((e) => e.from === tok.from)?.dur ?? null;
+  // the next / previous sung note of the voice (for its word)
+  function nextSung(d) {
+    if (!E.sel) return;
+    const evs = evsOf(E.sel.part);
+    for (let j = E.sel.i + d; j >= 0 && j < evs.length; j += d) if (syllableIndex(evs, j) != null) { select(E.sel.part, j); word.focus(); word.select(); return; }
+  }
+  function setNotes(notes, { advance = false } = {}) {
+    if (!E.sel) return;
+    const { part, i } = E.sel;
+    const P = apply((P) => {
+      const e = P[part][i];
+      if (!e) return;
+      if (!notes) { e.kind = "rest"; e.notes = []; e.tie = false; return; }
+      e.kind = "note"; e.notes = notes;
+      if (advance && i + 1 >= P[part].length) padParts(P, T().len, T().beat, bars(P) + 1);
+    });
+    if (advance && P[part][i + 1]) { E.sel = { part, i: i + 1 }; show(); }
+  }
+  // the note the selection is, else the one before it, else the middle of the part's staff
+  function refPos() {
+    const { part, i } = E.sel, evs = evsOf(part);
+    for (let j = i; j >= 0; j--) if (evs[j].kind === "note") return posOf(evs[j].notes[0]);
+    return part === "lh" ? 7 * 3 + 1 : 7 * 4 + 4; // (D3 / G4)
+  }
+  function letter(L) {
+    if (!E.sel) return;
+    const l = "CDEFGAB".indexOf(L), ref = refPos();
+    const n = stepTo(7 * Math.round((ref - l) / 7) + l, src.fifths);
+    const e = cur();
+    if (e?.kind === "note" && e.notes.length === 1 && e.notes[0].midi === n.midi) return;
+    setNotes([n]);
+  }
+  function accidental(a) {
+    const e = cur();
+    if (!e || e.kind !== "note") return;
+    setNotes(e.notes.map((n) => pitchOfStep(n.step, a, n.octave)));
+  }
+  function nudge(steps) {
+    const e = cur();
+    if (!e || e.kind !== "note" || !steps) return;
+    setNotes(e.notes.map((n) => {
+      const m = stepTo(posOf(n) + steps, src.fifths);
+      return m.midi < 21 || m.midi > 108 ? n : m;
+    }));
+  }
+  function toRest() { const e = cur(); if (e && e.kind === "note") setNotes(null); }
+  function tie() {
+    const e = cur();
+    if (!e || e.kind !== "note") return;
+    const { part, i } = E.sel;
+    apply((P) => { P[part][i].tie = !P[part][i].tie; });
+  }
+  function setLen(d) {
+    const e = cur();
+    if (!e || d === e.dur) return;
+    const { part, i } = E.sel;
+    apply((P) => setLength(P[part], i, d, T().beat));
+  }
+  function stepLength(dir) {
+    const e = cur();
+    if (!e) return;
+    const to = dir > 0 ? PLAIN.filter((d) => d > e.dur).at(-1) : PLAIN.find((d) => d < e.dur);
+    if (to) setLen(to);
+  }
+  // a piano key: the selected note / rest takes it (with keys still held: a chord), then the next
+  function key(midi, held = 0) {
+    const now = performance.now();
+    const L = E.last;
+    if (held > 0 && L && now - L.t < 3000) {
+      const e = evsOf(L.part)[L.i];
+      if (e && e.kind === "note" && !e.notes.some((n) => n.midi === midi)) {
+        const sel = E.sel;
+        E.sel = { part: L.part, i: L.i };
+        setNotes([...e.notes, spell(midi, src.fifths)].sort((a, b) => a.midi - b.midi));
+        E.sel = sel;
+        E.last = { ...L, t: now };
+        show();
+      }
+      return;
     }
-    if (d) {
-      const l = durLetter(d) || "";
-      E.len = l[0] || E.len; E.dots = l.length - 1 > 0 ? 1 : 0;
+    if (!E.sel) return;
+    const { part, i } = E.sel;
+    setNotes([spell(midi, src.fifths)], { advance: true });
+    E.last = { part, i, t: now };
+  }
+  function setWord(v) {
+    if (!E.sel || E.sel.part !== "voice") return;
+    const evs = evsOf("voice"), k = syllableIndex(evs, E.sel.i);
+    if (k == null) return;
+    const list = parseLyrics(src.lyrics);
+    while (list.length <= k) list.push(null);
+    const t = v.trim(), cont = /-$/.test(t), text = t.replace(/[\s_-]+/g, "");
+    if (!text) list[k] = null;
+    else {
+      // (the word before going on into this one: this one ends it, or goes on)
+      const prev = list[k - 1], into = prev && (prev.syllabic === "begin" || prev.syllabic === "middle");
+      list[k] = { text, syllabic: into ? (cont ? "middle" : "end") : cont ? "begin" : "single" };
     }
-    for (const [k, b] of lenBtn) b.setAttribute("aria-pressed", String(k === E.len));
-    dotB.setAttribute("aria-pressed", String(!!E.dots));
+    while (list.length && list[list.length - 1] == null) list.pop();
+    src.lyrics = lyricsText(list);
+    change();
+  }
+
+  // --- swipes on the chips ----------------------------------------------------------------------
+  function swipe(b) {
+    let g = null;
+    b.addEventListener("pointerdown", (e) => { g = { x: e.clientX, y: e.clientY, n: 0, moved: false, id: e.pointerId }; try { b.setPointerCapture(e.pointerId); } catch {} });
+    b.addEventListener("pointermove", (e) => {
+      if (!g || e.pointerId !== g.id) return;
+      if (b === pitchB) {
+        const n = Math.trunc((g.y - e.clientY) / 14);
+        if (n !== g.n) { nudge(n - g.n); g.n = n; g.moved = true; }
+      } else {
+        const n = Math.trunc((e.clientX - g.x) / 34);
+        if (n !== g.n) { stepLength(Math.sign(n - g.n)); g.n = n; g.moved = true; }
+      }
+    });
+    const end = () => { if (g?.moved) b.addEventListener("click", (c) => { c.stopImmediatePropagation(); c.preventDefault(); }, { once: true, capture: true }); g = null; };
+    b.addEventListener("pointerup", end);
+    b.addEventListener("pointercancel", () => { g = null; });
+  }
+
+  // --- showing ----------------------------------------------------------------------------------
+  function toggle(name) { E.panel = E.panel === name ? null : name; show(); }
+  function setTab(p) { E.tab = p; showText(); }
+  function showText() {
+    textP.hidden = !E.text;
+    if (!E.text) return;
+    for (const [k, b] of tabBtn) b.setAttribute("aria-selected", String(k === E.tab));
+    if (document.activeElement !== ta) ta.value = src[E.tab] || "";
+    const errs = (E.built?.errors || []).filter((x) => x.part === E.tab).map((x) => x.text);
+    err.textContent = errs.length ? `Not read: ${errs.slice(0, 6).join("  ")}` : "";
+  }
+  function show() {
+    const e = cur();
+    if (E.sel && !e) E.sel = null;
+    const on = !!E.sel;
+    for (const b of selBits) b.hidden = !on;
+    hint.hidden = starts.hidden = on;
+    if (on) {
+      const { part, i } = E.sel, evs = evsOf(part);
+      partL.textContent = PARTS.find((p) => p[0] === part)[1];
+      pitchB.textContent = e.kind === "rest" ? "Rest" : e.notes.map(nameOf).join(" ");
+      lenB.textContent = glyphOf(e.dur);
+      prevB.disabled = i <= 0; nextB.disabled = i >= evs.length - 1;
+      const note = e.kind === "note";
+      upB.disabled = downB.disabled = tieB.disabled = !note;
+      tieB.setAttribute("aria-pressed", String(note && !!e.tie));
+      const k = part === "voice" ? syllableIndex(evs, i) : null;
+      word.hidden = k == null;
+      if (k != null && document.activeElement !== word) {
+        const s = parseLyrics(src.lyrics)[k];
+        word.value = s ? s.text + (s.syllabic === "begin" || s.syllabic === "middle" ? "-" : "") : "";
+      }
+      for (const b of lenP.children) b.setAttribute("aria-pressed", String(Number(b.dataset.d) === e.dur));
+    }
+    if (!on && (E.panel === "pitch" || E.panel === "len")) E.panel = null;
+    pitchP.hidden = E.panel !== "pitch";
+    lenP.hidden = E.panel !== "len";
+    moreP.hidden = E.panel !== "more";
+    pitchB.setAttribute("aria-expanded", String(E.panel === "pitch"));
+    lenB.setAttribute("aria-expanded", String(E.panel === "len"));
+    moreB.setAttribute("aria-expanded", String(E.panel === "more"));
+    undoB.disabled = !E.undo.length;
+    showText();
+    paintSel();
   }
 
   // --- the music ----------------------------------------------------------------------------------
-  function selIds() {
-    if (!E.built || !isNotes()) return [];
-    const tok = near();
-    if (!tok) return [];
-    const evs = parsePart(src[E.part] || "", opts(E.part)).events;
-    const i = evs.findIndex((e) => e.from === tok.from);
-    if (i < 0) return [];
+  const idsOf = (part, i) => {
     const out = [];
-    for (const [id, v] of E.built.ids) if (v.part === E.part && v.ev === i) out.push(id);
+    if (E.built) for (const [id, v] of E.built.ids) if (v.part === part && v.k === i) out.push(id);
     return out;
-  }
+  };
+  const byId = (rootEl, id) => rootEl.querySelector(`[id="${String(id).replace(/"/g, '\\"')}"]`);
   let painted = [];
   function paintSel(rootEl = document.getElementById("stage")) {
     for (const n of painted) n.classList.remove("se-sel");
     painted = [];
-    if (!rootEl) return;
-    for (const id of selIds()) {
-      const n = rootEl.querySelector(`[id="${CSS_ESC(id)}"]`);
+    if (!rootEl || !E.sel) return;
+    for (const id of idsOf(E.sel.part, E.sel.i)) {
+      const n = byId(rootEl, id);
       if (n) { n.classList.add("se-sel"); painted.push(n); }
     }
   }
-  const CSS_ESC = (s) => String(s).replace(/"/g, '\\"');
   function pick(ids) {
-    if (!E.built) return;
-    for (const id of ids) {
+    if (ids && E.built) for (const id of ids) {
       const v = E.built.ids.get(id);
-      if (!v) continue;
-      if (v.part !== E.part) setPart(v.part);
-      const ev = parsePart(src[v.part] || "", opts(v.part)).events[v.ev];
-      if (ev) { setSel(ev.from, ev.to); E.last = null; }
-      return;
+      if (v && v.k >= 0) { select(v.part, v.k); return; }
     }
+    select(null);
   }
-  function built(r) {
-    E.built = r;
-    const errs = (r.errors || []).filter((e) => e.part === E.part).map((e) => e.text);
-    err.textContent = errs.length ? `Not read: ${errs.slice(0, 6).join("  ")}` : "";
-    paintSel();
+  const isSel = (ids) => !!(E.sel && ids && E.built && ids.some((id) => { const v = E.built.ids.get(id); return v && v.part === E.sel.part && v.k === E.sel.i; }));
+  function restAt(x, y, rootEl) {
+    if (!E.built || !rootEl) return null;
+    let best = null;
+    for (const [id, v] of E.built.ids) {
+      if (v.k < 0) continue;
+      const n = byId(rootEl, id);
+      if (!n || !(n.classList.contains("rest") || n.classList.contains("mRest"))) continue;
+      const r = n.getBoundingClientRect();
+      if (!r.width && !r.height) continue;
+      const d = Math.hypot(x - (r.left + r.width / 2), y - (r.top + r.height / 2));
+      if (d <= Math.max(26, r.height * 0.8) && (!best || d < best.d)) best = { id, d };
+    }
+    return best ? [best.id] : null;
   }
+  function built(r) { E.built = r; show(); }
 
-  setPart(E.part);
+  const filled = fill();
+  show();
   return {
     el: root,
-    built, pick, key,
+    built, pick, isSel, restAt, nudge, stepLength, key,
+    filled, // (the bars were filled with rests on opening: the caller draws them)
+    selected: () => (E.sel ? { ...E.sel } : null),
     decorate: (rootEl) => paintSel(rootEl),
     src: () => ({ ...src }),
     destroy() { for (const n of painted) n.classList.remove("se-sel"); root.remove(); },

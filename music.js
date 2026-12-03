@@ -68,3 +68,18 @@ export function spellTransposed(n, semis, steps, flats = false) {
   // oct counts from MIDI 0 (C-1): scientific octave = oct - 1.
   return { name: `${"CDEFGAB"[letter]}${ACC[alter]}${oct - 1}`, midi };
 }
+
+// A light metric accent (v147): a note struck on the bar's first beat a little louder (≈ +2 dB),
+// on the bar's other strong beat a touch (≈ +1 dB: beat 3 of 4/4, the second dotted quarter of
+// 6/8, the middle of 12/8 and of 2/2), every other note as written. o = quarters from the bar's
+// start; a bar shorter than its time signature (a pickup) gets none.
+export function metricAccent(o, beats, type, len = null) {
+  const bar = (beats * 4) / type;
+  if (len != null && len < bar - 1e-3) return 1;
+  const on = (x) => Math.abs(o - x) < 1e-3;
+  if (on(0)) return 1.25;
+  const compound = type >= 8 && beats > 3 && beats % 3 === 0;
+  const unit = compound ? 12 / type : 4 / type, n = compound ? beats / 3 : beats;
+  if (n >= 2 && n % 2 === 0 && on((n / 2) * unit)) return 1.12;
+  return 1;
+}
