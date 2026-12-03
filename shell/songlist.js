@@ -7,14 +7,14 @@
 // them all. The conversions run one after another in the tray (tray.js: its queue), each row says
 // what its song is and where it is: "PDF only · 2d", "PDF · 2d" (converted), "queued", "converting
 // 3/7" — and, only when a newer engine would read it again, a quiet "v9 → v10" beside that.
-import { listSongs, addSong, addPdfSong, listPdfIds } from "../library.js?v=145";
-import { SAMPLES, songInfo } from "../catalog.js?v=145";
-import { readScoreFile, parseMusicXml } from "../musicxml.js?v=145";
-import { spaceChanged } from "../nav.js?v=145";
-import { forgetSong } from "../forget.js?v=145";
-import { titleFromFileName } from "../omr/importer.js?v=145";
-import { ENGINE_N } from "../omr/engine.js?v=145";
-import { ic, fic, esc, openOverlay, closeOverlay, overlayOpen } from "./chrome.js?v=145";
+import { listSongs, addSong, addPdfSong, listPdfIds } from "../library.js?v=146";
+import { SAMPLES, songInfo } from "../catalog.js?v=146";
+import { readScoreFile, parseMusicXml } from "../musicxml.js?v=146";
+import { spaceChanged } from "../nav.js?v=146";
+import { forgetSong } from "../forget.js?v=146";
+import { titleFromFileName } from "../omr/importer.js?v=146";
+import { ENGINE_N } from "../omr/engine.js?v=146";
+import { ic, fic, esc, openOverlay, closeOverlay, overlayOpen } from "./chrome.js?v=146";
 
 const SONG_KEY = "resonate.sing.song";
 const $ = (id) => document.getElementById(id);
@@ -49,6 +49,7 @@ const isOld = (s) => s.k === "conv" && (s.eng || 0) < ENGINE_N;
 const engOf = (n) => (n ? `v${n}` : "≤v9");
 const isPdfFile = (f) => /\.pdf$/i.test(f.name) || f.type === "application/pdf";
 const MORE = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5.5" cy="12" r="1.7" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.7" fill="currentColor" stroke="none"/><circle cx="18.5" cy="12" r="1.7" fill="currentColor" stroke="none"/></svg>';
+const PEN = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>';
 const AGAIN = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><path d="M19.5 4v4.5H15"/></svg>';
 const BIN = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13M10 11v5.5M14 11v5.5"/></svg>';
 const RC = 2 * Math.PI * 18;
@@ -75,7 +76,7 @@ export function mountSongs({ tray, view = () => null, onDeleted = () => {} }) {
     const when = q.ids.includes(s.id) ? "queued" : age(s.added);
     if (s.k === "pdf") return `PDF only · ${s.fail && when !== "queued" ? "couldn't read" : when}`;
     if (s.k === "conv") return `PDF · ${when}`;
-    return `MusicXML · ${age(s.added)}`;
+    return `${s.c ? "Written here" : "MusicXML"} · ${age(s.added)}`;
   }
   let rendering = 0;
   let known = new Map(); // id → index entry (the list as drawn: the menu's choices)
@@ -171,12 +172,13 @@ export function mountSongs({ tray, view = () => null, onDeleted = () => {} }) {
     closeMenu();
     const q = tray.queueInfo();
     const waiting = q.running === id || q.ids.includes(id);
-    const item = (act, lead, text) => `<button class="prow" type="button" role="menuitem" data-act="${act}"><span class="lead ${lead}">${act === "delete" ? BIN : act === "convert" ? ic("score") : AGAIN}</span><span class="pl">${text}</span></button>`;
+    const item = (act, lead, text) => `<button class="prow" type="button" role="menuitem" data-act="${act}"><span class="lead ${lead}">${act === "delete" ? BIN : act === "convert" ? ic("score") : act === "edit" ? PEN : AGAIN}</span><span class="pl">${text}</span></button>`;
     const items = [];
     if (!waiting && pdfIds.has(id)) {
       if (s.k === "pdf") items.push(item("convert", "l-pdf", "Convert"));
       else if (s.k === "conv") items.push(item("reconvert", "l-xml", "Reconvert"));
     }
+    if (s.c) items.push(item("edit", "l-xml", "Edit"));
     items.push(item("delete", "l-del", "Delete"));
     rowMenu.innerHTML = items.join("");
     rowMenu.dataset.id = id;
@@ -194,7 +196,10 @@ export function mountSongs({ tray, view = () => null, onDeleted = () => {} }) {
     const b = e.target.closest("[data-act]"), id = rowMenu.dataset.id;
     if (!b || !id) return;
     const act = b.dataset.act;
-    if (act === "convert" || act === "reconvert") {
+    if (act === "edit") {
+      closeMenu();
+      editSong(id);
+    } else if (act === "convert" || act === "reconvert") {
       closeMenu();
       tray.convert([id], { force: true }); // (in the tap: the screen stays awake)
       render();
@@ -280,6 +285,19 @@ export function mountSongs({ tray, view = () => null, onDeleted = () => {} }) {
   // iOS opens a file picker only from a direct tap: each row is its own button.
   $("add-pdf").addEventListener("click", () => { closeAdd(); pdfInput.click(); });
   $("add-xml").addEventListener("click", () => { closeAdd(); xmlInput.click(); });
+  // New: a song written here — saved at once (empty), opened in the Score in edit mode (play.js)
+  $("add-new")?.addEventListener("click", async () => {
+    closeAdd();
+    if (spaceChanged()) return;
+    try {
+      const { buildScore } = await import("../composer.js?v=146");
+      const n = (await listSongs()).filter((x) => /^New song( \d+)?$/.test(x.title)).length;
+      const title = n ? `New song ${n + 1}` : "New song";
+      const id = await addSong(title, buildScore({ title }).xml, { source: "compose" });
+      setOpenSong(id, { newSong: true });
+      editSong(id);
+    } catch (err) { console.warn("new song", err); say("Couldn't make a new song.", "error"); }
+  });
   $("add-link").addEventListener("click", () => {
     closeAdd();
     linkRow.hidden = false;
@@ -319,6 +337,14 @@ export function mountSongs({ tray, view = () => null, onDeleted = () => {} }) {
     if (f) importFile(f);
   });
   $("link-form").addEventListener("submit", (e) => { e.preventDefault(); importLink(linkInput.value); });
+
+  // A song written here, opened in the Score in edit mode (play.js reads the flag once it's shown).
+  function editSong(id) {
+    try { sessionStorage.setItem("resonate.play.edit", id); } catch {}
+    openSong(id, { score: true });
+    // (already open in the Score: edit at once)
+    setTimeout(() => { const P = window.resonatePlay; if (P?.state?.()?.song === id && P.state().ready && P.edit) { try { sessionStorage.removeItem("resonate.play.edit"); } catch {} P.edit(true); } }, 400);
+  }
 
   // Validate, save to My songs, open it (sing.js importXml).
   async function importXml(xml, name, source) {
