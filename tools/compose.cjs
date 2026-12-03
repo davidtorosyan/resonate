@@ -44,7 +44,7 @@ async function run(dev, phone) {
   let p = await at(page, 'cv0x0x0');
   await page.mouse.click(p.x, p.y); await page.waitForTimeout(200);
   let e = await ed(page);
-  ok(e.sel?.part === 'voice' && e.sel.i === 0 && (await page.$eval('.se .chip', (c) => c.textContent)) === 'Rest', `${dev}: a rest tapped is selected (${JSON.stringify(e.sel)})`);
+  ok(e.sel?.part === 'voice' && e.sel.i === 0 && (await page.$eval('.se select.chip', (c) => c.selectedOptions[0]?.textContent)) === 'Rest', `${dev}: a rest tapped is selected (${JSON.stringify(e.sel)})`);
   for (const m of [67, 72, 76]) { const k = await SH.kbKey(page, m); await page.mouse.click(k.x, k.y); await page.waitForTimeout(150); }
   e = await ed(page);
   ok(e.src.voice.startsWith('G C E r |') && e.sel.i === 3, `${dev}: keys write G4 C5 E5 and move on (${e.src.voice.slice(0, 16)})`);
@@ -60,6 +60,11 @@ async function run(dev, phone) {
   await page.waitForTimeout(100);
   e = await ed(page);
   ok(e.src.voice.startsWith('Ge r Ch rq |'), `${dev}: shorter leaves a rest (${e.src.voice.slice(0, 16)})`);
+  // the note dropdown: pick A4 for the first note, then back to G4
+  await page.selectOption('.se select.chip', '69'); await page.waitForTimeout(100);
+  e = await ed(page);
+  ok(e.src.voice.startsWith('Ae r C'), `${dev}: the note dropdown sets A4 (${e.src.voice.slice(0, 12)})`);
+  await page.selectOption('.se select.chip', '67'); await page.waitForTimeout(100);
   // a word on the first note, Enter → the next note
   await page.fill('.se .word', 'A-');
   await page.press('.se .word', 'Enter');
