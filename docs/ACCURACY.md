@@ -180,3 +180,7 @@ Reported by the owner's father with photos of the romance's page 2 (bars 12–14
 - **Dropped syllables.** Ink of a letter's size on a lyric line that no word covers is OCR'd again with its neighbouring words (a lone "я" read as nothing alone, "гроздь _ я" whole). Romance: 14 words back. The 9 songs: 13 bars gain words that had been lost, all checked on the page (The Longest Time, Stumblin' In, Piano Man); a tuplet's "3" read as a syllable lost Wichita bar 16's triplet until digits were kept only on Cyrillic lines; two overlapping lines read the same hole twice until a word may not overlap any other.
 - **Measured.** Notes: the 9 songs unchanged but The Longest Time bar 62 (a quarter rest that was the word "so"); the romance unchanged. Browser (tesseract.js) vs native OCR on the same page: the browser reads worse ("ли" not returned, "э" → "3"), so the second reading matters most there.
 
+
+### Engine 33: one hole for a syllable printed apart (2026-12-04, patch 0032 amended, v159)
+
+In the browser the romance's bar-13 "ли" (verse 1) stayed lost: its binarization left 5 px between л and и, two clusters, and the word the OCR read over both ("пи", centre between them) belonged to neither. Neighbouring letter-sized clusters ≤ ½ interline apart are now one hole. Native: the 9 songs' notes and lyrics unchanged; the romance's notes unchanged, bars 23–25's lyrics only ("Толь" → "Толь-").

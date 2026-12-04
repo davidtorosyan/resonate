@@ -1,4 +1,4 @@
-From 1884b4692a7de36d3f475225c907f4d0e9b05bdd Mon Sep 17 00:00:00 2001
+From 5c4e63d00d808e00c96a28e4d3ce30d8e13bdb72 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Fri, 4 Dec 2026 07:24:23 +0000
 Subject: [PATCH] Lyrics: hyphens drawn low found (the OCR's and the image's),
@@ -8,8 +8,8 @@ Subject: [PATCH] Lyrics: hyphens drawn low found (the OCR's and the image's),
 ---
  .../omr/sig/inter/LyricItemInter.java         |  48 ++++
  .../omr/sig/inter/LyricLineInter.java         | 255 ++++++++++++++++++
- .../org/audiveris/omr/text/TextBuilder.java   | 226 ++++++++++++++++
- 3 files changed, 529 insertions(+)
+ .../org/audiveris/omr/text/TextBuilder.java   | 242 +++++++++++++++++
+ 3 files changed, 545 insertions(+)
 
 diff --git a/app/src/main/java/org/audiveris/omr/sig/inter/LyricItemInter.java b/app/src/main/java/org/audiveris/omr/sig/inter/LyricItemInter.java
 index a44f8fb22..93103c1cd 100644
@@ -395,10 +395,10 @@ index 4b856a225..7eb6d3469 100644
 +
  }
 diff --git a/app/src/main/java/org/audiveris/omr/text/TextBuilder.java b/app/src/main/java/org/audiveris/omr/text/TextBuilder.java
-index 6f7814841..58ee60521 100644
+index 6f7814841..3751ce032 100644
 --- a/app/src/main/java/org/audiveris/omr/text/TextBuilder.java
 +++ b/app/src/main/java/org/audiveris/omr/text/TextBuilder.java
-@@ -201,6 +201,224 @@ public class TextBuilder
+@@ -201,6 +201,240 @@ public class TextBuilder
          }
      }
  
@@ -497,7 +497,23 @@ index 6f7814841..58ee60521 100644
 +                    continue;
 +                }
 +
-+                for (Rectangle r : clustersIn(buffer, xa, xb, y0, y1, il)) {
++                // Letters of one word a little apart (a thin stroke lost) make one cluster
++                final List<Rectangle> clusters = new ArrayList<>();
++
++                for (Rectangle c : clustersIn(buffer, xa, xb, y0, y1, il)) {
++                    final Rectangle last = clusters.isEmpty() ? null
++                            : clusters.get(clusters.size() - 1);
++
++                    if ((last != null) && (last.height >= (0.55 * hMed))
++                            && (c.height >= (0.55 * hMed))
++                            && ((c.x - (last.x + last.width)) <= (0.5 * il))) {
++                        last.add(c);
++                    } else {
++                        clusters.add(c);
++                    }
++                }
++
++                for (Rectangle r : clusters) {
 +                    // A letter's size, on the line: not a dash, not a stem or beam crossing it
 +                    if ((r.height < (0.55 * hMed)) || (r.height > (1.6 * hMed))
 +                            || (r.width < (0.35 * il)) || (r.width > (5 * il))
@@ -623,7 +639,7 @@ index 6f7814841..58ee60521 100644
      //--------------------//
      // createSystemInters //
      //--------------------//
-@@ -1011,6 +1229,10 @@ public class TextBuilder
+@@ -1011,6 +1245,10 @@ public class TextBuilder
          watch.start("mapGlyphs");
          mapGlyphs(lines, relSections, null);
  
@@ -634,7 +650,7 @@ index 6f7814841..58ee60521 100644
          // Allocate corresponding inters based on role
          // - Sentences of Words (or of one ChordName)
          // - LyricLines of LyricItems
-@@ -1412,6 +1634,10 @@ public class TextBuilder
+@@ -1412,6 +1650,10 @@ public class TextBuilder
      private static class Constants
              extends ConstantSet
      {
