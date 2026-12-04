@@ -144,3 +144,17 @@ The owner (Dec 4): finish the romance if the last bars aren't an insane amount o
 - Left: bar 2's cadenza (grace notes); missing verse-2 syllables (51–52, 71, 118, 119, 122, 166); ties over page turns, system breaks and the boxed fill (132→135, 164–165, 167, 202→203, 219→220); bar 191's x-headed notes; bar 192's grace note; bar 200's 8vb (Audiveris has no octave lines).
 
 A/B: the 8 other songs are unchanged bar for bar (`cmp.py` against `acc/fg`, engine 21). Half and whole rests' inner-column ink on the 9 songs: real ones 0.82–1.00; the slur and slide pieces 0.00–0.38 in Piano Man, Songbird and Stumblin' In. Yellow Submarine's two slur pieces read as half rests sit at 0.78–0.80, so they are kept, and they change no bar.
+
+### Engine 30: the romance's naturals and broken ledgers (2026-12-04, patches 0029–0030, v156)
+
+The owner (Dec 4): finish the romance before moving on.
+
+- **0029, naturals in a key that alters the step** (bars 1 and 5). An accidental-sized glyph just left of a head, within 0.6 step of it, on a staff whose key alters that step: the natural is preferred to its rival (a sharp in a flat key, a flat in a sharp key), and when the classifier offers nothing it is re-evaluated down to 0.1 and a natural on top is taken at 0.5 (`SymbolsBuilder.keyedNatural`). Bar 1's B♮4 is no longer a B♭4 and bar 5's B♮4 no longer a B♯4.
+- **0030, ledgers broken by the print** (bar 12). A core section is accepted from 0.85 interline (was 1), so the stem's two half-ledgers become candidates. When no ledger sits at the next one's middle, `LedgersPostAnalysis` takes the one it overlaps most, by half the shorter width, but only for lines at most 3 interlines wide. Without that limit, Wichita's B♭maj7 chord diagram chained onto a sliver and came out as an E7 in the voice. 0022's lenient length now applies only to a piece on its line where no ledger of normal length lies over it: the 0.85 core had let a void head's edge and a 1-px sliver push bar 46's real ledger out, losing its C2.
+- Romance: bars 1, 5 and 12 now as printed; bar 47's right hand now E♮ (the C7 bar), as printed. Bar 25's right hand gains part of its second chord, still wrong.
+- 9 songs: unchanged bar for bar (`cmp.py` against `acc/e4`, engine 28). During the work, Stumblin' In bar 20's last chord came out A3–C4–E4, as printed (was B3–E4). The 3-interline limit took that back: its ledger is 3.9 interlines wide.
+
+Still wrong in the romance (52 of 56 bars right):
+- Bar 2: the clef change is read as a chord; a black head and a void head share one stem.
+- Bars 19 and 51: the D♮5 eighth's stem is broken by a gap wider than a staff space, and the flag's stroke on the right is taken for the stem.
+- Bar 25: the right hand's chords above the staff; the ledgers fuse into the heads.

@@ -1,0 +1,240 @@
+From c57db94ddbe954c8670514083df91706cd082fc9 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 4 Dec 2026 05:47:51 +0000
+Subject: [PATCH 30/30] Ledgers broken by the print: a core section from 0.85
+ interline, the previous ledger found by overlap, a broken piece judged
+ leniently only on its line where no proper ledger is
+
+A ledger the print broke at the stem only covers one side: it was too short for a core section, and LedgersPostAnalysis looked for the previous ledger at the next one's middle only, so the chain after it was discarded. The previous ledger is now the one overlapping this one by half the shorter width (for lines no wider than three interlines: a chord diagram's grid is not a ledger chain). A short piece is judged with the lenient length only on its line and only where no ledger of normal length lies on that line over it: a void head's edge, or a sliver beside a real ledger, used to push that ledger out and lose the note on it.
+---
+ .../omr/sheet/ledger/LedgersBuilder.java      | 107 +++++++++++++-----
+ .../omr/sheet/ledger/LedgersPostAnalysis.java |  49 +++++++-
+ 2 files changed, 128 insertions(+), 28 deletions(-)
+
+diff --git a/app/src/main/java/org/audiveris/omr/sheet/ledger/LedgersBuilder.java b/app/src/main/java/org/audiveris/omr/sheet/ledger/LedgersBuilder.java
+index cf269d7b5..c81b993af 100644
+--- a/app/src/main/java/org/audiveris/omr/sheet/ledger/LedgersBuilder.java
++++ b/app/src/main/java/org/audiveris/omr/sheet/ledger/LedgersBuilder.java
+@@ -78,6 +78,7 @@ import java.util.Collections;
+ import java.util.HashMap;
+ import java.util.LinkedHashSet;
+ import java.util.List;
++import java.util.LinkedHashMap;
+ import java.util.Map;
+ import java.util.Set;
+ 
+@@ -449,6 +450,7 @@ public class LedgersBuilder
+         virtualLineBox.grow(0, 2 * yMargin);
+ 
+         final List<LedgerInter> ledgers = new ArrayList<>();
++        final Map<StraightFilament, Double> broken = new LinkedHashMap<>();
+ 
+         // Filter enclosed candidates and populate acceptable ledgers
+         for (StraightFilament stick : ledgerCandidates) {
+@@ -491,43 +493,52 @@ public class LedgersBuilder
+             GradeImpacts impacts = suite.getImpacts(new StickContext(stick, yTarget));
+ 
+             if ((impacts != null) && (impacts.getGrade() < suite.getMinThreshold())
++                    && (Math.abs(middle.getY() - yTarget) <= yMargin)
+                     && hasLedgerBeyond(stick, index, yTarget, interline, staffScale)) {
+-                // A ledger piece the image broke, with a full ledger right beyond it: judge its
+-                // length leniently
+-                minLengthLow.setValue(constants.minBrokenLedgerLengthLow.getValue());
+-                minLengthHigh.setValue(constants.minBrokenLedgerLengthHigh.getValue());
+-                impacts = suite.getImpacts(new StickContext(stick, yTarget));
++                // Perhaps a ledger piece the image broke: judged once the line's other
++                // candidates are known
++                broken.put(stick, yTarget);
+ 
+-                if (stick.isVip() || logger.isDebugEnabled()) {
+-                    logger.info("Staff#{} at {} broken ledger {} with a ledger beyond: {}",
+-                            staff.getId(), index, stick.getBounds(), impacts);
+-                }
++                continue;
+             }
+ 
+-            if (impacts != null) {
+-                final double grade = impacts.getGrade();
++            acceptLedger(staff, index, stick, impacts, suite, ledgers);
++        }
+ 
+-                if (stick.isVip()) {
+-                    logger.info("VIP staff#{} at {} {}", staff.getId(), index, impacts);
+-                }
++        // A ledger piece the image broke, on its line, with a full ledger right beyond it: its
++        // length is judged leniently, unless a proper ledger is on this line there already (a
++        // void head's edge, a sliver beside a ledger, would push that one out)
++        if (!broken.isEmpty()) {
++            final List<LedgerInter> proper = new ArrayList<>(ledgers);
++            minLengthLow.setValue(constants.minBrokenLedgerLengthLow.getValue());
++            minLengthHigh.setValue(constants.minBrokenLedgerLengthHigh.getValue());
+ 
+-                if (grade >= suite.getMinThreshold()) {
+-                    LedgerInter ledger = stick2ledger.get(stick);
++            for (Map.Entry<StraightFilament, Double> entry : broken.entrySet()) {
++                final StraightFilament stick = entry.getKey();
++                final Rectangle box = stick.getBounds();
++                boolean covered = false;
+ 
+-                    if (ledger == null) {
+-                        Glyph glyph = glyphIndex.registerOriginal(stick.toGlyph(null));
+-                        ledger = new LedgerInter(glyph, impacts);
+-                        ledger.setIndex(index);
+-                        sig.addVertex(ledger);
++                for (LedgerInter other : proper) {
++                    if (GeoUtil.xOverlap(box, other.getBounds()) > minAbscissaOverlap) {
++                        covered = true;
+ 
+-                        ledger2stick.put(ledger, stick);
+-                        stick2ledger.put(stick, ledger);
++                        break;
+                     }
++                }
+ 
+-                    if (!ledger.isRemoved()) {
+-                        ledgers.add(ledger);
+-                    }
++                if (covered) {
++                    continue;
+                 }
++
++                final GradeImpacts impacts = suite.getImpacts(
++                        new StickContext(stick, entry.getValue()));
++
++                if (stick.isVip() || logger.isDebugEnabled()) {
++                    logger.info("Staff#{} at {} broken ledger {} with a ledger beyond: {}",
++                            staff.getId(), index, box, impacts);
++                }
++
++                acceptLedger(staff, index, stick, impacts, suite, ledgers);
+             }
+         }
+ 
+@@ -554,6 +565,48 @@ public class LedgersBuilder
+         return ledgers.size();
+     }
+ 
++    //--------------//
++    // acceptLedger //
++    //--------------//
++    /**
++     * Turn a ledger candidate graded well enough into a LedgerInter of the line.
++     */
++    private void acceptLedger (Staff staff,
++                               int index,
++                               StraightFilament stick,
++                               GradeImpacts impacts,
++                               CheckSuite<StickContext> suite,
++                               List<LedgerInter> ledgers)
++    {
++        if (impacts == null) {
++            return;
++        }
++
++        final double grade = impacts.getGrade();
++
++        if (stick.isVip()) {
++            logger.info("VIP staff#{} at {} {}", staff.getId(), index, impacts);
++        }
++
++        if (grade >= suite.getMinThreshold()) {
++            LedgerInter ledger = stick2ledger.get(stick);
++
++            if (ledger == null) {
++                Glyph glyph = sheet.getGlyphIndex().registerOriginal(stick.toGlyph(null));
++                ledger = new LedgerInter(glyph, impacts);
++                ledger.setIndex(index);
++                sig.addVertex(ledger);
++
++                ledger2stick.put(ledger, stick);
++                stick2ledger.put(stick, ledger);
++            }
++
++            if (!ledger.isRemoved()) {
++                ledgers.add(ledger);
++            }
++        }
++    }
++
+     //-------------------//
+     // purgeBeamOverlaps //
+     //-------------------//
+@@ -818,7 +871,7 @@ public class LedgersBuilder
+         // Constants specified WRT mean interline
+         // --------------------------------------
+         private final Scale.Fraction minCoreSectionLength = new Scale.Fraction(
+-                1.0,
++                0.85,
+                 "Minimum length for a section to be considered as core");
+ 
+         private final Scale.Fraction maxThicknessHigh2 = new Scale.Fraction(
+diff --git a/app/src/main/java/org/audiveris/omr/sheet/ledger/LedgersPostAnalysis.java b/app/src/main/java/org/audiveris/omr/sheet/ledger/LedgersPostAnalysis.java
+index 4cefb3949..c6ec32716 100644
+--- a/app/src/main/java/org/audiveris/omr/sheet/ledger/LedgersPostAnalysis.java
++++ b/app/src/main/java/org/audiveris/omr/sheet/ledger/LedgersPostAnalysis.java
+@@ -135,7 +135,15 @@ public class LedgersPostAnalysis
+ 
+                     final double delta;
+                     if (prevKey != null) {
+-                        final LedgerInter prevLedger = staff.getLedgerAt(prevKey, middle.getX());
++                        LedgerInter prevLedger = staff.getLedgerAt(prevKey, middle.getX());
++
++                        if ((prevLedger == null) && (ledger.getBounds().width <= 3 * il)) {
++                            // A ledger the print broke at the stem may not reach this one's
++                            // middle: the one it overlaps most will do (not for a line far
++                            // wider than a ledger: a chord diagram's grid)
++                            prevLedger = overlapped(staff, prevKey, ledger);
++                        }
++
+                         if (prevLedger == null) {
+                             discard(ledger);
+                             continue;
+@@ -189,6 +197,45 @@ public class LedgersPostAnalysis
+         logger.debug("widthRatio: {}", popWidth);
+     }
+ 
++    //------------//
++    // overlapped //
++    //------------//
++    /**
++     * Report the ledger at the provided index that overlaps the provided ledger the most
++     * horizontally, by at least half the shorter of the two.
++     *
++     * @param staff  the staff
++     * @param index  the ledger index to look at
++     * @param ledger the ledger at hand
++     * @return the overlapped ledger, or null
++     */
++    private static LedgerInter overlapped (Staff staff,
++                                           int index,
++                                           LedgerInter ledger)
++    {
++        final List<LedgerInter> list = staff.getLedgerMap().get(index);
++
++        if (list == null) {
++            return null;
++        }
++
++        final java.awt.Rectangle box = ledger.getBounds();
++        LedgerInter best = null;
++        int bestOverlap = 0;
++
++        for (LedgerInter other : list) {
++            final java.awt.Rectangle ob = other.getBounds();
++            final int overlap = Math.min(box.x + box.width, ob.x + ob.width) - Math.max(box.x, ob.x);
++
++            if ((2 * overlap >= Math.min(box.width, ob.width)) && (overlap > bestOverlap)) {
++                best = other;
++                bestOverlap = overlap;
++            }
++        }
++
++        return best;
++    }
++
+     //---------//
+     // discard //
+     //---------//
+-- 
+2.43.0
+

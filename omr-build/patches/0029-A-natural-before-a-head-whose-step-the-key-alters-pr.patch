@@ -1,0 +1,206 @@
+From 5a3243bb2f9414de21c999dd1eeb08e76ddc9a3c Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 4 Dec 2026 05:22:37 +0000
+Subject: [PATCH 29/30] A natural before a head whose step the key alters:
+ preferred to a sharp (flat key) or a flat (sharp key), and accepted under the
+ minimum grade
+
+In a worn print a natural's counter fills with ink: it reads as a sharp, or falls under the minimum grade for any symbol. Before a head at its pitch on a step the staff's key alters, the classifier's natural is kept over the rival sign; a natural ranked first is accepted down to 0.1 and graded 0.5.
+---
+ .../omr/sheet/symbol/SymbolsBuilder.java      | 165 +++++++++++++++++-
+ 1 file changed, 160 insertions(+), 5 deletions(-)
+
+diff --git a/app/src/main/java/org/audiveris/omr/sheet/symbol/SymbolsBuilder.java b/app/src/main/java/org/audiveris/omr/sheet/symbol/SymbolsBuilder.java
+index d76bc8e9d..ef6a4b0ae 100644
+--- a/app/src/main/java/org/audiveris/omr/sheet/symbol/SymbolsBuilder.java
++++ b/app/src/main/java/org/audiveris/omr/sheet/symbol/SymbolsBuilder.java
+@@ -204,12 +204,15 @@ public class SymbolsBuilder
+             return;
+         }
+ 
+-        final Evaluation[] evals = classifier.evaluate(
++        final Evaluation[] evals = keyedNatural(
+                 glyph,
+-                system,
+-                constants.maxEvaluationCount.getValue(),
+-                Grades.symbolMinGrade,
+-                EnumSet.of(Classifier.Condition.CHECKED));
++                closestStaff,
++                classifier.evaluate(
++                        glyph,
++                        system,
++                        constants.maxEvaluationCount.getValue(),
++                        Grades.symbolMinGrade,
++                        EnumSet.of(Classifier.Condition.CHECKED)));
+ 
+         // Create one interpretation for each acceptable evaluation
+         final SIGraph sig = system.getSig();
+@@ -282,6 +285,150 @@ public class SymbolsBuilder
+         return glyphs;
+     }
+ 
++    //--------------//
++    // keyedNatural //
++    //--------------//
++    /**
++     * Prefer a natural sign before a head whose step the key signature alters.
++     * <p>
++     * In a worn print a natural's counter fills with ink: it may read as a sharp (in a flat key,
++     * a sharp on a flatted step — B♯ in C minor — is next to never written, a natural is the
++     * usual sign there) or fall under the minimum grade for any symbol.
++     * When the glyph lies just left of a head, at that head's pitch, on a step the staff's key
++     * flats (resp. sharps), the natural proposed by the classifier is kept and the sharp (resp.
++     * flat) dropped; a natural ranked first among the evaluations is accepted down to
++     * {@code minKeyedNaturalGrade}.
++     *
++     * @param glyph the glyph evaluated
++     * @param staff the closest staff
++     * @param evals the evaluations retained so far
++     * @return the evaluations to use
++     */
++    private Evaluation[] keyedNatural (Glyph glyph,
++                                       Staff staff,
++                                       Evaluation[] evals)
++    {
++        final org.audiveris.omr.sheet.header.StaffHeader header = staff.getHeader();
++
++        if ((header == null) || (header.key == null) || (header.key.getFifths() == null)) {
++            return evals;
++        }
++
++        final int fifths = header.key.getFifths();
++
++        if (fifths == 0) {
++            return evals;
++        }
++
++        final Rectangle box = glyph.getBounds();
++        final int interline = staff.getSpecificInterline();
++
++        if ((box.width > interline) || (box.height < 2 * interline)
++                || (box.height > 4 * interline)) {
++            return evals;
++        }
++
++        final double gPitch = staff.pitchPositionOf(glyph.getCenter2D());
++        org.audiveris.omr.sig.inter.HeadInter head = null;
++
++        for (Inter inter : system.getSig().inters(
++                org.audiveris.omr.sig.inter.HeadInter.class)) {
++            if ((inter.getStaff() != staff) || inter.isRemoved()) {
++                continue;
++            }
++
++            final Rectangle hb = inter.getBounds();
++            final int dx = hb.x - (box.x + box.width);
++
++            if ((dx < -2) || (dx > interline)) {
++                continue;
++            }
++
++            final org.audiveris.omr.sig.inter.HeadInter h =
++                    (org.audiveris.omr.sig.inter.HeadInter) inter;
++
++            if (Math.abs(h.getPitch() - gPitch) <= 0.6) {
++                if ((head == null) || (h.getGrade() > head.getGrade())) {
++                    head = h;
++                }
++            }
++        }
++
++        if (head == null) {
++            return evals;
++        }
++
++        final int keyAlter = org.audiveris.omr.sig.inter.KeyInter.getAlterFor(
++                org.audiveris.omr.sig.inter.ClefInter.noteStepOf(header.clef, head.getIntegerPitch()),
++                fifths);
++
++        if (keyAlter == 0) {
++            return evals;
++        }
++
++        final org.audiveris.omr.glyph.Shape rival = (keyAlter < 0)
++                ? org.audiveris.omr.glyph.Shape.SHARP
++                : org.audiveris.omr.glyph.Shape.FLAT;
++        Evaluation natural = null;
++
++        for (Evaluation eval : evals) {
++            if (eval.shape == org.audiveris.omr.glyph.Shape.NATURAL) {
++                natural = eval;
++            }
++        }
++
++        if (natural == null) {
++            if (evals.length > 0) {
++                return evals;
++            }
++
++            // Nothing passed the minimum grade: a natural ranked first may still do
++            final Evaluation[] low = classifier.evaluate(
++                    glyph,
++                    system,
++                    1,
++                    constants.minKeyedNaturalGrade.getValue(),
++                    EnumSet.of(Classifier.Condition.CHECKED));
++
++            if ((low.length == 1) && (low[0].shape == org.audiveris.omr.glyph.Shape.NATURAL)) {
++                logger.info(
++                        "Natural at {},{} before {} (key alters its step), grade {}",
++                        box.x,
++                        box.y,
++                        head,
++                        String.format("%.2f", low[0].grade));
++
++                // The head and the key vouch for it: graded as a doubtful natural, not noise
++                low[0].grade = Math.max(low[0].grade, constants.keyedNaturalGrade.getValue());
++
++                return low;
++            }
++
++            return evals;
++        }
++
++        final List<Evaluation> kept = new ArrayList<>();
++
++        for (Evaluation eval : evals) {
++            if (eval.shape != rival) {
++                kept.add(eval);
++            }
++        }
++
++        if (kept.size() == evals.length) {
++            return evals;
++        }
++
++        logger.info(
++                "Natural, not {}, at {},{} before {} (key alters its step)",
++                rival,
++                box.x,
++                box.y,
++                head);
++
++        return kept.toArray(new Evaluation[0]);
++    }
++
+     //------------//
+     // hitFineBox //
+     //------------//
+@@ -389,6 +536,14 @@ public class SymbolsBuilder
+                 false,
+                 "Should we print out the stop watch?");
+ 
++        private final Evaluation.Grade keyedNaturalGrade = new Evaluation.Grade(
++                0.5,
++                "Grade given to a natural accepted under the minimum by the key and its head");
++
++        private final Evaluation.Grade minKeyedNaturalGrade = new Evaluation.Grade(
++                0.1,
++                "Minimum grade for a natural before a head whose step the key alters");
++
+         private final Constant.Integer maxPartCount = new Constant.Integer(
+                 "Glyphs",
+                 7,
+-- 
+2.43.0
+
