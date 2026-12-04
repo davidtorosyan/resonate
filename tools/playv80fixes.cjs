@@ -377,7 +377,15 @@ const sameSet = (a, b) => JSON.stringify([...a].sort((x, y) => x - y)) === JSON.
   if (run("B")) {
     const { ctx, page } = await newPage(browser, 1440, 900, errors, { before: () => localStorage.setItem("resonate.play", JSON.stringify({ "amazing-grace": { names: "all", view: "score" } })) });
     await page.evaluate(() => { document.getElementById("pdf").hidden = false; });
-    const whole = await page.evaluate(() => document.getElementById("hands").getBoundingClientRect().width);
+    // the width the shown name needs: a copy holding only the selected option (since v145 the menu's own
+    // width follows its longest option — "Singing and score" —, which it may give way from)
+    const whole = await page.evaluate(() => {
+      const h = document.getElementById("hands"), c = h.cloneNode(true);
+      for (const o of [...c.options]) if (o.value !== h.value) o.remove();
+      c.style.cssText = "position:absolute;visibility:hidden;flex:none;width:auto;max-width:none;min-width:0";
+      h.parentNode.appendChild(c);
+      const w = c.getBoundingClientRect().width; c.remove(); return w;
+    });
     for (const [w, h] of [[744, 1133], [768, 1024], [810, 1080], [820, 1180], [834, 1194], [1024, 1366], [1080, 810], [1133, 744], [1180, 820], [1366, 1024]]) {
       await page.setViewportSize({ width: w, height: h });
       await sleep(60);
