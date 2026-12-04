@@ -3345,6 +3345,7 @@ function drawLab() {
 function renderLab() {
   if (!earActive()) return;
   const ph = earPh(), res = labRes();
+  if (ph && earJs(ph).some((j) => !notes[j])) return; // a line of the song before, while another is applied
   if (labPlaying) {
     if (EAR.run?.kind === "play") { if (!labRun) labRun = EAR.run; else if (labRun !== EAR.run) labPlaying = null; }
     else if (labRun || performance.now() - labAt > 2000) labPlaying = null;

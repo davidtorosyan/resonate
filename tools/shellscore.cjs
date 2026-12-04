@@ -58,6 +58,7 @@ function watch() {
 
 let browser;
 async function context(sz, seed = {}) {
+  seed = { 'resonate.sing.ear': 'off', ...seed }; // Sing's own dock (Listen) shows with Ear off (v133: Ear is the lab)
   const ctx = await browser.newContext({ viewport: { width: sz.w, height: sz.h }, deviceScaleFactor: 1, ...(sz.touch ? { isMobile: true, hasTouch: true } : {}) });
   await ctx.route('**/*.supabase.co/**', (r) => r.abort());
   await ctx.addInitScript((seed) => {

@@ -553,7 +553,8 @@ async function runSize(browser, w, h, list) {
       "score-pvg": "score,both,rh,lh,melody", "score-duet": "score,both,rh,lh,melody", "score-guitar": "score,both,melody", "score-tunein": "score,both,rh,lh,melody",
       killing: "score,both,rh,lh,melody", wichita: "score,both,rh,lh,melody", pianoman: "score,both,rh,lh,melody", songbird: "score,both,rh,lh,melody", longest: "score,both,rh,lh,melody" }[name];
     if (want) ok(views.join() === want, `${tag0} ${name}: views ${views} ≠ ${want}`);
-    ok(handsShown === views.length > 1, `${tag0} ${name}: hands menu shown ${handsShown} with ${views.length} views`);
+    // v145: the menu also holds the Key group, so it shows with one view too where a key can be chosen
+    ok(handsShown === (views.length > 1 || labels.some((l) => /^key:/.test(l))), `${tag0} ${name}: hands menu shown ${handsShown} with ${views.length} views`);
     const L = { score: "Full score", both: "Both hands", rh: "Right hand", lh: "Left hand", melody: "Melody" };
     // the menu's other groups (Repeats v144, Key v145) are their suites' (repeatlyrics, scorekey)
     ok(labels.filter((l) => !/^(order|key|keyto):/.test(l)).every((l) => { const [v, t] = l.split("="); return L[v] === t; }), `${tag0} ${name}: hands labels ${labels}`);
@@ -1159,8 +1160,9 @@ async function bugs(browser, list) {
     await openSong(page, id);
     await loadTruth(page, id);
     d = await D(page);
-    const r = await page.evaluate(() => ({ hands: document.getElementById("hands").hidden, verses: document.querySelectorAll("#stage g.verse").length, firstM: document.querySelector("#stage g.measure")?.id }));
-    ok(r.hands && d.views.join() === "both" && r.verses > 0, `voice-only: hands hidden ${r.hands}, views ${d.views}, words ${r.verses}`);
+    const r = await page.evaluate(() => ({ hands: document.getElementById("hands").hidden, only: [...document.getElementById("hands").options].map((o) => o.value).filter((v) => v !== "both"), verses: document.querySelectorAll("#stage g.verse").length, firstM: document.querySelector("#stage g.measure")?.id }));
+    // one view: the menu holds only the Key group (v145), no other view
+    ok(d.views.join() === "both" && r.verses > 0 && (r.hands || r.only.every((v) => /^(key|keyto):/.test(v))), `voice-only: hands hidden ${r.hands} (${r.only.length} entries), views ${d.views}, words ${r.verses}`);
     await page.screenshot({ path: path.join(SHOTS, "test-bugs-voice-only.png") });
     const h = await page.evaluate(() => { const b = document.querySelector("#stage g.note > g.notehead").getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; });
     await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: h.x, y: h.y }] });

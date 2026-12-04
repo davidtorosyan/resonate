@@ -9,7 +9,7 @@
 //      → their place, pdf-import.html → the Reader open when an import waits, else Songs;
 //      pdf-import.html?reprocess=<song> → that song queued (and converted: the scripted worker)
 //   B  Back from a landed song closes it, then leaves to the page before (the old page left no
-//      entry); a reload comes home (the address lost ?open)
+//      entry); a reload opens the song again, the address without ?open (v133)
 //   N  nothing runs on a page that is leaving (the shell's answer held back 2.5 s): data-away, no
 //      sing.js / play.js / pdf-import.js (no resonateDebug, resonatePlay, resonateBusy), no Verovio,
 //      no worker
@@ -245,16 +245,15 @@ async function landings(sz) {
     await p.waitForTimeout(600);
     ok(/tools\.html$/.test(p.url()), `${sz.n} B: Back again: the page before sing.html (${p.url().split('/').pop()})`);
 
-    // play.html: the Score; a reload comes home
+    // play.html: the Score; a reload opens the song again at the root (v133: boot.js resonate.shell.reopen)
     await p.goto(BASE + 'play.html', { waitUntil: 'commit' });
     await p.waitForURL((u) => u.pathname === ROOT_PATH, { timeout: 15000 }).catch(() => {});
     d = await until(p, (x) => x.song?.open && x.song.set.score && x.song.scoreLoaded && !x.song.moving, 30000);
     ok(!!d?.song?.open && d.song.set.score && (sz.dev !== 'phone' || !d.song.set.sing) && atRoot(p), `${sz.n} L: play.html → the shell, the last song with the Score (${JSON.stringify(d?.song?.set)})`);
     await p.reload();
     await p.waitForFunction(() => window.resonateDebug?.().tuner, null, { timeout: 15000 }).catch(() => {});
-    await p.waitForTimeout(800);
-    d = await dbg(p);
-    ok(!!d && !d.song.open && atRoot(p) && !/open=/.test(p.url()), `${sz.n} B: a reload comes home (${p.url().split('/').slice(3).join('/')}, song open ${d?.song?.open})`);
+    d = await until(p, (x) => x.song?.open && !x.song.moving, 30000);
+    ok(!!d && d.song.open && atRoot(p) && !/open=/.test(p.url()), `${sz.n} B: a reload opens the song again at the root (${p.url().split('/').slice(3).join('/')}, song open ${d?.song?.open})`);
     await closeCtx(ctx, `${sz.n} sing/play`);
   }
   // no last song: Songs

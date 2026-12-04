@@ -146,7 +146,9 @@ async function runSize(sz) {
   ok(d?.tuner.form === sz.form && d.song.form === sz.form, `the tuner is ${sz.form} (${d?.tuner.form})`);
   ok(d?.tuner.state === 'off' && !d.tuner.live && /parked/.test(d.tuner.word), `the tuner parked: "${d?.tuner.word}"`);
   ok(!(await shown(p, '#songs')) && (await p.textContent('#song-pill .t')) === 'Amazing Grace', 'the list closed; the song pill says Amazing Grace');
-  ok(!(await shown(p, '#nextup')) && !(await shown(p, '#main-btn')) && await shown(p, '#listen') && await shown(p, '#sing') && await shown(p, '#songs-btn'), 'the dock: Listen · Sing\'s primary · Songs');
+  // v133: while Ear shows (the lab) its ▶s are on the strips, the dock holds ● Sing alone
+  const lab = await p.evaluate(() => !!window.resonateSing?.debug?.().ear?.on);
+  ok(!(await shown(p, '#nextup')) && !(await shown(p, '#main-btn')) && (lab || await shown(p, '#listen')) && await shown(p, '#sing') && await shown(p, '#songs-btn'), `the dock: ${lab ? '' : 'Listen · '}Sing's primary · Songs`);
   await p.waitForTimeout(400);
   const tun = await rect(p, '#tuner');
   // (Sing's Ear shows — Guide me on, the default: no tuner, a live pitch readout; the Ear fix plan's WP1.2)
