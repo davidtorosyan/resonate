@@ -363,6 +363,9 @@ function cyrillicLyrics(doc, changes) {
           w = w.replace(/\p{L}+/u, (x) => x[0] + x.slice(1).toLowerCase());
         } else if (letters.length === 1 && upper(letters) && !sentence) w = w.toLowerCase(); // "И", "Я" mid-sentence
       }
+      // A whole syllable read as "3": a Russian syllable has a vowel, and the OCR reads a lone "э" so
+      // ("э _ тих", "э _ та"); "з" alone is never one.
+      if (/^3[.,!?…]*$/.test(w)) w = w.replace("3", "э");
       if (!/[\p{L}\d]/u.test(w)) { l.remove(); dropped++; continue; }
       if (w !== before) { t.textContent = w; fixed++; }
       prev = w;
