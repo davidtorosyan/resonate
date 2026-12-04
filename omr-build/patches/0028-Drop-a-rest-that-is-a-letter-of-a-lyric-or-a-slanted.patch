@@ -1,0 +1,173 @@
+From 8eb9585f07cacbf37ead6801f39decb6dc072899 Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Fri, 4 Dec 2026 04:55:33 +0000
+Subject: [PATCH 28/28] Drop a rest that is a letter of a lyric or a slanted
+ line
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+A thin quarter rest inside a lyric syllable is a letter's stroke (the romance's
+"ц", bar 16). A half or whole rest some of whose inner columns are mostly empty
+is a piece of a slanted line crossing a staff space, not a solid block (Piano
+Man bar 203: the slide from C5 to A4 read as a half and a whole rest, its A4
+dropped as overfull).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01ETLv1P36qBemBoAsvF94d2
+---
+ .../org/audiveris/omr/sig/SigReducer.java     | 117 ++++++++++++++++++
+ 1 file changed, 117 insertions(+)
+
+diff --git a/app/src/main/java/org/audiveris/omr/sig/SigReducer.java b/app/src/main/java/org/audiveris/omr/sig/SigReducer.java
+index 231f7d2fa..eee73be3e 100644
+--- a/app/src/main/java/org/audiveris/omr/sig/SigReducer.java
++++ b/app/src/main/java/org/audiveris/omr/sig/SigReducer.java
+@@ -55,6 +55,9 @@ import org.audiveris.omr.sig.inter.Inters;
+ import org.audiveris.omr.sig.inter.KeyAlterInter;
+ import org.audiveris.omr.sig.inter.LedgerInter;
+ import org.audiveris.omr.sig.inter.MeasureCountInter;
++import org.audiveris.omr.sig.inter.LyricItemInter;
++import ij.process.ByteProcessor;
++import org.audiveris.omr.glyph.Glyph;
+ import org.audiveris.omr.sig.inter.RestInter;
+ import org.audiveris.omr.sig.inter.SentenceInter;
+ import org.audiveris.omr.sig.inter.SlurInter;
+@@ -910,6 +913,114 @@ public class SigReducer
+         return modifs;
+     }
+ 
++    //-------------------//
++    // checkSlantedRests //
++    //-------------------//
++    /**
++     * Delete a half or whole rest that is not a solid block: a piece of a slur, a tie or a
++     * glissando line crossing a staff space, whose ink runs on a slant so that some of its
++     * columns are mostly empty.
++     *
++     * @return the count of modifications done
++     */
++    private int checkSlantedRests ()
++    {
++        int modifs = 0;
++        final double minFill = constants.minRestColumnFill.getValue();
++
++        for (Inter inter : sig.inters(RestInter.class)) {
++            final Shape shape = inter.getShape();
++
++            if ((shape != Shape.HALF_REST) && (shape != Shape.WHOLE_REST)) {
++                continue;
++            }
++
++            final Glyph glyph = inter.getGlyph();
++
++            if (glyph == null) {
++                continue;
++            }
++
++            final ByteProcessor buf = glyph.getRunTable().getBuffer();
++            final int w = buf.getWidth();
++            final int h = buf.getHeight();
++
++            if ((w < 5) || (h < 2)) {
++                continue;
++            }
++
++            double worst = 1;
++
++            for (int x = w / 5; x < (w - (w / 5)); x++) {
++                int n = 0;
++
++                for (int y = 0; y < h; y++) {
++                    if (buf.get(x, y) == 0) {
++                        n++;
++                    }
++                }
++
++                worst = Math.min(worst, n / (double) h);
++            }
++
++            if (worst < minFill) {
++                logger.info("Slanted {} at {},{} (column fill {}): a line, not a rest", shape,
++                        glyph.getLeft(), glyph.getTop(), String.format("%.2f", worst));
++                inter.remove();
++                modifs++;
++            } else if (logger.isDebugEnabled()) {
++                logger.debug("Rest {} at {},{} column fill {}", shape, glyph.getLeft(),
++                        glyph.getTop(), String.format("%.2f", worst));
++            }
++        }
++
++        return modifs;
++    }
++
++    //--------------------//
++    // checkRestsInLyrics //
++    //--------------------//
++    /**
++     * Delete a rest lying inside a lyric syllable: a letter's stroke read as a rest
++     * (the descender of a Cyrillic "ц" read as a thin quarter rest).
++     *
++     * @return the count of modifications done
++     */
++    private int checkRestsInLyrics ()
++    {
++        int modifs = 0;
++        final List<Inter> items = sig.inters(LyricItemInter.class);
++
++        if (items.isEmpty()) {
++            return 0;
++        }
++
++        for (Inter inter : sig.inters(RestInter.class)) {
++            final Rectangle rb = inter.getBounds();
++            final Point c = new Point(rb.x + rb.width / 2, rb.y + rb.height / 2);
++
++            for (Inter item : items) {
++                final Rectangle ib = item.getBounds();
++
++                if ((ib != null) && ib.contains(c) && ib.contains(rb.x, rb.y + rb.height / 2)
++                        && ib.contains(rb.x + rb.width - 1, rb.y + rb.height / 2)) {
++                    if (inter.isVip() || logger.isDebugEnabled()) {
++                        logger.info("Deleting rest inside lyric {} {}", item, inter);
++                    }
++
++                    logger.info("Rest at {},{} inside the lyric \"{}\": a letter", rb.x, rb.y,
++                            ((LyricItemInter) item).getValue());
++                    inter.remove();
++                    modifs++;
++
++                    break;
++                }
++            }
++        }
++
++        return modifs;
++    }
++
+     //---------------------//
+     // checkIsolatedAlters //
+     //---------------------//
+@@ -2408,6 +2519,8 @@ public class SigReducer
+             modifs += checkAugmentedDots();
+             deleted.addAll(contextualizeAndPurge());
+ 
++            modifs += checkRestsInLyrics();
++            modifs += checkSlantedRests();
+             modifs += checkIsolatedAlters();
+             modifs += checkMeasureCounts();
+             deleted.addAll(contextualizeAndPurge());
+@@ -2443,6 +2556,10 @@ public class SigReducer
+     private static class Constants
+             extends ConstantSet
+     {
++        private final Constant.Ratio minRestColumnFill = new Constant.Ratio(
++                0.6,
++                "Minimum ink share of every inner column of a half or whole rest");
++
+         private final Scale.Fraction minStemHeight = new Scale.Fraction(
+                 1.0,
+                 "Minimum height of a stem");
+-- 
+2.43.0
+

@@ -125,4 +125,22 @@ The owner's father reported bar 7 of "Белой акации" (a five-page scan
 
 23 bars better, none worse. The 9 songs (`cmp.py` against `acc/fg`, engine 21): unchanged bar for bar.
 
-Left as found: chords above the staff whose ledgers fuse with the heads into one thick stick (bar 25; `LedgersPostAnalysis`' height filter — a wider one recovers part of the chords and adds a wrong note elsewhere); a natural read as a sharp (bar 5) or lost (bar 1); the left hand's octave in bar 12 (its ledger pieces are shorter than a section core); a treble clef change read as a chord (bar 2); a lyric letter read as a quarter rest (bar 16); the voice's D♮5–C5 eighths in bars 19 and 51 (a chord, or one lost).
+Left as found: chords above the staff whose ledgers fuse with the heads into one thick stick (bar 25; `LedgersPostAnalysis`' height filter — a wider one recovers part of the chords and adds a wrong note elsewhere); a natural read as a sharp (bar 5) or lost (bar 1); the left hand's octave in bar 12 (its ledger pieces are shorter than a section core); a treble clef change read as a chord (bar 2); the voice's D♮5–C5 eighths in bars 19 and 51 (a chord, or one lost).
+
+### Engine 28: the romance's tail, Piano Man (2026-12-04, patches 0027–0028, v155)
+
+The owner (Dec 4): finish the romance if the last bars aren't an insane amount of effort, then work song by song.
+
+**The romance's last 8 bars.** Bar 16 is fixed: the quarter rest was the "ц" of "ци" (0028 drops a rest inside a lyric syllable). The rest stay as found, each a scan-level misread with no general cure found:
+- Bars 19 and 51 (the voice's D♮5–C5 eighths): the natural is printed fused with the top staff line and matches the void template as two hollow heads, with its right stroke as their stem. The D5's own stem is broken for ~0.9 interline under its head (the print), so the black head (graded 0.725) links only the flag's right arc, a stem on the wrong side, and loses. Raising the stem gap allowed (`StemChecker.gapHigh_p1` / `_p2`) changed nothing.
+- Bars 1 and 5: the naturals are inked into blobs with the staff lines. The classifier misses one and reads another as a sharp. In the scan their strokes can't be told apart reliably.
+- Bar 2: a third of hollow heads (B♮3 + D4) matched as one C4 head between them. The small treble clef change at the bar's end is read as three heads on a stem.
+- Bars 12 and 25: ledger pieces too short or fused with the heads (engine 26's notes).
+
+**Piano Man** (round 3's 24 findings that play wrong, on engine 19):
+- Bars 40–49, the left hand, are fixed. The low octaves are printed cue-size ("Add cues 2nd time") an octave under the main note on one stem; 0019 kept a cue head only 2–5 steps from its partner, so the cue went and the main note with it. 0027 allows an octave, and a small head at the stem's far end counts as a flag's curl only when it lies right of the stem.
+- Bar 203 is fixed: the slide from C5 to A4 was read as a half and a whole rest, and the A4 was dropped as overfull. 0028 drops a half or whole rest with an inner column under 60% ink.
+- The navigation marks (bars 25, 127, 167, 184) are written since v144 from the PDF's text (extras.js).
+- Left: bar 2's cadenza (grace notes); missing verse-2 syllables (51–52, 71, 118, 119, 122, 166); ties over page turns, system breaks and the boxed fill (132→135, 164–165, 167, 202→203, 219→220); bar 191's x-headed notes; bar 192's grace note; bar 200's 8vb (Audiveris has no octave lines).
+
+A/B: the 8 other songs are unchanged bar for bar (`cmp.py` against `acc/fg`, engine 21). Half and whole rests' inner-column ink on the 9 songs: real ones 0.82–1.00; the slur and slide pieces 0.00–0.38 in Piano Man, Songbird and Stumblin' In. Yellow Submarine's two slur pieces read as half rests sit at 0.78–0.80, so they are kept, and they change no bar.

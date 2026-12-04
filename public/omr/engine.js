@@ -16,7 +16,9 @@
 //   21  patch 0020: a stem's flags counted in the image (Killing Me Softly's 16ths, v153)
 //   26  patches 0021–0026: ledgers, an eighth's flag, a sharp in the lyrics, overlapping heads,
 //       short stems (the Russian romance, v154; the number follows the newest patch)
-export const ENGINE_N = 26;
+//   28  patches 0027–0028: a cue head an octave from its partner (Piano Man's left-hand octaves),
+//       a rest inside a lyric or along a slanted line dropped (v155)
+export const ENGINE_N = 28;
 // The minor counts the clean-ups' versions on its own (a new major doesn't reset it): v21.1 = engine
 // 21 with the clean-ups of v152.
 //   1  the first minor kept (v152): every clean-up up to v151's, extras.js's text, at conversion only

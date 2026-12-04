@@ -1,0 +1,51 @@
+From bffdb3afbf7e0c4c93100ccd7d6246746c2f9130 Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Fri, 4 Dec 2026 04:55:33 +0000
+Subject: [PATCH 27/28] Keep a cue head an octave from its partner; a flag's
+ curl hangs right of its stem
+
+A cue-size note an octave below the main one on the same stem (a left hand's
+small octave, "Add cues 2nd time": Piano Man bars 40-49) was refused as too far
+from its partner, and the main note went with it: the left hand empty for ten
+bars. The partner may now be up to an octave away. A small head at the far end
+of its stem is still taken for an eighth's flag curl only when it lies right of
+the stem, where a flag curls; left of it, it is a cue note on a stem going up.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01ETLv1P36qBemBoAsvF94d2
+---
+ .../audiveris/omr/sheet/note/NoteHeadsBuilder.java    | 11 ++++++++++-
+ 1 file changed, 10 insertions(+), 1 deletion(-)
+
+diff --git a/app/src/main/java/org/audiveris/omr/sheet/note/NoteHeadsBuilder.java b/app/src/main/java/org/audiveris/omr/sheet/note/NoteHeadsBuilder.java
+index dc4ac12b5..d0d7f3e46 100644
+--- a/app/src/main/java/org/audiveris/omr/sheet/note/NoteHeadsBuilder.java
++++ b/app/src/main/java/org/audiveris/omr/sheet/note/NoteHeadsBuilder.java
+@@ -1198,6 +1198,15 @@ public class NoteHeadsBuilder
+                                HeadInter partner,
+                                SeedSide ss)
+     {
++        switch (ss.anchor) {
++        case LEFT_STEM, TOP_LEFT_STEM, BOTTOM_LEFT_STEM -> {
++            // The curl hangs right of its stem
++        }
++        default -> {
++            return false; // Left of its stem: a cue note on a stem going up from it
++        }
++        }
++
+         final Rectangle seedBox = ss.seed.getBounds();
+         final double yp = partner.getCenter2D().getY();
+         final double ys = small.getCenter2D().getY();
+@@ -1467,7 +1476,7 @@ public class NoteHeadsBuilder
+ 
+         private final Constant.Integer maxCuePartnerDeltaPitch = new Constant.Integer(
+                 "pitch",
+-                5,
++                7,
+                 "Maximum pitch distance between a cue head and its standard partner on a stem");
+ 
+         private final Scale.Fraction minStemBeyondCue = new Scale.Fraction(
+-- 
+2.43.0
+
