@@ -22,7 +22,9 @@
 //   31  patch 0031: a dot on a staff line, a natural glued to a ledger stub (v157)
 //   32  patch 0032: lyrics — hyphens drawn low (the romance's "мол _ чал"), a syllable the page's OCR
 //       dropped read on its own, a lone digit on a Cyrillic line kept (v158)
-export const ENGINE_N = 32;
+//   33  patch 0032 again: a dropped syllable whose letters print a little apart is one hole
+//       (the browser's "ли" in the romance's bar 13 read as two halves, and refused) (v159)
+export const ENGINE_N = 33;
 // The minor counts the clean-ups' versions on its own (a new major doesn't reset it): v21.1 = engine
 // 21 with the clean-ups of v152.
 //   1  the first minor kept (v152): every clean-up up to v151's, extras.js's text, at conversion only
