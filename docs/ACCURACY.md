@@ -171,3 +171,12 @@ Still wrong in the romance, 13 of 56 bars (77% right):
 - Bar 27: a half-note chord F4 A♭4 C5 F5, four hollow heads fused into one column, read as F4 D5 F5.
 - Bar 55: a beam lying on a staff line is missed and its end read as a head (a phantom A♭4 with the G3).
 - Bars 46, 48, 52, 56: the right hand's eighths in bar 46, bar 48's left-hand rhythm, bar 52's first chord and an extra voice, bar 56's 8va bassa line.
+
+### Engine 32: lyrics — low hyphens, dropped syllables (2026-12-04, patch 0032, v158)
+
+Reported by the owner's father with photos of the romance's page 2 (bars 12–14): "и мол" / "э тих" and "ли" missing, every syllable on its own.
+
+- **Hyphens drawn low.** The print's hyphens are short dashes on the baseline; Tesseract returns them as "_" (13 on page 2, none as "-") and the engine filed them as extenders, so no word was joined — and it returned only some of them. On a sheet with no mid-height "-" and ≥ 3 short "_", a short "_" is a hyphen, and a dash in the image between two syllables (or after a line's last) counts too. A first version applied the "_" rule everywhere and turned English extenders into hyphens ("hearts-", "in.-") on Stumblin' In, Piano Man, The Longest Time: hence the sheet test.
+- **Dropped syllables.** Ink of a letter's size on a lyric line that no word covers is OCR'd again with its neighbouring words (a lone "я" read as nothing alone, "гроздь _ я" whole). Romance: 14 words back. The 9 songs: 13 bars gain words that had been lost, all checked on the page (The Longest Time, Stumblin' In, Piano Man); a tuplet's "3" read as a syllable lost Wichita bar 16's triplet until digits were kept only on Cyrillic lines; two overlapping lines read the same hole twice until a word may not overlap any other.
+- **Measured.** Notes: the 9 songs unchanged but The Longest Time bar 62 (a quarter rest that was the word "so"); the romance unchanged. Browser (tesseract.js) vs native OCR on the same page: the browser reads worse ("ли" not returned, "э" → "3"), so the second reading matters most there.
+

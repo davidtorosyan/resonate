@@ -12,7 +12,7 @@
 //   restoreTempo        a tempo only in the engine's log line; one only in the PDF's text (𝅗𝅥. = 58 → ♩ = 174)
 //   markTupletGroups    a triplet with <time-modification> and no <tuplet> marks gets its start / stop
 //   shiftedVerses       a system whose lyric lines start at verse 2 (a line of marks took 1); a letterless syllable
-//   cyrillicLyrics      Russian lyrics as the OCR reads them (capitals, Latin twins, marks); English left alone
+//   cyrillicLyrics      Russian lyrics as the OCR reads them (capitals, Latin twins, marks, a lone "3" = э); English left alone
 //   chordWords          chord names read as words (Сm7, 67, СшБ) → <harmony>
 //   keyboardClefs       a piano's alto / baritone / 8vb clefs → plain ones, notes moved; a tenor part's C clef stays
 //   unifyKeySignatures  (one case here) a lone mid-system key on one staff of three is no key change
@@ -220,14 +220,14 @@ const cases = [];
 // cyrillicLyrics: Russian lyrics as the OCR reads them — capitals, Latin twins, a sharp before a syllable.
 {
   const W = [['Бе', 'begin'], ['ЛОЙ', 'end'], ['а', 'single'], ['ка', 'begin'], ['ЦИ', 'middle'], ['И', 'end'], ['НОЧЬ', 'single'], ['дУ', 'begin'],
-    ['шис', 'end'], ['#весь', 'single'], ['И', 'single'], ['не', 'begin'], ['ВТ0', 'middle'], ['ри', 'end'], ['ма.', 'single'], ['НОЧЬ', 'single'], ['Ka', 'begin'], ['КО', 'end']];
+    ['шис', 'end'], ['#весь', 'single'], ['И', 'single'], ['не', 'begin'], ['ВТ0', 'middle'], ['ри', 'end'], ['ма.', 'single'], ['НОЧЬ', 'single'], ['Ka', 'begin'], ['КО', 'end'], ['3', 'begin'], ['тих', 'end']];
   const bars = W.map(([t, syl], k) => m(k + 1, (k === 0 ? head(2, 4, 4, clef('G', 2)) : '') + n('C5', 8, { type: 'whole', lyric: [[1, t, null, syl]] })));
   cases.push({
     name: 'cyrillicLyrics: capitals, twins, marks',
     xml: score([{ id: 'P1', name: 'Голос', measures: bars }]),
     words: /Russian lyrics: \d+ syllables tidied/,
     facts: (doc) => [...doc.querySelectorAll('lyric text')].map((t) => t.textContent).join(' '),
-    expect: (f) => [[f === 'Бе лой а ка ци и ночь ду шис весь и не вто ри ма. Ночь Ка ко', `as printed (${f})`]],
+    expect: (f) => [[f === 'Бе лой а ка ци и ночь ду шис весь и не вто ри ма. Ночь Ка ко э тих', `as printed (${f})`]],
   });
   cases.push({
     name: 'cyrillicLyrics: English lyrics untouched',

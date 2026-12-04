@@ -18,11 +18,16 @@
 //       short stems (the Russian romance, v154; the number follows the newest patch)
 //   28  patches 0027–0028: a cue head an octave from its partner (Piano Man's left-hand octaves),
 //       a rest inside a lyric or along a slanted line dropped (v155)
-export const ENGINE_N = 31;
+//   30  patches 0029–0030: a natural the key implies, ledgers the print broke (v156)
+//   31  patch 0031: a dot on a staff line, a natural glued to a ledger stub (v157)
+//   32  patch 0032: lyrics — hyphens drawn low (the romance's "мол _ чал"), a syllable the page's OCR
+//       dropped read on its own, a lone digit on a Cyrillic line kept (v158)
+export const ENGINE_N = 32;
 // The minor counts the clean-ups' versions on its own (a new major doesn't reset it): v21.1 = engine
 // 21 with the clean-ups of v152.
 //   1  the first minor kept (v152): every clean-up up to v151's, extras.js's text, at conversion only
-export const CLEAN_N = 1;
+//   2  a lone "3" in Russian lyrics is "э" (v158)
+export const CLEAN_N = 2;
 
 // A song (its index entry: eng = major, engm = minor, raw = 1 when it keeps the engine's output) →
 // what bringing it up to date takes: "full" (the engine again), "quick" (the clean-ups again, from

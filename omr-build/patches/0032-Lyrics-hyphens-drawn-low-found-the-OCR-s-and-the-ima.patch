@@ -1,0 +1,650 @@
+From 1884b4692a7de36d3f475225c907f4d0e9b05bdd Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 4 Dec 2026 07:24:23 +0000
+Subject: [PATCH] Lyrics: hyphens drawn low found (the OCR's and the image's),
+ letters the page OCR dropped read on their own, a lone digit on a Cyrillic
+ line kept
+
+---
+ .../omr/sig/inter/LyricItemInter.java         |  48 ++++
+ .../omr/sig/inter/LyricLineInter.java         | 255 ++++++++++++++++++
+ .../org/audiveris/omr/text/TextBuilder.java   | 226 ++++++++++++++++
+ 3 files changed, 529 insertions(+)
+
+diff --git a/app/src/main/java/org/audiveris/omr/sig/inter/LyricItemInter.java b/app/src/main/java/org/audiveris/omr/sig/inter/LyricItemInter.java
+index a44f8fb22..93103c1cd 100644
+--- a/app/src/main/java/org/audiveris/omr/sig/inter/LyricItemInter.java
++++ b/app/src/main/java/org/audiveris/omr/sig/inter/LyricItemInter.java
+@@ -678,6 +678,18 @@ public class LyricItemInter
+         final String value = word.getValue();
+         final Matcher matcher = numberPattern.matcher(value);
+ 
++        // A verse number starts its line: a lone digit after a word of the line is a letter the
++        // OCR misread ("э" read as "3"), kept as a syllable rather than dropped as a number.
++        final boolean midLine = (previousWord != null) && value.matches("[0-9]")
++                && isCyrillicLine(word);
++
++        if (midLine) {
++            final LyricItemInter item = new LyricItemInter(word);
++            item.itemKind = LyricItemKind.Syllable;
++
++            return Arrays.asList(item);
++        }
++
+         if (!matcher.matches()) {
+             if (inferItemKind(value) == LyricItemKind.Punctuation) {
+                 if (previousWord instanceof LyricItemInter prevItem) {
+@@ -731,6 +743,41 @@ public class LyricItemInter
+         return created;
+     }
+ 
++    //----------------//
++    // isCyrillicLine //
++    //----------------//
++    /**
++     * Report whether the line of this word is written in Cyrillic (most of its letters), where
++     * the OCR reads letters as their digit look-alikes (3 for з or э, 0 for о, 6 for б) — unlike a
++     * tuplet's "3" lying on a Latin lyric line.
++     *
++     * @param word a word of the line
++     * @return true if so
++     */
++    public static boolean isCyrillicLine (TextWord word)
++    {
++        if (word.getTextLine() == null) {
++            return false;
++        }
++
++        int cyr = 0;
++        int other = 0;
++
++        for (TextWord w : word.getTextLine().getWords()) {
++            for (int cp : w.getValue().codePoints().toArray()) {
++                if (Character.isLetter(cp)) {
++                    if (Character.UnicodeScript.of(cp) == Character.UnicodeScript.CYRILLIC) {
++                        cyr++;
++                    } else {
++                        other++;
++                    }
++                }
++            }
++        }
++
++        return cyr > (2 * other);
++    }
++
+     //---------------//
+     // inferItemKind //
+     //---------------//
+@@ -884,6 +931,7 @@ public class LyricItemInter
+         private final Scale.Fraction maxExtensionRise = new Scale.Fraction(
+                 0.2,
+                 "Maximum height of extender line above baseline (hyphens are higher)");
++
+     }
+ 
+     //~ Enumerations -------------------------------------------------------------------------------
+diff --git a/app/src/main/java/org/audiveris/omr/sig/inter/LyricLineInter.java b/app/src/main/java/org/audiveris/omr/sig/inter/LyricLineInter.java
+index 4b856a225..7eb6d3469 100644
+--- a/app/src/main/java/org/audiveris/omr/sig/inter/LyricLineInter.java
++++ b/app/src/main/java/org/audiveris/omr/sig/inter/LyricLineInter.java
+@@ -22,11 +22,18 @@
+ package org.audiveris.omr.sig.inter;
+ 
+ import org.audiveris.omr.sheet.Part;
++import org.audiveris.omr.sheet.Picture;
++import org.audiveris.omr.sheet.Scale;
++import org.audiveris.omr.sheet.Sheet;
++import org.audiveris.omr.sheet.SystemInfo;
+ import org.audiveris.omr.sig.inter.LyricItemInter.LyricItemKind;
++import org.audiveris.omr.sig.inter.LyricItemInter.SyllabicType;
+ import org.audiveris.omr.text.FontInfo;
+ import org.audiveris.omr.text.TextLine;
+ import org.audiveris.omr.text.TextRole;
+ 
++import ij.process.ByteProcessor;
++
+ import org.slf4j.Logger;
+ import org.slf4j.LoggerFactory;
+ 
+@@ -241,6 +248,27 @@ public class LyricLineInter
+             precedingItem = (LyricItemInter) precedingLine.getLastWord();
+         }
+ 
++        final Scale scale = (getSig() != null) ? getSig().getSystem().getSheet().getScale() : null;
++        final boolean low = (scale != null) && lowHyphens(getSig().getSystem().getSheet(), scale);
++        final ByteProcessor buf = low ? binary() : null;
++
++        if (low) {
++            // This engraving draws its hyphens low, like extenders: a short one is a hyphen
++            for (Inter inter : getMembers()) {
++                if ((inter instanceof LyricItemInter it) && (it.getItemKind() == LyricItemKind.Extension)
++                        && (it.getBounds().width <= scale.toPixels(constants.maxLowHyphenWidth))) {
++                    it.setItemKind(LyricItemKind.Hyphen);
++                }
++            }
++        }
++
++        // A dash the OCR left out between two syllables (or after the line's last one) is
++        // looked for in the image: some engravers set hyphens low and short, like "мол _ чал",
++        // and Tesseract returns some of them and drops others.
++        boolean dashBefore = (precedingLine != null) && (precedingItem != null)
++                && (precedingItem.getItemKind() == LyricItemKind.Syllable)
++                && precedingLine.dashAfterLast(buf, scale);
++
+         // Now browse sequentially all our line items
+         final List<? extends Inter> words = getMembers();
+ 
+@@ -249,26 +277,231 @@ public class LyricLineInter
+ 
+             // Following item (perhaps to be found in following line if needed)
+             LyricItemInter followingItem = null;
++            boolean dashAfter = false;
+ 
+             if (i < (words.size() - 1)) {
+                 followingItem = (LyricItemInter) words.get(i + 1);
++
++                if ((item.getItemKind() == LyricItemKind.Syllable)
++                        && (followingItem.getItemKind() == LyricItemKind.Syllable)) {
++                    final Rectangle a = item.getBounds();
++                    final Rectangle b = followingItem.getBounds();
++                    dashAfter = hasDash(buf, scale, a.x + a.width, b.x, a, b);
++                }
+             } else {
+                 LyricLineInter followingLine = getFollowingLine();
+ 
+                 if (followingLine != null) {
+                     followingItem = (LyricItemInter) followingLine.getFirstWord();
+                 }
++
++                dashAfter = (item.getItemKind() == LyricItemKind.Syllable)
++                        && dashAfterLast(buf, scale);
+             }
+ 
+             // We process only syllable items
+             if (item.getItemKind() == LyricItemKind.Syllable) {
+                 item.defineSyllabicType(precedingItem, followingItem);
++
++                if (dashBefore || dashAfter) {
++                    final boolean before = dashBefore || ((precedingItem != null)
++                            && (precedingItem.getItemKind() == LyricItemKind.Hyphen));
++                    final boolean after = dashAfter || ((followingItem != null)
++                            && (followingItem.getItemKind() == LyricItemKind.Hyphen));
++                    item.setSyllabicType(before ? (after ? SyllabicType.MIDDLE : SyllabicType.END)
++                            : SyllabicType.BEGIN);
++                    logger.debug("Dash in the image around {}", item);
++                }
+             }
+ 
+             if (item.getItemKind() != LyricItemKind.Number) { // We just "ignore" numbers
+                 precedingItem = item;
++                dashBefore = dashAfter;
++            }
++        }
++    }
++
++    //------------//
++    // lowHyphens //
++    //------------//
++    /**
++     * Report whether this sheet's engraving draws its hyphens low, on the baseline like short
++     * extenders ("мол _ чал"): the OCR returned no mid-height hyphen ("-") on any lyric line of
++     * the sheet, and at least three short low dashes ("_") between or after syllables.
++     */
++    private static boolean lowHyphens (Sheet sheet,
++                                       Scale scale)
++    {
++        synchronized (LOW_HYPHENS) {
++            final Boolean known = LOW_HYPHENS.get(sheet);
++
++            if (known != null) {
++                return known;
++            }
++        }
++
++        int mid = 0;
++        int lowShort = 0;
++
++        for (SystemInfo system : sheet.getSystems()) {
++            if (system.getSig() == null) {
++                continue;
++            }
++
++            for (Inter inter : system.getSig().inters(LyricItemInter.class)) {
++                final LyricItemInter it = (LyricItemInter) inter;
++                final String v = it.getValue();
++
++                if ((it.getItemKind() == LyricItemKind.Hyphen) && "-".equals(v)) {
++                    mid++;
++                } else if ((it.getItemKind() == LyricItemKind.Extension) && "_".equals(v)
++                        && (it.getBounds() != null)
++                        && (it.getBounds().width <= scale.toPixels(constants.maxLowHyphenWidth))) {
++                    lowShort++;
++                }
++            }
++        }
++
++        final boolean low = (mid == 0) && (lowShort >= 3);
++
++        if (low) {
++            logger.info("Hyphens drawn low on this sheet ({} short low dashes, no mid-height one)",
++                    lowShort);
++        }
++
++        synchronized (LOW_HYPHENS) {
++            LOW_HYPHENS.put(sheet, low);
++        }
++
++        return low;
++    }
++
++    private static final java.util.Map<Sheet, Boolean> LOW_HYPHENS = new java.util.WeakHashMap<>();
++
++    //--------//
++    // binary //
++    //--------//
++    private ByteProcessor binary ()
++    {
++        try {
++            return (getSig() != null)
++                    ? getSig().getSystem().getSheet().getPicture().getSource(Picture.SourceKey.BINARY)
++                    : null;
++        } catch (Throwable ex) {
++            return null;
++        }
++    }
++
++    //---------------//
++    // dashAfterLast //
++    //---------------//
++    /**
++     * Report whether a short dash follows this line's last syllable in the image.
++     */
++    private boolean dashAfterLast (ByteProcessor buf,
++                                   Scale scale)
++    {
++        final Inter last = getLastWord();
++
++        if ((buf == null) || (scale == null) || !(last instanceof LyricItemInter item)
++                || (item.getItemKind() != LyricItemKind.Syllable)) {
++            return false;
++        }
++
++        final Rectangle a = item.getBounds();
++        final int x1 = Math.min(buf.getWidth(), a.x + a.width + scale.toPixels(constants.maxEndDashGap));
++
++        return hasDash(buf, scale, a.x + a.width, x1, a, a);
++    }
++
++    //---------//
++    // hasDash //
++    //---------//
++    /**
++     * Look for a short horizontal dash, alone, in the gap [x0, x1) between two syllables boxed
++     * a and b: in their band of letters, from their x-height down to just under the baseline.
++     */
++    private static boolean hasDash (ByteProcessor buf,
++                                    Scale scale,
++                                    int x0,
++                                    int x1,
++                                    Rectangle a,
++                                    Rectangle b)
++    {
++        if ((buf == null) || (scale == null)) {
++            return false;
++        }
++
++        final int il = scale.getInterline();
++
++        if (((x1 - x0) < (0.5 * il)) || ((x1 - x0) > scale.toPixels(constants.maxDashGap))) {
++            return false;
++        }
++
++        // Letters band: both syllables' bottoms are close to the baseline (descenders aside)
++        final int bottom = Math.min(a.y + a.height, b.y + b.height);
++        final int y0 = bottom - (int) Math.round(0.75 * il);
++        final int y1 = Math.min(buf.getHeight(), bottom + (int) Math.round(0.6 * il));
++        final int xa = Math.max(0, x0 + 2);
++        final int xb = Math.min(buf.getWidth(), x1 - 2);
++
++        if ((xb <= xa) || (y0 < 0)) {
++            return false;
++        }
++
++        // Runs of dark columns in the gap (a worn dash's pieces a few pixels apart joined),
++        // each with its vertical extent: exactly one of them must look like a dash
++        final int n = xb - xa;
++        final int[] tops = new int[n];
++        final int[] lows = new int[n];
++
++        for (int i = 0; i < n; i++) {
++            tops[i] = Integer.MAX_VALUE;
++            lows[i] = -1;
++
++            for (int y = y0; y < y1; y++) {
++                if (buf.get(xa + i, y) == 0) {
++                    tops[i] = Math.min(tops[i], y);
++                    lows[i] = Math.max(lows[i], y);
++                }
+             }
+         }
++
++        final int join = Math.max(2, (int) Math.round(0.2 * il));
++        int dashes = 0;
++        int i = 0;
++
++        while (i < n) {
++            if (lows[i] == -1) {
++                i++;
++                continue;
++            }
++
++            final int start = i;
++            int end = i;
++            int top = tops[i];
++            int low = lows[i];
++
++            for (int j = i + 1; j < n && (j - end) <= join; j++) {
++                if (lows[j] != -1) {
++                    end = j;
++                    top = Math.min(top, tops[j]);
++                    low = Math.max(low, lows[j]);
++                }
++            }
++
++            final int w = end - start + 1;
++            final int h = low - top + 1;
++
++            if ((w >= (0.5 * il)) && (w <= (1.6 * il)) && (h <= (0.35 * il)) && (w >= (2.5 * h))
++                    && (start > 0) && (end < (n - 1)) && (top > y0) && (low < (y1 - 1))) {
++                dashes++;
++            }
++
++            i = end + 1;
++        }
++
++        return dashes == 1;
+     }
+ 
+     //--------//
+@@ -321,4 +554,26 @@ public class LyricLineInter
+ 
+         return lyricLine;
+     }
++
++    //-----------//
++    // Constants //
++    //-----------//
++    private static class Constants
++            extends org.audiveris.omr.constant.ConstantSet
++    {
++        private final Scale.Fraction maxDashGap = new Scale.Fraction(
++                30,
++                "Maximum gap between two syllables searched for a dash in the image");
++
++        private final Scale.Fraction maxLowHyphenWidth = new Scale.Fraction(
++                1.5,
++                "Maximum width of a low dash to be a hyphen, on a sheet whose hyphens are low");
++
++        private final Scale.Fraction maxEndDashGap = new Scale.Fraction(
++                3,
++                "Maximum distance after a line's last syllable searched for a dash in the image");
++    }
++
++    private static final Constants constants = new Constants();
++
+ }
+diff --git a/app/src/main/java/org/audiveris/omr/text/TextBuilder.java b/app/src/main/java/org/audiveris/omr/text/TextBuilder.java
+index 6f7814841..58ee60521 100644
+--- a/app/src/main/java/org/audiveris/omr/text/TextBuilder.java
++++ b/app/src/main/java/org/audiveris/omr/text/TextBuilder.java
+@@ -201,6 +201,224 @@ public class TextBuilder
+         }
+     }
+ 
++    //----------------//
++    // fillLyricHoles //
++    //----------------//
++    /**
++     * On each lyric line, look between its words (and before the first, after the last, within
++     * the system) for an ink cluster of a letter's size sitting on the line, that no word covers:
++     * the page-wide OCR sometimes returns nothing for a short syllable ("ли") that it reads at
++     * once on its own. Each such cluster is OCR'd alone and the words read with letters are added.
++     *
++     * @param buffer the sheet binary buffer
++     * @param lines  the system lines, with their roles
++     */
++    private void fillLyricHoles (ByteProcessor buffer,
++                                 List<TextLine> lines)
++    {
++        if (!constants.fillLyricHoles.isSet() || (buffer == null)) {
++            return;
++        }
++
++        final int il = scale.getInterline();
++        final String languages = sheet.getStub().getOcrLanguages();
++        final TextBuilder lyricBuilder = new TextBuilder(system, Shape.LYRICS);
++
++        // Every word box of the system's lines, and those read here: a hole is read only once
++        final List<Rectangle> taken = new ArrayList<>();
++
++        for (TextLine line : lines) {
++            for (TextWord w : line.getWords()) {
++                taken.add(w.getBounds());
++            }
++        }
++
++        for (TextLine line : lines) {
++            if (!line.isLyrics() || (line.getWords().size() < 2)) {
++                continue;
++            }
++
++            final List<TextWord> words = new ArrayList<>(line.getWords());
++            final List<Integer> heights = new ArrayList<>();
++
++            for (TextWord w : words) {
++                if (w.getValue().codePoints().anyMatch(Character::isLetter)) {
++                    heights.add(w.getBounds().height);
++                }
++            }
++
++            if (heights.size() < 2) {
++                continue;
++            }
++
++            Collections.sort(heights);
++
++            final int hMed = heights.get(heights.size() / 2);
++            final Rectangle lb = line.getBounds();
++            final int y0 = lb.y - (int) Math.round(0.2 * il);
++            final int y1 = Math.min(buffer.getHeight() - 1, lb.y + lb.height + (int) Math.round(0.2 * il));
++            final List<TextWord> added = new ArrayList<>();
++
++            // Gaps: before the first word, between words, after the last word
++            // Each gap: [its start, its end, the start of the word before, the end of the word after]
++            final List<int[]> gaps = new ArrayList<>();
++            int prevEnd = system.getLeft();
++            int prevStart = prevEnd;
++
++            for (int i = 0; i < words.size(); i++) {
++                final Rectangle b = words.get(i).getBounds();
++                int nextEnd = b.x + b.width; // The end of the next word with letters
++
++                for (int j = i; j < words.size(); j++) {
++                    final TextWord n = words.get(j);
++
++                    if (n.getValue().codePoints().anyMatch(Character::isLetter)) {
++                        nextEnd = n.getBounds().x + n.getBounds().width;
++                        break;
++                    }
++                }
++
++                gaps.add(new int[]{prevEnd, b.x, prevStart, nextEnd});
++                prevEnd = Math.max(prevEnd, b.x + b.width);
++
++                if (words.get(i).getValue().codePoints().anyMatch(Character::isLetter)) {
++                    prevStart = b.x;
++                }
++            }
++
++            gaps.add(new int[]{prevEnd, system.getRight(), prevStart, system.getRight()});
++
++            for (int[] gap : gaps) {
++                final int xa = Math.max(0, gap[0] + 2);
++                final int xb = Math.min(buffer.getWidth(), gap[1] - 2);
++
++                if ((xb - xa) < (0.5 * il)) {
++                    continue;
++                }
++
++                for (Rectangle r : clustersIn(buffer, xa, xb, y0, y1, il)) {
++                    // A letter's size, on the line: not a dash, not a stem or beam crossing it
++                    if ((r.height < (0.55 * hMed)) || (r.height > (1.6 * hMed))
++                            || (r.width < (0.35 * il)) || (r.width > (5 * il))
++                            || (r.y <= y0) || ((r.y + r.height) >= y1)) {
++                        continue;
++                    }
++
++                    // OCR'd with the words beside it, whole: a lone letter reads poorly alone
++                    final int pad = (int) Math.round(0.3 * il);
++                    final int cx0 = ((r.x - gap[2]) <= (12 * il)) ? gap[2] : (r.x - (4 * il));
++                    final int cx1 = ((gap[3] - (r.x + r.width)) <= (12 * il)) ? gap[3]
++                            : (r.x + r.width + (4 * il));
++                    final Rectangle roi = new Rectangle(cx0 - pad, y0, (cx1 - cx0) + (2 * pad),
++                            y1 - y0 + 1).intersection(
++                                    new Rectangle(0, 0, buffer.getWidth(), buffer.getHeight()));
++                    buffer.setRoi(roi);
++
++                    final ByteProcessor crop = (ByteProcessor) buffer.crop();
++                    buffer.resetRoi();
++
++                    final List<TextLine> rel = new BlockScanner(sheet).scanBuffer(
++                            crop, languages, r.x);
++
++                    if (rel.isEmpty()) {
++                        continue;
++                    }
++
++                    for (TextLine found : lyricBuilder.processBuffer(crop, rel, roi.getLocation())) {
++                        for (TextWord w : found.getWords()) {
++                            final Rectangle wb = w.getBounds();
++                            final double cx = wb.getCenterX();
++
++                            // Only what lies on the cluster (the neighbours are read again too)
++                            if ((cx < r.x) || (cx > (r.x + r.width)) || (wb.width > (r.width + il))) {
++                                continue;
++                            }
++
++                            // Letters; or a lone digit on a Cyrillic line (a letter's look-alike)
++                            final boolean ok = w.getValue().codePoints().anyMatch(Character::isLetter)
++                                    || (w.getValue().matches("[0-9]")
++                                            && LyricItemInter.isCyrillicLine(words.get(0)));
++
++                            if (taken.stream().anyMatch(t -> t.intersects(wb))) {
++                                continue;
++                            }
++
++                            if ((w.checkValidity() == null) && (w.getGlyph() != null) && ok) {
++                                taken.add(wb);
++                                logger.info("Lyric hole read on its own: \"{}\" at {},{}",
++                                        w.getValue(), r.x, r.y);
++                                added.add(w);
++                            }
++                        }
++                    }
++                }
++            }
++
++            if (!added.isEmpty()) {
++                line.addWords(added);
++            }
++        }
++    }
++
++    //------------//
++    // clustersIn //
++    //------------//
++    /**
++     * Bounding boxes of the runs of dark columns in [xa, xb) within rows [y0, y1] (columns a
++     * few pixels apart joined), each with its own vertical extent.
++     */
++    private static List<Rectangle> clustersIn (ByteProcessor buffer,
++                                               int xa,
++                                               int xb,
++                                               int y0,
++                                               int y1,
++                                               int il)
++    {
++        final List<Rectangle> found = new ArrayList<>();
++        final int join = Math.max(2, (int) Math.round(0.25 * il));
++        int start = -1;
++        int end = -1;
++        int top = 0;
++        int low = 0;
++
++        for (int x = xa; x < xb; x++) {
++            int t = Integer.MAX_VALUE;
++            int l = -1;
++
++            for (int y = Math.max(0, y0); y <= y1; y++) {
++                if (buffer.get(x, y) == 0) {
++                    t = Math.min(t, y);
++                    l = Math.max(l, y);
++                }
++            }
++
++            if (l == -1) {
++                continue;
++            }
++
++            if ((start != -1) && ((x - end) <= join)) {
++                end = x;
++                top = Math.min(top, t);
++                low = Math.max(low, l);
++            } else {
++                if (start != -1) {
++                    found.add(new Rectangle(start, top, end - start + 1, low - top + 1));
++                }
++
++                start = x;
++                end = x;
++                top = t;
++                low = l;
++            }
++        }
++
++        if (start != -1) {
++            found.add(new Rectangle(start, top, end - start + 1, low - top + 1));
++        }
++
++        return found;
++    }
++
+     //--------------------//
+     // createSystemInters //
+     //--------------------//
+@@ -1011,6 +1229,10 @@ public class TextBuilder
+         watch.start("mapGlyphs");
+         mapGlyphs(lines, relSections, null);
+ 
++        // Letters on a lyric line the page-wide OCR returned nothing for: read them on their own
++        watch.start("fillLyricHoles");
++        fillLyricHoles(buffer, lines);
++
+         // Allocate corresponding inters based on role
+         // - Sentences of Words (or of one ChordName)
+         // - LyricLines of LyricItems
+@@ -1412,6 +1634,10 @@ public class TextBuilder
+     private static class Constants
+             extends ConstantSet
+     {
++        private final Constant.Boolean fillLyricHoles = new Constant.Boolean(
++                true,
++                "Should we OCR alone the letters a lyric line's OCR returned nothing for?");
++
+         private final Constant.Boolean printWatch = new Constant.Boolean(
+                 false,
+                 "Should we print out the stop watch?");
+-- 
+2.43.0
+
