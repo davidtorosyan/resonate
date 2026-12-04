@@ -7,14 +7,14 @@
 // them all. The conversions run one after another in the tray (tray.js: its queue), each row says
 // what its song is and where it is: "PDF only · 2d", "PDF · 2d" (converted), "queued", "converting
 // 3/7" — and, only when a newer engine would read it again, a quiet "v9 → v10" beside that.
-import { listSongs, addSong, addPdfSong, listPdfIds } from "../library.js?v=151";
-import { SAMPLES, songInfo } from "../catalog.js?v=151";
-import { readScoreFile, parseMusicXml } from "../musicxml.js?v=151";
-import { spaceChanged } from "../nav.js?v=151";
-import { forgetSong } from "../forget.js?v=151";
-import { titleFromFileName } from "../omr/importer.js?v=151";
-import { ENGINE_N } from "../omr/engine.js?v=151";
-import { ic, fic, esc, openOverlay, closeOverlay, overlayOpen } from "./chrome.js?v=151";
+import { listSongs, addSong, addPdfSong, listPdfIds } from "../library.js?v=152";
+import { SAMPLES, songInfo } from "../catalog.js?v=152";
+import { readScoreFile, parseMusicXml } from "../musicxml.js?v=152";
+import { spaceChanged } from "../nav.js?v=152";
+import { forgetSong } from "../forget.js?v=152";
+import { titleFromFileName } from "../omr/importer.js?v=152";
+import { staleness, engineLabel, ENGINE_LABEL } from "../omr/engine.js?v=152";
+import { ic, fic, esc, openOverlay, closeOverlay, overlayOpen } from "./chrome.js?v=152";
 
 const SONG_KEY = "resonate.sing.song";
 const $ = (id) => document.getElementById(id);
@@ -44,9 +44,9 @@ export async function titleOf(id) {
   try { return (await listSongs()).find((s) => s.id === id)?.title || null; } catch { return null; }
 }
 // The engine that read a converted song — shown only when it's older than this release's (Reconvert
-// would read it again): "v9 → v10" (index eng 0: before v90, unrecorded — "≤v9").
-const isOld = (s) => s.k === "conv" && (s.eng || 0) < ENGINE_N;
-const engOf = (n) => (n ? `v${n}` : "≤v9");
+// would read it again, fully or only its clean-ups — omr/engine.js staleness): "v19.0 → v20.1"
+// (index eng 0: before v90, unrecorded — "≤v9").
+const isOld = (s) => !!staleness(s);
 const isPdfFile = (f) => /\.pdf$/i.test(f.name) || f.type === "application/pdf";
 const MORE = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5.5" cy="12" r="1.7" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.7" fill="currentColor" stroke="none"/><circle cx="18.5" cy="12" r="1.7" fill="currentColor" stroke="none"/></svg>';
 const PEN = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>';
@@ -100,11 +100,11 @@ export function mountSongs({ tray, view = () => null, onDeleted = () => {} }) {
     // (old: the engine's badge after the fact — "v9 → v10")
     const row = (id, title, { src = "xml", fact = "", menu = true, old = null, conv = false, f = 0 } = {}) => `<div class="songrow" data-id="${esc(id)}"><button class="song" type="button" data-id="${esc(id)}" ${id === cur ? "data-current" : ""} ${old ? "data-old" : ""}>
       <span class="tile" data-src="${conv ? "reading" : src}">${conv ? ring(f) : ""}${ic(src === "pdf" ? "doc" : "score")}</span>
-      <span class="mid"><span class="t">${esc(title)}</span>${fact ? `<span class="sl"><span class="s mono">${esc(fact)}</span>${old ? `<span class="eng mono" title="Read by an older engine — Reconvert reads it with v${ENGINE_N}">${esc(old)} → v${ENGINE_N}</span>` : ""}</span>` : ""}</span></button>${menu ? `<button class="more" type="button" data-act="menu" aria-label="Song options" aria-haspopup="menu" aria-expanded="false">${MORE}</button>` : ""}</div>`;
+      <span class="mid"><span class="t">${esc(title)}</span>${fact ? `<span class="sl"><span class="s mono">${esc(fact)}</span>${old ? `<span class="eng mono" title="Read by an older engine — Reconvert reads it with ${ENGINE_LABEL}">${esc(old)} → ${ENGINE_LABEL}</span>` : ""}</span>` : ""}</span></button>${menu ? `<button class="more" type="button" data-act="menu" aria-label="Song options" aria-haspopup="menu" aria-expanded="false">${MORE}</button>` : ""}</div>`;
     const reading = tray.readingRow();
     const mineHtml = mine.map((s) => row(s.id, s.title, {
       src: s.k === "pdf" ? "pdf" : s.k === "conv" ? "conv" : "xml", fact: factOf(s, q),
-      old: isOld(s) && q.running !== s.id ? engOf(s.eng) : null, conv: q.running === s.id, f: q.fraction,
+      old: isOld(s) && q.running !== s.id ? engineLabel(s.eng, s.engm) : null, conv: q.running === s.id, f: q.fraction,
     })).join("");
     // The header: convert them all — or, while a queue runs, where it is and Stop.
     const waiting = new Set([...q.ids, q.running].filter(Boolean));
@@ -290,7 +290,7 @@ export function mountSongs({ tray, view = () => null, onDeleted = () => {} }) {
     closeAdd();
     if (spaceChanged()) return;
     try {
-      const { buildScore } = await import("../composer.js?v=151");
+      const { buildScore } = await import("../composer.js?v=152");
       const n = (await listSongs()).filter((x) => /^New song( \d+)?$/.test(x.title)).length;
       const title = n ? `New song ${n + 1}` : "New song";
       const id = await addSong(title, buildScore({ title }).xml, { source: "compose" });

@@ -1,13 +1,32 @@
 // The engine's number, as a person reads it: the version of the whole conversion — Audiveris with
 // our patches (omr-build/patches/00NN) *and* everything around it that shapes what a conversion
-// stores: page prep, the OCR (language, the worker's Tesseract), the import-time clean-ups. A song
-// converted from a PDF records it (library.js `engine.n`), so the song list can say which engine read
-// it and offer to read again the ones an older engine read (docs/LIBRARY.md).
-// Bump it with every change that a song converted before would need ⟳ Reconvert to get — an engine
-// patch (with omr.js ENGINE then), or a JS change to the conversion; not for clean-ups that also run
-// when a song loads (catalog.js cleanXml: already-converted songs get those without it).
-// tools/jobstore.cjs checks it's at least the newest patch's number.
+// stores. Two numbers, major.minor (the owner, 2026-12-04: nothing changes a song when it loads —
+// what's stored is final, so every fix reaches a stored song through a conversion):
+//   ENGINE_N (major): Audiveris with our patches, page prep, the OCR (language, the worker's
+//     Tesseract) — what the engine outputs. A song read by an older major needs a full ⟳ Reconvert.
+//   CLEAN_N (minor): the JS after the engine — omr/fixscore.js's clean-ups, the PDF's text (extras.js),
+//     the title and mode. A song read by this major keeps the engine's raw output (library.js `raw`),
+//     so a newer minor is applied in seconds from it (importer.js updateSong), no Java.
+// A song converted from a PDF records both (library.js `engine` { n, m }), so the song list can say
+// which engine read it and offer to read again what an older one read (docs/LIBRARY.md).
+// tools/jobstore.cjs checks ENGINE_N is at least the newest patch's number.
 // Its own module, apart from omr.js: the song list reads it without loading the engine's page side.
 //   19  patches 0016–0019 (Nov 21)
 //   20  OCR language found per book — Russian lyrics (v143; the Audiveris build unchanged)
 export const ENGINE_N = 20;
+//   1  the first minor kept (v152): every clean-up up to v151's, extras.js's text, at conversion only
+export const CLEAN_N = 1;
+
+// A song (its index entry: eng = major, engm = minor, raw = 1 when it keeps the engine's output) →
+// what bringing it up to date takes: "full" (the engine again), "quick" (the clean-ups again, from
+// its raw output), or null (current). Only for songs converted from a PDF (k "conv").
+export function staleness(e) {
+  if (!e || e.k !== "conv") return null;
+  const n = e.eng || 0, m = e.engm || 0;
+  if (n < ENGINE_N) return "full";
+  if (m < CLEAN_N) return e.raw ? "quick" : "full";
+  return null;
+}
+// "v20.1" (a song's engine: unknown → "≤v9"; before minors → "v20.0").
+export const engineLabel = (n, m) => (n ? `v${n}.${m || 0}` : "≤v9");
+export const ENGINE_LABEL = engineLabel(ENGINE_N, CLEAN_N);

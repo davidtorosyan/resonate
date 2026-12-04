@@ -14,12 +14,12 @@
 //   else 90 — never the speed menu) or MusicXML (sig: its length + FNV-1a) is worked out again.
 // Every record made ready (stored or worked out) is announced on window as "resonate:fingering"
 // { song, fing, computed (worked out now), from: "score" | "import" }.
-import { ALG, fingerNotes } from "./finger.js?v=151";
-import { prepare } from "./playprep.js?v=151";
-import { timeline, track } from "./playtime.js?v=151";
-import { parseMusicXml, DEFAULT_TEMPO } from "./musicxml.js?v=151";
-import { getSong, saveFing } from "./library.js?v=151";
-import { songXml, SAMPLES } from "./catalog.js?v=151";
+import { ALG, fingerNotes } from "./finger.js?v=152";
+import { prepare } from "./playprep.js?v=152";
+import { timeline, track } from "./playtime.js?v=152";
+import { parseMusicXml, DEFAULT_TEMPO } from "./musicxml.js?v=152";
+import { getSong, saveFing } from "./library.js?v=152";
+import { songXml, SAMPLES } from "./catalog.js?v=152";
 
 export { ALG };
 export const HAND = "sb"; // the hand size (D3: small, the beginner weights) — in the cache key
@@ -125,7 +125,7 @@ function onMain(w) {
 function ensureWorker() {
   if (worker !== null) return worker;
   try {
-    worker = new Worker(`${BASE}finger-worker.js?v=151`, { type: "module" });
+    worker = new Worker(`${BASE}finger-worker.js?v=152`, { type: "module" });
     worker.onmessage = (e) => {
       const w = waiting.get(e.data?.id);
       if (!w) return;
@@ -220,7 +220,7 @@ export async function fingerSong(id) {
   try {
     const song = await getSong(id);
     await breath();
-    const xml = songXml(song, { keep: false }); // (what the Score will read; its first open keeps the cleaned copy, as always)
+    const xml = songXml(song); // (what the Score will read: the song as stored)
     if (!xml) return null;
     await breath();
     const P = prepare(xml);

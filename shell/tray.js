@@ -17,16 +17,16 @@
 // The queue is the space's, not the page's (another tab, a reload): an import kept on this device
 // that this tab isn't showing — another tab's, or one a closed tab left — is gone on with here before
 // the queue (waiting while the other tab runs it: "Running in another tab"); a song is counted once.
-import { createImporter } from "../omr/importer.js?v=151";
-import { mount as mountReader } from "../omr/reader.js?v=151";
-import { readFlag } from "../omr/jobs.js?v=151";
-import { readQueue, writeQueue, enqueue, dropFromQueue, clearQueue } from "../omr/queue.js?v=151";
-import { ENGINE_N } from "../omr/engine.js?v=151";
-import { activeSpace, activeDb } from "../space.js?v=151";
-import { etaText } from "../omr/readerstate.js?v=151";
-import { songInfo } from "../catalog.js?v=151";
-import { listPdfIds, markConvFailed } from "../library.js?v=151";
-import { ic, esc, openOverlay, closeOverlay, overlayOpen, pageOpen } from "./chrome.js?v=151";
+import { createImporter, updateSong } from "../omr/importer.js?v=152";
+import { mount as mountReader } from "../omr/reader.js?v=152";
+import { readFlag } from "../omr/jobs.js?v=152";
+import { readQueue, writeQueue, enqueue, dropFromQueue, clearQueue } from "../omr/queue.js?v=152";
+import { ENGINE_LABEL, staleness } from "../omr/engine.js?v=152";
+import { activeSpace, activeDb } from "../space.js?v=152";
+import { etaText } from "../omr/readerstate.js?v=152";
+import { songInfo } from "../catalog.js?v=152";
+import { listPdfIds, markConvFailed } from "../library.js?v=152";
+import { ic, esc, openOverlay, closeOverlay, overlayOpen, pageOpen } from "./chrome.js?v=152";
 
 const $ = (id) => document.getElementById(id);
 const STAGE = { prep: "pages", boot: "engine", export: "MusicXML", save: "saving" };
@@ -497,12 +497,32 @@ export function mountTray({ version, spaceChanged, openSong, onChange = () => {}
         const q2 = readQueue();
         if (paused() || spaceChanged() || q2.ids[0] !== id) continue; // (something changed meanwhile)
         const force = q2.force.includes(id);
-        const skip = !info || info.k === "sample" || !pdfs.includes(id) || (info.k === "conv" && (info.eng || 0) >= ENGINE_N && !force);
+        const stale = staleness(info);
+        const skip = !info || info.k === "sample" || !pdfs.includes(id) || (info.k === "conv" && !stale && !force);
         if (skip) { dropFromQueue(id); onChange(); continue; }
+        // Only the clean-ups are newer (omr/engine.js CLEAN_N): run again from the engine output kept
+        // with the song — seconds, no engine, no Reader; none kept after all → the engine, below.
+        if (stale === "quick") {
+          writeQueue({ ...q2, ids: q2.ids.filter((x) => x !== id) });
+          cur = { id, title: info.title || "", queued: true };
+          onChange();
+          let res = null;
+          try { res = await updateSong(id); } catch (err) { console.warn("update", err); }
+          if (res) {
+            if (!forgetting.has(id)) { try { onReplaced(id); } catch (err) { console.warn("replaced", err); } }
+            songEnded(!forgetting.has(id), { ...res, replaced: true });
+            renderBar();
+            renderMini();
+            onChange();
+            continue;
+          }
+          cur = null;
+          console.info(`[convert] song ${id}: no engine output kept; reading its PDF again`);
+        }
         writeQueue({ ...q2, ids: q2.ids.filter((x) => x !== id) }); // (running: the importer's job now, not the queue's)
         const open = freshReader();
         log.length = 0;
-        log.push(`Resonate ${version} · ${new Date().toISOString()}`, navigator.userAgent, `[convert] song ${id} · engine ${ENGINE_N}`);
+        log.push(`Resonate ${version} · ${new Date().toISOString()}`, navigator.userAgent, `[convert] song ${id} · engine ${ENGINE_LABEL}`);
         drive({ name: "" }, () => imp.reprocess(id), { minimized: minimized && !open, song: { id, title: info.title || "", wasPdf: info.k === "pdf", queued: true, force } });
         return;
       }
