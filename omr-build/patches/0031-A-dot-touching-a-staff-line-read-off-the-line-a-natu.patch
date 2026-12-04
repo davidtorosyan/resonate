@@ -1,0 +1,265 @@
+From fd1d7e0b0bd350657bba63c4f4124a45da084767 Mon Sep 17 00:00:00 2001
+From: resonate <resonate@localhost>
+Date: Fri, 4 Dec 2026 06:11:12 +0000
+Subject: [PATCH] A dot touching a staff line read off the line; a natural
+ glued to a ledger stub read at an accidental's width
+
+---
+ .../omr/sheet/symbol/SymbolsBuilder.java      | 234 ++++++++++++++++++
+ 1 file changed, 234 insertions(+)
+
+diff --git a/app/src/main/java/org/audiveris/omr/sheet/symbol/SymbolsBuilder.java b/app/src/main/java/org/audiveris/omr/sheet/symbol/SymbolsBuilder.java
+index ef6a4b0ae..5e63e307d 100644
+--- a/app/src/main/java/org/audiveris/omr/sheet/symbol/SymbolsBuilder.java
++++ b/app/src/main/java/org/audiveris/omr/sheet/symbol/SymbolsBuilder.java
+@@ -204,6 +204,9 @@ public class SymbolsBuilder
+             return;
+         }
+ 
++        glyph = dotOffLine(glyph, closestStaff);
++        glyph = naturalOffLedger(glyph, closestStaff);
++
+         final Evaluation[] evals = keyedNatural(
+                 glyph,
+                 closestStaff,
+@@ -236,6 +239,237 @@ public class SymbolsBuilder
+         }
+     }
+ 
++    //------------//
++    // dotOffLine //
++    //------------//
++    /**
++     * A dot touching a staff line keeps a slab of the line once the lines are removed
++     * (a worn print: the line's edge is ragged where the dot meets it), and the glyph, taller
++     * than a dot, reads as a dot only weakly.
++     * When a small glyph's best reading is a weak dot and its top or bottom lies on a staff line,
++     * the glyph without that line's rows is tried, and kept when it reads clearly as a dot.
++     *
++     * @param glyph the glyph to evaluate
++     * @param staff the closest staff
++     * @return the glyph to evaluate: the one off the line, or the original
++     */
++    private Glyph dotOffLine (Glyph glyph,
++                              Staff staff)
++    {
++        final Rectangle box = glyph.getBounds();
++        final int interline = staff.getSpecificInterline();
++
++        if ((box.width > 0.6 * interline) || (box.height < 1.3 * box.width)
++                || (box.height > interline)) {
++            return glyph;
++        }
++
++        final Evaluation[] evals = classifier.getNaturalEvaluations(glyph, interline);
++        Evaluation best = null;
++
++        for (Evaluation eval : evals) {
++            if ((best == null) || (eval.grade > best.grade)) {
++                best = eval;
++            }
++        }
++
++        if ((best == null) || (best.shape != org.audiveris.omr.glyph.Shape.DOT_set)
++                || (best.grade >= 0.5)) {
++            return glyph;
++        }
++
++        final double xMid = box.x + (box.width / 2.0);
++        final double half = (sheet.getScale().getFore() / 2.0) + 1;
++
++        for (org.audiveris.omr.sheet.grid.LineInfo line : staff.getLines()) {
++            final double y = line.yAt(xMid);
++            final boolean onTop = Math.abs(box.y - y) <= half;
++            final boolean onBottom = Math.abs((box.y + box.height - 1) - y) <= half;
++
++            if (!onTop && !onBottom) {
++                continue;
++            }
++
++            final ij.process.ByteProcessor buf = glyph.getBuffer();
++
++            for (int r = 0; r < box.height; r++) {
++                if (Math.abs((box.y + r) - y) <= half) {
++                    for (int c = 0; c < box.width; c++) {
++                        buf.set(c, r, 255);
++                    }
++                }
++            }
++
++            final org.audiveris.omr.run.RunTable table = new org.audiveris.omr.run.RunTableFactory(
++                    org.audiveris.omr.run.Orientation.VERTICAL).createTable(buf);
++            Glyph part = null;
++
++            for (Glyph g : org.audiveris.omr.glyph.GlyphFactory.buildGlyphs(
++                    table,
++                    new java.awt.Point(box.x, box.y))) {
++                if ((part == null) || (g.getWeight() > part.getWeight())) {
++                    part = g;
++                }
++            }
++
++            if ((part == null) || (part.getHeight() < 0.6 * part.getWidth())) {
++                return glyph;
++            }
++
++            part = sheet.getGlyphIndex().registerOriginal(part);
++
++            double dot = 0;
++
++            for (Evaluation eval : classifier.getNaturalEvaluations(part, interline)) {
++                if (eval.shape == org.audiveris.omr.glyph.Shape.DOT_set) {
++                    dot = eval.grade;
++                }
++            }
++
++            if ((dot >= 0.5) && (dot > best.grade)) {
++                logger.info(
++                        "Dot off line at {},{} {} -> {}",
++                        box.x,
++                        box.y,
++                        String.format("%.2f", best.grade),
++                        String.format("%.2f", dot));
++
++                return part;
++            }
++
++            return glyph;
++        }
++
++        return glyph;
++    }
++
++    //------------------//
++    // naturalOffLedger //
++    //------------------//
++    /**
++     * A natural before a head on ledger lines can touch a ledger, and the ledger's stub between
++     * the natural and the head stays in the glyph: too wide for an accidental, it reads as nothing
++     * clear (the romance's bar 29, a B natural under two ledgers).
++     * When such a glyph, up to 1.8 interline wide, stands just left of a head whose step the key
++     * alters, its left part, an accidental's width, is tried; it is kept when it reads as a
++     * natural better than the whole did (keyedNatural then weighs it against its rival).
++     *
++     * @param glyph the glyph to evaluate
++     * @param staff the closest staff
++     * @return the glyph to evaluate: the left part, or the original
++     */
++    private Glyph naturalOffLedger (Glyph glyph,
++                                    Staff staff)
++    {
++        final org.audiveris.omr.sheet.header.StaffHeader header = staff.getHeader();
++
++        if ((header == null) || (header.key == null) || (header.key.getFifths() == null)
++                || (header.key.getFifths() == 0)) {
++            return glyph;
++        }
++
++        final Rectangle box = glyph.getBounds();
++        final int interline = staff.getSpecificInterline();
++
++        if ((box.width <= interline) || (box.width > 1.8 * interline)
++                || (box.height < 2 * interline) || (box.height > 4 * interline)) {
++            return glyph;
++        }
++
++        final int keep = (int) Math.round(0.9 * interline);
++        final double gPitch = staff.pitchPositionOf(glyph.getCenter2D());
++        org.audiveris.omr.sig.inter.HeadInter head = null;
++
++        for (Inter inter : system.getSig().inters(
++                org.audiveris.omr.sig.inter.HeadInter.class)) {
++            if ((inter.getStaff() != staff) || inter.isRemoved()) {
++                continue;
++            }
++
++            final Rectangle hb = inter.getBounds();
++            final int dx = hb.x - (box.x + keep);
++
++            if ((dx < -2) || (dx > interline) || (hb.x < box.x + (box.width / 2))) {
++                continue;
++            }
++
++            final org.audiveris.omr.sig.inter.HeadInter h =
++                    (org.audiveris.omr.sig.inter.HeadInter) inter;
++
++            if (Math.abs(h.getPitch() - gPitch) <= 1.5) {
++                if ((head == null) || (h.getGrade() > head.getGrade())) {
++                    head = h;
++                }
++            }
++        }
++
++        if (head == null) {
++            return glyph;
++        }
++
++        final int keyAlter = org.audiveris.omr.sig.inter.KeyInter.getAlterFor(
++                org.audiveris.omr.sig.inter.ClefInter.noteStepOf(header.clef, head.getIntegerPitch()),
++                header.key.getFifths());
++
++        if (keyAlter == 0) {
++            return glyph;
++        }
++
++        final double before = naturalGrade(glyph, interline);
++        final ij.process.ByteProcessor buf = glyph.getBuffer();
++
++        for (int r = 0; r < box.height; r++) {
++            for (int c = keep; c < box.width; c++) {
++                buf.set(c, r, 255);
++            }
++        }
++
++        final org.audiveris.omr.run.RunTable table = new org.audiveris.omr.run.RunTableFactory(
++                org.audiveris.omr.run.Orientation.VERTICAL).createTable(buf);
++        Glyph part = null;
++
++        for (Glyph g : org.audiveris.omr.glyph.GlyphFactory.buildGlyphs(
++                table,
++                new java.awt.Point(box.x, box.y))) {
++            if ((part == null) || (g.getWeight() > part.getWeight())) {
++                part = g;
++            }
++        }
++
++        if ((part == null) || (part.getHeight() < 2 * interline)) {
++            return glyph;
++        }
++
++        part = sheet.getGlyphIndex().registerOriginal(part);
++
++        final double after = naturalGrade(part, interline);
++
++        if ((after >= 0.3) && (after > before)) {
++            logger.info(
++                    "Natural off ledger at {},{} {} -> {}",
++                    box.x,
++                    box.y,
++                    String.format("%.2f", before),
++                    String.format("%.2f", after));
++
++            return part;
++        }
++
++        return glyph;
++    }
++
++    private double naturalGrade (Glyph glyph,
++                                 int interline)
++    {
++        for (Evaluation eval : classifier.getNaturalEvaluations(glyph, interline)) {
++            if (eval.shape == org.audiveris.omr.glyph.Shape.NATURAL) {
++                return eval.grade;
++            }
++        }
++
++        return 0;
++    }
++
+     //------------------//
+     // getSymbolsGlyphs //
+     //------------------//
+-- 
+2.43.0
+

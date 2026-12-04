@@ -154,7 +154,20 @@ The owner (Dec 4): finish the romance before moving on.
 - Romance: bars 1, 5 and 12 now as printed; bar 47's right hand now E♮ (the C7 bar), as printed. Bar 25's right hand gains part of its second chord, still wrong.
 - 9 songs: unchanged bar for bar (`cmp.py` against `acc/e4`, engine 28). During the work, Stumblin' In bar 20's last chord came out A3–C4–E4, as printed (was B3–E4). The 3-interline limit took that back: its ledger is 3.9 interlines wide.
 
-Still wrong in the romance (52 of 56 bars right):
-- Bar 2: the clef change is read as a chord; a black head and a void head share one stem.
-- Bars 19 and 51: the D♮5 eighth's stem is broken by a gap wider than a staff space, and the flag's stroke on the right is taken for the stem.
-- Bar 25: the right hand's chords above the staff; the ledgers fuse into the heads.
+That count was wrong: bars 26–56 hadn't been checked bar by bar. Checked against the PDF, 16 of 56 bars were still wrong after engine 30 (Engine 31 below).
+
+### Engine 31: dots and naturals the worn print glued to lines (2026-12-04, patch 0031, v157)
+
+- **Dots touching a staff line** (bars 29, 39, 41). The worn line's ragged edge stays in the dot's glyph once the lines are removed: 10×16 px, DOT 0.2, too weak to hold. `SymbolsBuilder.dotOffLine`: a small glyph (≤ 0.6 interline wide, ≥ 1.3× as tall as wide, ≤ 1 interline tall) whose best reading is a dot under 0.5, its top or bottom within half a line's thickness + 1 of a staff line, is tried without that line's rows; the off-line glyph is kept when it reads as a dot at ≥ 0.5. Bar 29's right-hand E♭ chord, bar 39's G2 and bar 41's C5 are dotted again.
+- **A natural glued to a ledger stub** (bar 29's B♮1, two ledgers under the staff). The ledger's stub between the natural and the head stays in the glyph: 33 px wide, read as a weak sharp. `naturalOffLedger`: a glyph 1–1.8 interline wide, 2–4 tall, just left of a head (within 1.5 steps) whose step the key alters, tried at its left 0.9 interline; kept when it reads more as a natural (0.13 → 0.98), and 0029 then weighs it against its rival.
+- 9 songs: unchanged bar for bar (`cmp.py` against `acc/g1`).
+- Tried and dropped: `gapHigh` 1.5 for stems (bars 17, 45, 49's broken stems) broke Killing bars 6, 7 and 52.
+
+Still wrong in the romance, 13 of 56 bars (77% right):
+- Bar 2: the clef change is read as a chord.
+- Bars 17 and 45, the left hand's low notes (E♮1 + E♮2, B♮1): the first ledger under the staff is worn to a 10–15 px stub, shorter than any ledger candidate, and the next fuses with the hollow head, so the chain and the heads are never built.
+- Bars 17, 19, 49, 51: stems broken by gaps wider than a staff space (bar 17's G4, bar 49's D♭5, the D♮5 eighths).
+- Bars 25, 48, 49: the right hand's chords above the staff; the ledgers fuse into the heads.
+- Bar 27: a half-note chord F4 A♭4 C5 F5, four hollow heads fused into one column, read as F4 D5 F5.
+- Bar 55: a beam lying on a staff line is missed and its end read as a head (a phantom A♭4 with the G3).
+- Bars 46, 48, 52, 56: the right hand's eighths in bar 46, bar 48's left-hand rhythm, bar 52's first chord and an extra voice, bar 56's 8va bassa line.
