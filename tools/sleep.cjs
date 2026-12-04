@@ -113,6 +113,7 @@ function instrument() {
 
 let browser;
 async function page(seed = {}) {
+  seed = { "resonate.sing.ear": "off", ...seed }; // Sing's Listen (#listen) shows with Ear off (v133: Ear is the lab)
   const ctx = await browser.newContext({ viewport: { width: 393, height: 852 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
   await ctx.route('**/*.supabase.co/**', (r) => r.abort());
   await ctx.addInitScript((seed) => {

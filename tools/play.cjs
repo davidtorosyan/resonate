@@ -555,7 +555,8 @@ async function runSize(browser, w, h, list) {
     if (want) ok(views.join() === want, `${tag0} ${name}: views ${views} ≠ ${want}`);
     ok(handsShown === views.length > 1, `${tag0} ${name}: hands menu shown ${handsShown} with ${views.length} views`);
     const L = { score: "Full score", both: "Both hands", rh: "Right hand", lh: "Left hand", melody: "Melody" };
-    ok(labels.every((l) => { const [v, t] = l.split("="); return L[v] === t; }), `${tag0} ${name}: hands labels ${labels}`);
+    // the menu's other groups (Repeats v144, Key v145) are their suites' (repeatlyrics, scorekey)
+    ok(labels.filter((l) => !/^(order|key|keyto):/.test(l)).every((l) => { const [v, t] = l.split("="); return L[v] === t; }), `${tag0} ${name}: hands labels ${labels}`);
     await openView(page, "both");
   }
 

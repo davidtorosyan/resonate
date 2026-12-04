@@ -45,7 +45,7 @@
 const { chromium } = require('playwright');
 const fs = require('fs');
 const path = require('path');
-const { ok, done } = require('./lib/check.cjs');
+const { ok, skip, done } = require('./lib/check.cjs');
 const { BASE } = require('./lib/paths.cjs');
 const { SINGER } = require('./lib/earsinger.cjs');
 const sleep = (t) => new Promise((r) => setTimeout(r, t));
@@ -1021,6 +1021,9 @@ async function shell(browser, dev) {
 }
 
 (async () => {
+  // Since v132 Ear shows only the lab (CLAUDE.md "Guided practice"): this suite drives the Line / Beats /
+  // Notes UI it hid (the dock's ▶ Hear, the tabs…). Its judgments stay covered by earcases.mjs; EAR_OLD=1 runs it.
+  if (!process.env.EAR_OLD) { skip('the pre-lab Ear UI (Sing shows the lab since v132; EAR_OLD=1 runs it)'); return done(); }
   const browser = await chromium.launch({ args: ARGS });
   if (!ONLY || ONLY === 'page') await singPage(browser);
   if (!ONLY || ONLY === 'phone') await shell(browser, 'phone');
