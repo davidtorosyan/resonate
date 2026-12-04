@@ -13,7 +13,10 @@
 // Its own module, apart from omr.js: the song list reads it without loading the engine's page side.
 //   19  patches 0016–0019 (Nov 21)
 //   20  OCR language found per book — Russian lyrics (v143; the Audiveris build unchanged)
-export const ENGINE_N = 20;
+//   21  patch 0020: a stem's flags counted in the image (Killing Me Softly's 16ths, v153)
+export const ENGINE_N = 21;
+// The minor counts the clean-ups' versions on its own (a new major doesn't reset it): v21.1 = engine
+// 21 with the clean-ups of v152.
 //   1  the first minor kept (v152): every clean-up up to v151's, extras.js's text, at conversion only
 export const CLEAN_N = 1;
 

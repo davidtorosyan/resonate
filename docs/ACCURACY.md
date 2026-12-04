@@ -87,3 +87,25 @@ What's left, per rendering:
 - Bars 10, 32, 34, 42, 44: one each.
 
 The Java patch (a rest drawn over a stem-linked flag goes; SigReducer `checkRestsOnFlags` in AdapterForLinks) fixed the rest but left the flag an eighth, and the clean-up covers both. It changed nothing in the other 8 songs, and it is not in the build.
+
+### Engine 21: the flags counted in the image (2026-12-04, patch 0020, v153)
+
+The owner's rule (CLAUDE.md "Conversion fixes go in the engine"): the misread itself goes into the engine. Most of v151's misreads were 16ths whose two flags, drawn inside the staff, are left in pieces once the staff lines go. The classifier reads them as one flag, as two competing flags (FLAG_1 and FLAG_2 on one stem), as a thin quarter rest against the stem, or as nothing. Patch 0020's `FlagCounter` (after SYMBOLS' symbols, per system) counts the flags on vertical lines right of every beam-less stem of black heads (CLAUDE.md "In-browser OMR", 0020).
+
+Wrong bars over the 16 renderings, the engine alone:
+- Engine 19: 174.
+- Engine 21: 84. No bar newly wrong, and the other 8 songs are unchanged bar for bar (`cmp.py` against `acc/r19`).
+
+With the clean-ups on top: 22 → 16. Of v151's clean-ups, `doubleDotFigures` now fires on 3 renderings instead of about 60.
+
+Still the clean-ups' (to be moved into the engine):
+- `sharedHeadOverruns` (bars 37 and 67: an up-stem eighth's flag lost on heads shared with a down stem).
+- `orphanBeamEnds` (bar 6).
+- `doubleDotFigures`'s remainder.
+
+The engine's tries on the way:
+- Counting one flag: a quarter beside other ink read as an eighth.
+- Tie arcs beside an eighth's flag read as a second flag. Two flags must now be an interline apart and parallel near the stem.
+- A flag starting on a staff line was missed: the first flag may begin 2.2 interlines from the stem's end.
+- A kept low-grade flag was lost at export: a kept flag is graded 0.7 at least.
+

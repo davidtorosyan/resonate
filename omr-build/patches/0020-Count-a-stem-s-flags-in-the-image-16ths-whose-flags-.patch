@@ -1,0 +1,543 @@
+From 6eadad0638c337463efd784a46aafb0f30c2151f Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Fri, 4 Dec 2026 02:30:59 +0000
+Subject: [PATCH] Count a stem's flags in the image: 16ths whose flags cross
+ the staff lines
+
+A flag drawn inside the staff is left in pieces once the staff lines are
+removed; the classifier reads them as one flag, as two competing flags, as
+a thin quarter rest against the stem, or as nothing (Killing Me Softly's
+left hand: a 16th after a double-dotted quarter read as an eighth or a
+quarter, the bar overfilled or short). FlagCounter (after the symbols of a
+system) counts the flags on vertical lines just right of each beam-less
+stem of black heads; two or more, seen on three lines, an interline apart
+and parallel near the stem: the stem keeps that candidate (or gets a new
+flag), its other flags and a rest lying on them go.
+---
+ .../omr/sheet/symbol/FlagCounter.java         | 499 ++++++++++++++++++
+ .../omr/sheet/symbol/SymbolsStep.java         |   3 +
+ 2 files changed, 502 insertions(+)
+ create mode 100644 app/src/main/java/org/audiveris/omr/sheet/symbol/FlagCounter.java
+
+diff --git a/app/src/main/java/org/audiveris/omr/sheet/symbol/FlagCounter.java b/app/src/main/java/org/audiveris/omr/sheet/symbol/FlagCounter.java
+new file mode 100644
+index 000000000..def608704
+--- /dev/null
++++ b/app/src/main/java/org/audiveris/omr/sheet/symbol/FlagCounter.java
+@@ -0,0 +1,499 @@
++//------------------------------------------------------------------------------------------------//
++//                                                                                                //
++//                                     F l a g C o u n t e r                                      //
++//                                                                                                //
++//------------------------------------------------------------------------------------------------//
++// <editor-fold defaultstate="collapsed" desc="hdr">
++//
++//  Copyright © Audiveris 2026. All rights reserved.
++//
++//  This program is free software: you can redistribute it and/or modify it under the terms of the
++//  GNU Affero General Public License as published by the Free Software Foundation, either version
++//  3 of the License, or (at your option) any later version.
++//
++//  This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY;
++//  without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
++//  See the GNU Affero General Public License for more details.
++//
++//  You should have received a copy of the GNU Affero General Public License along with this
++//  program.  If not, see <http://www.gnu.org/licenses/>.
++//------------------------------------------------------------------------------------------------//
++// </editor-fold>
++package org.audiveris.omr.sheet.symbol;
++
++import org.audiveris.omr.glyph.Shape;
++import org.audiveris.omr.sheet.Picture;
++import org.audiveris.omr.sheet.Scale;
++import org.audiveris.omr.sheet.Staff;
++import org.audiveris.omr.sheet.SystemInfo;
++import org.audiveris.omr.sheet.grid.LineInfo;
++import org.audiveris.omr.sig.SIGraph;
++import org.audiveris.omr.sig.inter.AbstractFlagInter;
++import org.audiveris.omr.sig.inter.FlagInter;
++import org.audiveris.omr.sig.inter.HeadInter;
++import org.audiveris.omr.sig.inter.Inter;
++import org.audiveris.omr.sig.inter.LedgerInter;
++import org.audiveris.omr.sig.inter.RestInter;
++import org.audiveris.omr.sig.inter.StemInter;
++import org.audiveris.omr.sig.relation.FlagStemRelation;
++import org.audiveris.omr.sig.relation.Relation;
++
++import org.slf4j.Logger;
++import org.slf4j.LoggerFactory;
++
++import java.awt.Rectangle;
++import java.awt.geom.Point2D;
++import java.util.ArrayList;
++import java.util.List;
++import java.util.Set;
++
++import ij.process.ByteProcessor;
++
++/**
++ * Class <code>FlagCounter</code> counts the flags at the free end of each beam-less stem of
++ * black heads directly in the binary image, and makes the stem's flags agree with that count.
++ * <p>
++ * A flag drawn inside the staff crosses the staff lines: once they are removed it is left in
++ * pieces, which the classifier reads as a single flag, as two competing flags (FLAG_1 and FLAG_2
++ * on one stem), as a thin quarter rest against the stem, or as nothing — Killing Me Softly's left
++ * hand: a 16th after a double-dotted quarter, read as an eighth or a quarter on most renderings,
++ * the bar then overfilled or short.
++ * <p>
++ * The count is read on vertical lines 0.3 to 0.9 interline right of the stem (a stem down's flags
++ * hang to its right too), from the free end towards the heads: each flag crosses such a line once,
++ * as a thin dark run; runs within a staff line or a ledger aren't counted. Only two flags or more
++ * are judged (one flag can't be told from other ink beside a stem): the count must be seen on at
++ * least three lines, and its first two flags must stay an interline apart (0.85–1.15) and parallel
++ * on the lines nearest the stem — a tie or slur arc beside an eighth's flag converges on it.
++ * Then the stem keeps the candidate flag of that count (graded 0.7 at least: the count is now
++ * read from the image) or gets a new one, its other flags and a rest lying on them are removed.
++ * Logged "Flag count N on stem#…". With -Dflagcounter.debug=x,y the reasons for a stem near
++ * (x, y) are logged.
++ *
++ * @author Resonate
++ */
++public class FlagCounter
++{
++    //~ Static fields/initializers -----------------------------------------------------------------
++
++    private static final Logger logger = LoggerFactory.getLogger(FlagCounter.class);
++
++    //~ Instance fields ----------------------------------------------------------------------------
++
++    private final SystemInfo system;
++
++    private final SIGraph sig;
++
++    private final ByteProcessor buf;
++
++    private final int il;
++
++    //~ Constructors -------------------------------------------------------------------------------
++
++    public FlagCounter (SystemInfo system)
++    {
++        this.system = system;
++        this.sig = system.getSig();
++        this.buf = system.getSheet().getPicture().getSource(Picture.SourceKey.BINARY);
++        final Scale scale = system.getSheet().getScale();
++        this.il = scale.getInterline();
++    }
++
++    //~ Methods ------------------------------------------------------------------------------------
++
++    public void process ()
++    {
++        if (buf == null) {
++            return;
++        }
++
++        final List<Inter> stems = sig.inters(StemInter.class);
++        final List<Inter> heads = sig.inters(HeadInter.class);
++        final List<Inter> ledgers = sig.inters(LedgerInter.class);
++        final List<Inter> rests = sig.inters(RestInter.class);
++
++        for (Inter inter : stems) {
++            final StemInter stem = (StemInter) inter;
++
++            try {
++                check(stem, stems, heads, ledgers, rests);
++            } catch (Throwable ex) {
++                logger.debug("FlagCounter error on {}: {}", stem, ex.toString());
++            }
++        }
++    }
++
++    private static final int[] DBG = parseDbg();
++
++    private static int[] parseDbg ()
++    {
++        final String v = System.getProperty("flagcounter.debug");
++        if (v == null) {
++            return null;
++        }
++        final String[] p = v.split(",");
++        return new int[]{Integer.parseInt(p[0].trim()), Integer.parseInt(p[1].trim())};
++    }
++
++    private boolean dbg (StemInter stem)
++    {
++        if (DBG == null) {
++            return false;
++        }
++        final Rectangle b = stem.getBounds();
++        return Math.abs(b.x - DBG[0]) < 30 && DBG[1] >= b.y - 30 && DBG[1] <= b.y + b.height + 30;
++    }
++
++    private void why (StemInter stem,
++                      String reason)
++    {
++        if (dbg(stem)) {
++            logger.info("FlagCounter stem#{} {} : {}", stem.getId(), stem.getBounds(), reason);
++        }
++    }
++
++    private void check (StemInter stem,
++                        List<Inter> stems,
++                        List<Inter> heads,
++                        List<Inter> ledgers,
++                        List<Inter> rests)
++    {
++        if (stem.isRemoved() || stem.isGraceStem() || !stem.getBeams().isEmpty()) {
++            { why(stem, "removed/grace/beams"); return; }
++        }
++
++        final Set<HeadInter> hs = stem.getHeads();
++
++        if (hs.isEmpty()) {
++            { why(stem, "no heads"); return; }
++        }
++
++        for (HeadInter h : hs) {
++            if (h.getShape() != Shape.NOTEHEAD_BLACK) {
++                { why(stem, "head shape"); return; }
++            }
++        }
++
++        final int dir = stem.computeDirection(); // -1: up, +1: down
++
++        if (dir == 0) {
++            { why(stem, "dir 0"); return; }
++        }
++
++        final boolean up = dir < 0;
++        final Rectangle sb = stem.getBounds();
++        final int yFree = up ? sb.y : (sb.y + sb.height - 1);
++        int headEdge = up ? Integer.MAX_VALUE : Integer.MIN_VALUE;
++
++        for (HeadInter h : hs) {
++            final Rectangle hb = h.getBounds();
++            headEdge = up ? Math.min(headEdge, hb.y) : Math.max(headEdge, hb.y + hb.height - 1);
++        }
++
++        final int span = up ? (headEdge - yFree) : (yFree - headEdge);
++        final int len = Math.min((int) Math.round(3.2 * il), span - (il / 2));
++
++        if (len < il) {
++            { why(stem, "len<il"); return; }
++        }
++
++        final int right = sb.x + sb.width;
++        final int x0 = right + (int) Math.round(0.3 * il);
++        final int x1 = right + (int) Math.round(0.9 * il);
++        final int yA = up ? yFree : (yFree - len + 1);
++        final int yB = up ? (yFree + len - 1) : yFree;
++        final Rectangle region = new Rectangle(x0, yA, x1 - x0 + 1, yB - yA + 1);
++
++        // Nothing else there that is ink of its own: another head or another stem
++        for (Inter h : heads) {
++            if (!hs.contains(h) && !h.isRemoved() && h.getBounds().intersects(region)) {
++                { why(stem, "other head"); return; }
++            }
++        }
++
++        for (Inter s : stems) {
++            if (s != stem && !s.isRemoved() && s.getBounds().intersects(region)) {
++                { why(stem, "other stem"); return; }
++            }
++        }
++
++        // Staff lines and ledgers crossing the region: their rows are not flags
++        final List<int[]> bands = new ArrayList<>();
++        final int xm = (x0 + x1) / 2;
++
++        for (Staff staff : system.getStaves()) {
++            if (staff.isTablature()) {
++                continue;
++            }
++
++            for (LineInfo line : staff.getLines()) {
++                final double y = line.yAt(xm);
++                final double t = line.getThickness();
++                bands.add(new int[]{(int) Math.floor(y - t / 2 - 1), (int) Math.ceil(y + t / 2 + 1)});
++            }
++        }
++
++        for (Inter l : ledgers) {
++            final Rectangle lb = l.getBounds();
++
++            if (!l.isRemoved() && lb.intersects(region)) {
++                bands.add(new int[]{lb.y - 1, lb.y + lb.height});
++            }
++        }
++
++        // Count per column, the count must be seen on several columns. Flags are parallel: with
++        // two or more, the distance between the first two stays the same from column to column
++        // (a tie or slur arc beside a single flag converges on it instead).
++        final int[] seen = new int[6];
++        final List<List<Double>> gaps = new ArrayList<>();
++
++        for (int c = 0; c < seen.length; c++) {
++            gaps.add(new ArrayList<>());
++        }
++
++        for (int x = x0; x <= x1; x++) {
++            final List<int[]> kept = new ArrayList<>();
++            final int c = countRuns(x, yA, yB, up, bands, kept);
++
++            if (c > 0 && c < seen.length) {
++                seen[c]++;
++
++                if (c >= 2) {
++                    gaps.get(c).add(Math.abs((kept.get(1)[0] + kept.get(1)[1]) / 2.0
++                            - (kept.get(0)[0] + kept.get(0)[1]) / 2.0));
++                }
++            }
++        }
++
++        int n = 0;
++
++        for (int c = seen.length - 1; c >= 1; c--) {
++            if (seen[c] < 3) {
++                continue;
++            }
++
++            if (c >= 2) {
++                final List<Double> all = gaps.get(c); // columns from the stem out
++                final List<Double> g = all.subList(0, Math.max(Math.min(3, all.size()),
++                        (int) Math.ceil(0.5 * all.size())));
++                double lo = Double.MAX_VALUE, hi = 0;
++
++                for (double v : g) {
++                    lo = Math.min(lo, v);
++                    hi = Math.max(hi, v);
++                }
++
++                // Flags of one stem are an interline apart and parallel; an arc beside one
++                // converges on it
++                if (lo < 0.85 * il || hi > 1.15 * il || hi - lo > Math.max(1.0, 0.08 * il)) {
++                    continue;
++                }
++            }
++
++            n = c;
++            break;
++        }
++
++        if (dbg(stem)) {
++            logger.info("FlagCounter stem#{} seen {} gaps {} region {}", stem.getId(),
++                    java.util.Arrays.toString(seen), gaps, region);
++            final Rectangle near = new Rectangle(region);
++            near.grow(3 * il, 3 * il);
++            for (Inter r : rests) {
++                if (r.getBounds().intersects(near)) {
++                    logger.info("FlagCounter   rest#{} {} {} grade {}", r.getId(), r.getShape(),
++                            r.getBounds(), r.getGrade());
++                }
++            }
++        }
++
++        if (n < 2 || n > 4) {
++            { why(stem, "n<2/>4"); return; }
++        }
++
++        // Where the flags are: from the stem's edge to the farthest column read
++        final Rectangle area = new Rectangle(right, yA, x1 - right + 1, yB - yA + 1);
++
++        // What the stem has already: one candidate or several competing (FLAG_1 and FLAG_2…)
++        final List<AbstractFlagInter> flags = new ArrayList<>();
++        AbstractFlagInter match = null;
++        int best = 0;
++
++        for (Relation rel : sig.getRelations(stem, FlagStemRelation.class)) {
++            final Inter f = sig.getEdgeSource(rel);
++
++            if (f instanceof AbstractFlagInter flag && !flag.isRemoved()) {
++                if (flag.getShape().isSmallFlag()) {
++                    { why(stem, "small flag"); return; }
++                }
++
++                flags.add(flag);
++                best = Math.max(best, flag.getValue());
++
++                if (flag.getValue() == n && match == null) {
++                    match = flag;
++                }
++            }
++        }
++
++        if (best > n) {
++            { why(stem, "more flags than counted: " + best); return; }
++        }
++
++        if (match != null && flags.size() == 1 && match.getGrade() >= 0.7 && !restOn(area, rests)) {
++            { why(stem, "already " + n); return; }
++        }
++
++        // A rest lying on those flags was read from them
++        int restsGone = 0;
++
++        for (Inter r : rests) {
++            if (restOn(area, r)) {
++                r.remove();
++                restsGone++;
++            }
++        }
++
++        for (AbstractFlagInter flag : flags) {
++            if (flag != match) {
++                flag.remove();
++            }
++        }
++
++        if (match != null) {
++            // its count is now read from the image: as sure as a flag this class adds
++            if (match.getGrade() < 0.7) {
++                match.setGrade(0.7);
++            }
++
++            logger.info("Flag count {} on stem#{} at ({},{}) kept, {} other flag(s), {} rest(s) removed",
++                    n, stem.getId(), sb.x, yFree, flags.size() - 1, restsGone);
++
++            return;
++        }
++
++        final int existing = best;
++
++        final Shape shape = shapeOf(n, up);
++        final FlagInter flag = new FlagInter(null, shape, 0.7);
++        flag.setBounds(new Rectangle(area));
++        flag.setStaff(stem.getStaff());
++        sig.addVertex(flag);
++
++        final FlagStemRelation rel = new FlagStemRelation();
++        rel.setInOutGaps(0, 0, system.getProfile());
++        rel.setExtensionPoint(new Point2D.Double(sb.x + sb.width / 2.0, yFree));
++        sig.addEdge(flag, stem, rel);
++
++        logger.info(
++                "Flag count {} on stem#{} at ({},{}) — had {}",
++                n,
++                stem.getId(),
++                sb.x,
++                yFree,
++                existing);
++    }
++
++    private static boolean restOn (Rectangle region,
++                                   List<Inter> rests)
++    {
++        for (Inter r : rests) {
++            if (restOn(region, r)) {
++                return true;
++            }
++        }
++
++        return false;
++    }
++
++    // A rest at least half inside the region
++    private static boolean restOn (Rectangle region,
++                                   Inter r)
++    {
++        if (r.isRemoved() || !r.getBounds().intersects(region)) {
++            return false;
++        }
++
++        final Rectangle b = r.getBounds();
++        final Rectangle i = b.intersection(region);
++
++        return i.width * i.height * 2 >= b.width * b.height;
++    }
++
++    // Thin dark runs on column x between yA and yB that are no staff line nor ledger, the first
++    // one near the free end, each run no thicker than ~0.45 interline.
++    private int countRuns (int x,
++                           int yA,
++                           int yB,
++                           boolean up,
++                           List<int[]> bands,
++                           List<int[]> kept)
++    {
++        if (x < 0 || x >= buf.getWidth()) {
++            return 0;
++        }
++
++        final List<int[]> runs = new ArrayList<>();
++        int start = -1;
++
++        for (int y = Math.max(0, yA); y <= Math.min(buf.getHeight() - 1, yB + 1); y++) {
++            final boolean dark = (y <= yB) && (buf.get(x, y) == 0);
++
++            if (dark && start < 0) {
++                start = y;
++            } else if (!dark && start >= 0) {
++                runs.add(new int[]{start, y - 1});
++                start = -1;
++            }
++        }
++
++        final int maxThick = (int) Math.round(0.45 * il);
++        for (int[] r : runs) {
++            boolean line = false;
++
++            for (int[] b : bands) {
++                if (r[0] >= b[0] && r[1] <= b[1]) {
++                    line = true;
++                    break;
++                }
++            }
++
++            if (line) {
++                continue;
++            }
++
++            if (r[1] - r[0] + 1 > maxThick) {
++                kept.clear();
++                return 0; // something solid: not flags
++            }
++
++            kept.add(r);
++        }
++
++        if (kept.isEmpty()) {
++            return 0;
++        }
++
++        // The first flag starts near the free end
++        final int[] first = up ? kept.get(0) : kept.get(kept.size() - 1);
++        final int fromFree = up ? (first[0] - yA) : (yB - first[1]);
++
++        if (fromFree > (int) Math.round(2.2 * il)) {
++            kept.clear();
++            return 0;
++        }
++
++        return kept.size();
++    }
++
++    private static Shape shapeOf (int n,
++                                  boolean up)
++    {
++        return switch (n) {
++            case 1 -> up ? Shape.FLAG_1 : Shape.FLAG_1_DOWN;
++            case 2 -> up ? Shape.FLAG_2 : Shape.FLAG_2_DOWN;
++            case 3 -> up ? Shape.FLAG_3 : Shape.FLAG_3_DOWN;
++            default -> up ? Shape.FLAG_4 : Shape.FLAG_4_DOWN;
++        };
++    }
++}
+diff --git a/app/src/main/java/org/audiveris/omr/sheet/symbol/SymbolsStep.java b/app/src/main/java/org/audiveris/omr/sheet/symbol/SymbolsStep.java
+index 6b19ded75..bb6be6f69 100644
+--- a/app/src/main/java/org/audiveris/omr/sheet/symbol/SymbolsStep.java
++++ b/app/src/main/java/org/audiveris/omr/sheet/symbol/SymbolsStep.java
+@@ -123,6 +123,9 @@ public class SymbolsStep
+         watch.start("buildSymbols");
+         new SymbolsBuilder(system, factory).buildSymbols(context.optionalsMap);
+ 
++        watch.start("countFlags");
++        new FlagCounter(system).process();
++
+         // Allocate rest-based chords
+         watch.start("buildRestChords");
+         new ChordsBuilder(system).buildRestChords();
+-- 
+2.43.0
+
