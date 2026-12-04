@@ -10,6 +10,7 @@
 //   const records = await OmrOcr.recognize({ gray, width, height, lang, psm, dpi, stats });
 
 const OEM_TESSERACT_ONLY = 0;
+const OEM_LSTM_ONLY = 1;
 const RIL_TEXTLINE = 2, RIL_WORD = 3, RIL_SYMBOL = 4;
 
 let config = { coreDir: 'tesseract', tessdataPath: 'tessdata' };
@@ -48,8 +49,9 @@ function simdSupported() {
   } catch { return false; }
 }
 
-async function getApi(langSpec) {
-  if (apis.has(langSpec)) return apis.get(langSpec);
+async function getApi(langSpec, oem = OEM_TESSERACT_ONLY) {
+  const key = oem === OEM_TESSERACT_ONLY ? langSpec : `${langSpec}#${oem}`;
+  if (apis.has(key)) return apis.get(key);
   const TessModule = await loadModule();
   try { TessModule.FS.mkdir('/tessdata'); } catch {}
   for (const lang of langSpec.split('+')) {
@@ -59,8 +61,8 @@ async function getApi(langSpec) {
     if (!exists) TessModule.FS.writeFile(path, await fetchTraineddata(lang));
   }
   const api = new TessModule.TessBaseAPI();
-  if (api.Init('/tessdata', langSpec, OEM_TESSERACT_ONLY) !== 0) throw new Error(`Tesseract Init failed for ${langSpec}`);
-  apis.set(langSpec, api);
+  if (api.Init('/tessdata', langSpec, oem) !== 0) throw new Error(`Tesseract Init failed for ${langSpec}`);
+  apis.set(key, api);
   return api;
 }
 
@@ -71,7 +73,7 @@ const enc = (s) => encodeURIComponent(s ?? '');
 // aren't (omr-worker.js tells the book's language from it).
 const LETTER_WORD = /^[«"'(„“]?\p{L}{2,}[.,!?:;»"')”]*$/u;
 
-async function recognize({ gray, width, height, lang, psm, dpi, stats = false }) {
+async function recognize({ gray, width, height, lang, psm, dpi, stats = false, lstm = false }) {
   // gray: Uint8Array or ArrayBuffer, width*height bytes
   const TessModule = await loadModule();
   const api = await getApi(lang);
@@ -121,10 +123,95 @@ async function recognize({ gray, width, height, lang, psm, dpi, stats = false })
       out.push(['S', s.x0, s.y0, s.x1 - s.x0, s.y1 - s.y0, enc(it.GetUTF8Text(RIL_SYMBOL))].join('\t'));
     } while (it.Next(nextLevel));
     TessModule.destroy(it);
+    if (lstm) await spellFromLstm(TessModule, out, { ptr, width, height, lang, psm, dpi });
     return out.join('\n');
   } finally {
     api.Clear();
     TessModule._free(ptr);
+  }
+}
+
+// The words' spelling from a second reading by Tesseract's LSTM engine. The legacy engine is
+// the one Audiveris needs (the words' font attributes — bold, italic, size — tell lyrics from
+// directions), but it confuses letters of one shape: Cyrillic "л" read as "п" ("бе-пой" for
+// "бе-лой"), "мя" as "мз", "чал" as "чая". The LSTM engine reads those letters well and the rest
+// worse (hyphens as dashes, stray marks as letters), so only a word it reads in the same place
+// with the same shape is taken: its box overlapping the legacy word's (≥ ½ of their union), the
+// same number of characters, the same characters where they aren't letters — only letters
+// differ. Boxes, font attributes and the symbols' boxes stay the legacy engine's; the symbols
+// take the new letters one by one (only where there's one symbol per character).
+const LETTER = /\p{L}/u;
+let lastSpell = [];
+async function spellFromLstm(TessModule, out, { ptr, width, height, lang, psm, dpi }) {
+  lastSpell = [];
+  let api;
+  try { api = await getApi(lang, OEM_LSTM_ONLY); } catch { return; } // no LSTM model in this data
+  const words = [];
+  try {
+    api.SetImage(ptr, width, height, 1, width);
+    if (dpi !== -1) api.SetSourceResolution(dpi);
+    api.SetPageSegMode(psm);
+    if (api.Recognize(null) !== 0) return;
+    const it = api.GetIterator();
+    if (!it) return;
+    do {
+      if (it.Empty(RIL_WORD)) continue;
+      const b = it.getBoundingBox(RIL_WORD);
+      words.push({ x0: b.x0, y0: b.y0, x1: b.x1, y1: b.y1, text: (it.GetUTF8Text(RIL_WORD) || '').trim() });
+    } while (it.Next(RIL_WORD));
+    TessModule.destroy(it);
+  } finally {
+    api.Clear();
+  }
+  for (let i = 0; i < out.length; i++) {
+    if (out[i][0] !== 'W') continue;
+    const f = out[i].split('\t');
+    const text = decodeURIComponent(f[f.length - 1]).trim();
+    const chars = [...text];
+    if (!chars.some((c) => LETTER.test(c))) continue;
+    const x0 = +f[1], y0 = +f[2], x1 = x0 + +f[3], y1 = y0 + +f[4];
+    let best = null, bestIou = 0.5;
+    for (const w of words) {
+      const ix = Math.min(x1, w.x1) - Math.max(x0, w.x0), iy = Math.min(y1, w.y1) - Math.max(y0, w.y0);
+      if (ix <= 0 || iy <= 0) continue;
+      const inter = ix * iy;
+      const iou = inter / ((x1 - x0) * (y1 - y0) + (w.x1 - w.x0) * (w.y1 - w.y0) - inter);
+      if (iou >= bestIou) { best = w; bestIou = iou; }
+    }
+    if (!best || best.text === text) continue;
+    // the letters between the marks around them ("'лой" and "пой": "лой" and "пой")
+    const core = (cs) => {
+      let a = 0, b = cs.length;
+      while (a < b && !LETTER.test(cs[a])) a++;
+      while (b > a && !LETTER.test(cs[b - 1])) b--;
+      return [a, b];
+    };
+    const other = [...best.text];
+    const [a, b] = core(chars), [c, d] = core(other);
+    // one letter alone ("и", "Ь") is too little to go by; a word keeps its length
+    if (b - a < 2 || b - a !== d - c) continue;
+    const alt = chars.slice();
+    let same = true;
+    for (let k = 0; k < b - a; k++) {
+      const x = chars[a + k], y = other[c + k];
+      if (LETTER.test(x) !== LETTER.test(y) || (!LETTER.test(x) && x !== y)) { same = false; break; }
+      // the LSTM reads a worn "а" / "е" as "ё" (lyrics rarely print it): "да" → "дё", "вал" → "вёл"
+      if (/[ёЁ]/.test(y) && !/[ёЁ]/.test(x)) { same = false; break; }
+      alt[a + k] = y;
+    }
+    if (!same || alt.join('') === text) continue;
+    // its symbols: the S records after it, up to the next word or line
+    const syms = [];
+    for (let j = i + 1; j < out.length && out[j][0] === 'S'; j++) syms.push(j);
+    if (syms.length !== chars.length) continue;
+    f[f.length - 1] = enc(alt.join(''));
+    out[i] = f.join('\t');
+    syms.forEach((j, k) => {
+      const g = out[j].split('\t');
+      g[g.length - 1] = enc(alt[k]);
+      out[j] = g.join('\t');
+    });
+    lastSpell.push([text, alt.join('')]);
   }
 }
 
@@ -133,4 +220,5 @@ self.OmrOcr = {
   warmup: (lang = 'eng') => getApi(lang),
   recognize,
   lastStats: null,
+  get lastSpell() { return lastSpell; },
 };

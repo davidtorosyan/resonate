@@ -79,7 +79,7 @@ async function run(job) {
   milestone('fetch');
   watchNet(true);
   // OCR engine first: its download/initialization overlaps Java's startup.
-  importScripts(`${job.base}ocr-engine.js?v=159`);
+  importScripts(`${job.base}ocr-engine.js?v=160`);
   self.OmrOcr.configure({ coreDir: `${job.base}tesseract`, tessdataPath: `${job.base}tessdata` });
   const ocrReady = self.OmrOcr.warmup('eng');
 
@@ -160,9 +160,12 @@ async function run(job) {
   // a Russian romance: 44%) → the same image in Russian, kept if clearly better (that page: 74%). Said
   // to the page once ('ocrlang'), so a resumed import reads its other pages in the same language.
   let ocrLang = job.lang || null;
+  // A book not in English is also read by Tesseract's LSTM engine for its words' spelling
+  // (ocr-engine.js spellFromLstm: the legacy engine reads Cyrillic "л" as "п"). English keeps the
+  // legacy reading alone: there it changed mostly chord-name text, for no clear gain.
   async function readText(args, lang) {
-    if (lang !== 'eng') return self.OmrOcr.recognize({ ...args, lang });
-    if (ocrLang) return self.OmrOcr.recognize({ ...args, lang: ocrLang });
+    if (lang !== 'eng') return self.OmrOcr.recognize({ ...args, lang, lstm: true });
+    if (ocrLang) return self.OmrOcr.recognize({ ...args, lang: ocrLang, lstm: ocrLang !== 'eng' });
     let records = await self.OmrOcr.recognize({ ...args, lang: 'eng', stats: true });
     const en = self.OmrOcr.lastStats || { letters: 0, dict: 0 };
     if (en.letters < 12) return records; // (too few words to tell: the next call decides)
@@ -174,7 +177,10 @@ async function run(job) {
         const ru = self.OmrOcr.lastStats || { letters: 0, dict: 0 };
         const ruShare = ru.dict / Math.max(1, ru.letters);
         log(`[ocr] language: English ${Math.round(enShare * 100)}% of ${en.letters} words in its dictionary, Russian ${Math.round(ruShare * 100)}% of ${ru.letters}`);
-        if (ru.letters >= 8 && ruShare >= enShare + 0.15) { pick = 'rus'; records = rr; }
+        if (ru.letters >= 8 && ruShare >= enShare + 0.15) {
+          pick = 'rus';
+          records = await self.OmrOcr.recognize({ ...args, lang: 'rus', lstm: true });
+        }
       } catch (err) {
         log(`[ocr] Russian unavailable: ${err && err.message || err}`);
       }
@@ -202,6 +208,8 @@ async function run(job) {
         }
       }
       log(`[ocr] ${width}x${height} psm ${psm}: ${words.length} words in ${Math.round(performance.now() - t0)} ms`);
+      const spelt = self.OmrOcr.lastSpell || [];
+      if (spelt.length) log(`[ocr] spelling from the LSTM reading: ${spelt.map(([a, b]) => `${a} → ${b}`).join(', ')}`);
       if (words.length) post({ type: 'ocr', width, height, psm, words });
       return records;
     } catch (err) {

@@ -18,7 +18,7 @@
 //   pdfExtras(pdf bytes, xml (the engine's output, with its layout), pages) → read at conversion only
 //   (omr/importer.js: a full conversion and a quick update) — never when a song loads.
 
-import { readLayout, sheetPages, musicPages } from "./pdfmap.js?v=159";
+import { readLayout, sheetPages, musicPages } from "./pdfmap.js?v=160";
 
 export const EXTRAS_V = 1;
 
@@ -120,7 +120,7 @@ export async function readExtras(doc, xml, { pages = null } = {}) {
   let music = null;
   if (!(Array.isArray(pages) && pages.length) && doc.numPages !== Math.max(...layout.sheets)) {
     // (no record of the sheets' pages: the PDF's pages with staves, as PDF → Song chose them)
-    const { findStaves } = await import("./omr/pdfprep.js?v=159");
+    const { findStaves } = await import("./omr/pdfprep.js?v=160");
     music = await musicPages(doc, findStaves, { need: Math.max(...layout.sheets) });
   }
   const pdfPages = sheetPages(layout, { pages, numPages: doc.numPages, music });
