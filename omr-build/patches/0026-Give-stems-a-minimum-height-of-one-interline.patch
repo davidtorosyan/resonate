@@ -1,0 +1,60 @@
+From 682edffb24193bb5c2a18bb0fe12d85f02fe6d4c Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Fri, 4 Dec 2026 03:48:54 +0000
+Subject: [PATCH 26/26] Give stems a minimum height of one interline
+
+A sliver of two pixels under a head became the stem of a second chord that
+doubled the head (Songbird bar 119, a D4 in two voices).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01ETLv1P36qBemBoAsvF94d2
+---
+ .../java/org/audiveris/omr/sig/SigReducer.java | 18 ++++++++++++++++++
+ 1 file changed, 18 insertions(+)
+
+diff --git a/app/src/main/java/org/audiveris/omr/sig/SigReducer.java b/app/src/main/java/org/audiveris/omr/sig/SigReducer.java
+index a832c3f80..231f7d2fa 100644
+--- a/app/src/main/java/org/audiveris/omr/sig/SigReducer.java
++++ b/app/src/main/java/org/audiveris/omr/sig/SigReducer.java
+@@ -1198,6 +1198,7 @@ public class SigReducer
+ 
+         int modifs = 0;
+         final List<Inter> stems = sig.inters(Shape.STEM);
++        final int minStemHeight = scale.toPixels(constants.minStemHeight);
+ 
+         for (Inter inter : stems) {
+             final StemInter stem = (StemInter) inter;
+@@ -1206,6 +1207,19 @@ public class SigReducer
+                 logger.info("VIP checkStem {}", stem);
+             }
+ 
++            if (stem.getBounds().height < minStemHeight) {
++                // A sliver of a few pixels (under a head, along a ledger) makes no stem: as the
++                // stem of a second chord it doubled its head
++                if (stem.isVip() || logger.isDebugEnabled()) {
++                    logger.info("Deleting stem too short {}", stem);
++                }
++
++                stem.remove();
++                modifs++;
++
++                continue;
++            }
++
+             if (stem.getHeads().isEmpty()) {
+                 if (stem.isVip()) {
+                     logger.info("VIP deleting stem lacking heads {}", stem);
+@@ -2429,6 +2443,10 @@ public class SigReducer
+     private static class Constants
+             extends ConstantSet
+     {
++        private final Scale.Fraction minStemHeight = new Scale.Fraction(
++                1.0,
++                "Minimum height of a stem");
++
+         private final Scale.Fraction maxTupletSlurWidth = new Scale.Fraction(
+                 3,
+                 "Maximum width for slur around tuplet");
+-- 
+2.43.0
+

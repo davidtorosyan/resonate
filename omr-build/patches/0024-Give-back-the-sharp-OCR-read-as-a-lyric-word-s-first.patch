@@ -1,0 +1,106 @@
+From fa792ee92bc8a0c14ace8b936d3a91c69e4439f0 Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Fri, 4 Dec 2026 03:48:54 +0000
+Subject: [PATCH 24/26] Give back the sharp OCR read as a lyric word's first
+ letter
+
+A sharp printed before a low note, among the syllables under the staff,
+was read as the first letter of the syllable beside it ("#ny"), so the
+note lost it (the Russian romance's F#3 in bars 7 and 31). A lyric word
+starting with '#' or a sharp sign is cut after it; the sharp's pixels are
+left for the symbols.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01ETLv1P36qBemBoAsvF94d2
+---
+ .../org/audiveris/omr/text/TextBuilder.java   |  1 +
+ .../java/org/audiveris/omr/text/TextLine.java | 61 +++++++++++++++++++
+ 2 files changed, 62 insertions(+)
+
+diff --git a/app/src/main/java/org/audiveris/omr/text/TextBuilder.java b/app/src/main/java/org/audiveris/omr/text/TextBuilder.java
+index 3a09dc125..6f7814841 100644
+--- a/app/src/main/java/org/audiveris/omr/text/TextBuilder.java
++++ b/app/src/main/java/org/audiveris/omr/text/TextBuilder.java
+@@ -1161,6 +1161,7 @@ public class TextBuilder
+ 
+             for (TextLine line : lyrics) {
+                 line.splitWords();
++                line.stripLeadingSharps();
+             }
+         }
+ 
+diff --git a/app/src/main/java/org/audiveris/omr/text/TextLine.java b/app/src/main/java/org/audiveris/omr/text/TextLine.java
+index 4ac23499c..986826e5f 100644
+--- a/app/src/main/java/org/audiveris/omr/text/TextLine.java
++++ b/app/src/main/java/org/audiveris/omr/text/TextLine.java
+@@ -853,6 +853,67 @@ public class TextLine
+         }
+     }
+ 
++    //--------------------//
++    // stripLeadingSharps //
++    //--------------------//
++    /**
++     * Give back the sharp an OCR'd lyric word starts with: a sharp printed before a low note,
++     * among the syllables under the staff, was read as the first letter of the syllable beside it
++     * ("#ny"), so the note lost it. The word keeps its other chars; the sharp's pixels are left
++     * for the symbols.
++     *
++     * @return the count of words modified
++     */
++    public int stripLeadingSharps ()
++    {
++        final Collection<TextWord> toAdd = new ArrayList<>();
++        final Collection<TextWord> toRemove = new ArrayList<>();
++
++        for (TextWord word : words) {
++            final List<TextChar> chars = word.getChars();
++            final String value = word.getValue();
++
++            if ((chars.size() < 2) || value.isEmpty()) {
++                continue;
++            }
++
++            final String first = chars.get(0).getValue();
++
++            if (!("#".equals(first) || "\u266F".equals(first)) || !value.startsWith(first)) {
++                continue;
++            }
++
++            final List<TextChar> rest = new ArrayList<>(chars.subList(1, chars.size()));
++            final String restValue = value.substring(first.length()).trim();
++
++            if (restValue.isEmpty()) {
++                continue;
++            }
++
++            final TextWord newWord = new TextWord(
++                    sheet,
++                    word.getBaseline(),
++                    restValue,
++                    word.getFontInfo(),
++                    word.getConfidence(),
++                    rest,
++                    this);
++
++            if (newWord.checkValidity() == null) {
++                logger.debug("Sharp stripped from lyric word '{}'", value);
++                toRemove.add(word);
++                toAdd.add(newWord);
++            }
++        }
++
++        if (!toRemove.isEmpty()) {
++            addWords(toAdd);
++            removeWords(toRemove);
++        }
++
++        return toRemove.size();
++    }
++
+     //-----------//
+     // translate //
+     //-----------//
+-- 
+2.43.0
+

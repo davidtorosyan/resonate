@@ -1,0 +1,34 @@
+From 8d91f59ca2975ce8e1ad3209cbffb16ae3a678c5 Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Fri, 4 Dec 2026 03:48:54 +0000
+Subject: [PATCH 25/26] Let two heads overlap less before they compete
+
+Two heads a step apart overlapping by 0.15-0.25 of the smaller's box were
+both kept: a natural's right stroke read as a stem carried a weak void
+head over the real one (the Russian romance's left hand, B-natural octaves
+in bars 7, 9, 13, 21): a phantom C3 half note, the natural read as a quarter
+rest, the bar overfull and the right hand's bar dropped with it. A second's
+heads side by side overlap far less.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01ETLv1P36qBemBoAsvF94d2
+---
+ app/src/main/java/org/audiveris/omr/sig/inter/HeadInter.java | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/app/src/main/java/org/audiveris/omr/sig/inter/HeadInter.java b/app/src/main/java/org/audiveris/omr/sig/inter/HeadInter.java
+index 2a17cad41..76c283e5e 100644
+--- a/app/src/main/java/org/audiveris/omr/sig/inter/HeadInter.java
++++ b/app/src/main/java/org/audiveris/omr/sig/inter/HeadInter.java
+@@ -1364,7 +1364,7 @@ public class HeadInter
+                 "Minimum abscissa overlap ratio between notes to detect pitch overlap");
+ 
+         private final Constant.Ratio maxOverlapAreaRatio = new Constant.Ratio(
+-                0.25,
++                0.15,
+                 "Maximum acceptable box area overlap ratio between notes");
+     }
+ 
+-- 
+2.43.0
+

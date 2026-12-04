@@ -1,0 +1,44 @@
+From bf1807467cf2e524fd311d0986f34e0931d5b0ce Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Fri, 4 Dec 2026 03:48:53 +0000
+Subject: [PATCH 21/26] Keep ledgers a little farther from the line before them
+
+LedgersPostAnalysis kept only the ledgers whose distance to the staff line
+or ledger before them lay within one standard deviation of the page's mean.
+On a page whose ledgers are evenly printed the window is narrow: the Russian
+romance's page 2 (mean 1.12, sigma 0.10) refused real ledgers at 1.30-1.34
+interline and second ledgers at 0.92, and the notes on and beyond them went
+(the right hand's low G3 eighths, the left hand's C2 + C3 half notes). The
+window is now 2.5 standard deviations each way.
+
+On the owner's nine songs: nothing changes but one duplicated head in
+Songbird bar 119 (fixed by the patch giving stems a minimum height).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01ETLv1P36qBemBoAsvF94d2
+---
+ .../org/audiveris/omr/sheet/ledger/LedgersPostAnalysis.java   | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/app/src/main/java/org/audiveris/omr/sheet/ledger/LedgersPostAnalysis.java b/app/src/main/java/org/audiveris/omr/sheet/ledger/LedgersPostAnalysis.java
+index 8df6ce11f..4cefb3949 100644
+--- a/app/src/main/java/org/audiveris/omr/sheet/ledger/LedgersPostAnalysis.java
++++ b/app/src/main/java/org/audiveris/omr/sheet/ledger/LedgersPostAnalysis.java
+@@ -341,12 +341,12 @@ public class LedgersPostAnalysis
+ 
+         private final Constant.Double minDeltaSigmaCoeff = new Constant.Double(
+                 "none",
+-                -1,
++                -2.5,
+                 "Coeff for standard deviation on minDelta");
+ 
+         private final Constant.Double maxDeltaSigmaCoeff = new Constant.Double(
+                 "none",
+-                1,
++                2.5,
+                 "Coeff for standard deviation on maxDelta");
+ 
+         private final Constant.Double minHeightSigmaCoeff = new Constant.Double(
+-- 
+2.43.0
+

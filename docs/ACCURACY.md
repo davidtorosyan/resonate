@@ -109,3 +109,20 @@ The engine's tries on the way:
 - A flag starting on a staff line was missed: the first flag may begin 2.2 interlines from the stem's end.
 - A kept low-grade flag was lost at export: a kept flag is graded 0.7 at least.
 
+
+### Engine 26: the Russian romance (2026-12-04, patches 0021–0026, v154)
+
+The owner's father reported bar 7 of "Белой акации" (a five-page scan, voice + piano): the voice's two eighths F♯3 and G3, two and three ledgers below the staff, missing with their words. The whole song was catalogued against the scan (native runs, overlays of every head, rest, flag, accidental, dot, beam and stem on the pages) and the misreads grouped by cause:
+
+| cause | bars | patch |
+| --- | --- | --- |
+| a ledger refused for its distance to the line before it (σ window too narrow on an even page) | RH 10, 12, LH 10 | 0021 |
+| a ledger broken in the print (a dash, a gap at the stem): the notes beyond never looked for | voice 7 | 0022 |
+| a stem-down eighth's flag curl inside the staff kept as a cue head (0019): a quarter + a phantom D4 / F4 | voice 16, 17, 24–27, 40, 41, 43, 49 | 0023 |
+| a sharp read as the first letter of the syllable beside it ("#ny") | voice 7, 31 | 0024 |
+| a natural's right stroke read as a stem with a weak void head over the real one: a phantom C3, a quarter rest, the bar overfull, the right hand's bar dropped | LH 7, 9, 13, 21, 18, 19; RH 7, 13; RH 1 (the phantom only) | 0025 |
+| (from 0021, on Songbird) a 2-px stem doubled a head | Songbird 119 | 0026 |
+
+23 bars better, none worse. The 9 songs (`cmp.py` against `acc/fg`, engine 21): unchanged bar for bar.
+
+Left as found: chords above the staff whose ledgers fuse with the heads into one thick stick (bar 25; `LedgersPostAnalysis`' height filter — a wider one recovers part of the chords and adds a wrong note elsewhere); a natural read as a sharp (bar 5) or lost (bar 1); the left hand's octave in bar 12 (its ledger pieces are shorter than a section core); a treble clef change read as a chord (bar 2); a lyric letter read as a quarter rest (bar 16); the voice's D♮5–C5 eighths in bars 19 and 51 (a chord, or one lost).

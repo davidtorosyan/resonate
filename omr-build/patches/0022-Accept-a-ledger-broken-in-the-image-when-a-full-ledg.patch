@@ -1,0 +1,151 @@
+From 6a8351427a3c0e733bbfd37a6b6e5627b54a71d3 Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Fri, 4 Dec 2026 03:48:53 +0000
+Subject: [PATCH 22/26] Accept a ledger broken in the image when a full ledger
+ lies beyond it
+
+In a worn print a short ledger is often a dash or two with a gap where the
+stem crosses it; each piece alone is shorter than a ledger, and ledgers are
+looked for line by line from the staff outward, so the ledgers beyond were
+never looked at and a note two or three ledgers out was lost (the Russian
+romance's bar 7: the voice's F#3 and G3 eighths, the words with them). A
+short candidate is now judged with a lenient length when a long, straight
+candidate lies on the next line over the same abscissae, or a short one
+there does with a long one beyond it.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01ETLv1P36qBemBoAsvF94d2
+---
+ .../omr/sheet/ledger/LedgersBuilder.java      | 102 +++++++++++++++++-
+ 1 file changed, 101 insertions(+), 1 deletion(-)
+
+diff --git a/app/src/main/java/org/audiveris/omr/sheet/ledger/LedgersBuilder.java b/app/src/main/java/org/audiveris/omr/sheet/ledger/LedgersBuilder.java
+index 6ddfe57fb..cf269d7b5 100644
+--- a/app/src/main/java/org/audiveris/omr/sheet/ledger/LedgersBuilder.java
++++ b/app/src/main/java/org/audiveris/omr/sheet/ledger/LedgersBuilder.java
+@@ -488,7 +488,21 @@ public class LedgersBuilder
+                 minLengthHigh.setValue(constants.minLedgerLengthHigh.getValue());
+             }
+ 
+-            final GradeImpacts impacts = suite.getImpacts(new StickContext(stick, yTarget));
++            GradeImpacts impacts = suite.getImpacts(new StickContext(stick, yTarget));
++
++            if ((impacts != null) && (impacts.getGrade() < suite.getMinThreshold())
++                    && hasLedgerBeyond(stick, index, yTarget, interline, staffScale)) {
++                // A ledger piece the image broke, with a full ledger right beyond it: judge its
++                // length leniently
++                minLengthLow.setValue(constants.minBrokenLedgerLengthLow.getValue());
++                minLengthHigh.setValue(constants.minBrokenLedgerLengthHigh.getValue());
++                impacts = suite.getImpacts(new StickContext(stick, yTarget));
++
++                if (stick.isVip() || logger.isDebugEnabled()) {
++                    logger.info("Staff#{} at {} broken ledger {} with a ledger beyond: {}",
++                            staff.getId(), index, stick.getBounds(), impacts);
++                }
++            }
+ 
+             if (impacts != null) {
+                 final double grade = impacts.getGrade();
+@@ -563,6 +577,80 @@ public class LedgersBuilder
+         }
+     }
+ 
++    //-----------------//
++    // hasLedgerBeyond //
++    //-----------------//
++    /**
++     * Tell whether a full-length ledger candidate lies one line further from the staff, over the
++     * same abscissae as the provided stick.
++     * <p>
++     * A ledger broken by a worn print (a dash or two, a gap where the stem crosses it) is too
++     * short on its own, and the ledgers beyond it were then never looked at (they need one on
++     * this line): a note two or three ledgers out was lost with them. A long, straight candidate
++     * at the next line under the same note says this short one is a ledger too; so does a short
++     * one there, itself followed by a long one (two or three ledgers broken in a row).
++     *
++     * @param stick      the short candidate
++     * @param index      the line index of the stick
++     * @param yTarget    the theoretical ordinate of the line
++     * @param interline  the staff interline
++     * @param staffScale the staff scale
++     * @return true if such a candidate exists
++     */
++    private boolean hasLedgerBeyond (StraightFilament stick,
++                                     int index,
++                                     double yTarget,
++                                     int interline,
++                                     InterlineScale staffScale)
++    {
++        return hasLedgerBeyond(stick, index, yTarget, interline, staffScale, 2);
++    }
++
++    private boolean hasLedgerBeyond (StraightFilament stick,
++                                     int index,
++                                     double yTarget,
++                                     int interline,
++                                     InterlineScale staffScale,
++                                     int depth)
++    {
++        final double yNext = yTarget + (Integer.signum(index) * interline);
++        final int yMargin = staffScale.toPixels(constants.ledgerMarginY);
++        final int minLength = staffScale.toPixels(constants.minSupportLedgerLength);
++        final int minBroken = staffScale.toPixels(constants.minBrokenLedgerLengthLow);
++        final double maxThickness = staffScale.toPixelsDouble(constants.maxThicknessHigh2);
++        final Rectangle box = stick.getBounds();
++
++        for (StraightFilament other : ledgerCandidates) {
++            if (other == stick) {
++                continue;
++            }
++
++            final Rectangle ob = other.getBounds();
++
++            if ((ob.width < minBroken) || (GeoUtil.xOverlap(box, ob) < minAbscissaOverlap)) {
++                continue;
++            }
++
++            final double y = getMiddle(other).getY();
++
++            if ((Math.abs(y - yNext) > yMargin)
++                    || (other.getMeanThickness(Orientation.HORIZONTAL) > maxThickness)) {
++                continue;
++            }
++
++            if (ob.width >= minLength) {
++                return true;
++            }
++
++            if ((depth > 0) && hasLedgerBeyond(other, index + Integer.signum(index), yNext,
++                    interline, staffScale, depth - 1)) {
++                return true;
++            }
++        }
++
++        return false;
++    }
++
+     //--------------//
+     // purgeTooLong //
+     //--------------//
+@@ -765,6 +853,18 @@ public class LedgersBuilder
+                 1.4,
+                 "Low Minimum long length for a ledger");
+ 
++        private final Scale.Fraction minBrokenLedgerLengthLow = new Scale.Fraction(
++                0.5,
++                "Low Minimum length for a broken ledger with a ledger beyond it");
++
++        private final Scale.Fraction minBrokenLedgerLengthHigh = new Scale.Fraction(
++                1.0,
++                "High Minimum length for a broken ledger with a ledger beyond it");
++
++        private final Scale.Fraction minSupportLedgerLength = new Scale.Fraction(
++                1.4,
++                "Minimum length of the ledger beyond a broken one");
++
+         private final Scale.Fraction maxLedgerLength = new Scale.Fraction(
+                 20,
+                 "Maximum ledger length");
+-- 
+2.43.0
+

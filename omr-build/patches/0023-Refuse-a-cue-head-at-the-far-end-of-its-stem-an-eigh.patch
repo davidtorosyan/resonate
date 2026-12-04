@@ -1,0 +1,109 @@
+From 93520ad041498d31ca18d6d32d01213e5725eede Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Fri, 4 Dec 2026 03:48:54 +0000
+Subject: [PATCH 23/26] Refuse a cue head at the far end of its stem: an
+ eighth's flag
+
+A stem-down eighth whose flag curls inside the staff has the curl at the
+stem's far end; the small black template matched it and, 2-5 steps from
+the real head on the same seed, it was kept as a cue partner (patch 0019):
+the eighth came out a quarter with a phantom D4 or F4 (the Russian
+romance's voice, ten bars). A small head is refused when the stem stops
+within 1.5 interline of it, away from its partner (a chord's stem runs on
+past its last head), and the weaker standard heads matched on that curl
+go with it, so the flag is found at SYMBOLS.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01ETLv1P36qBemBoAsvF94d2
+---
+ .../omr/sheet/note/NoteHeadsBuilder.java      | 58 ++++++++++++++++++-
+ 1 file changed, 57 insertions(+), 1 deletion(-)
+
+diff --git a/app/src/main/java/org/audiveris/omr/sheet/note/NoteHeadsBuilder.java b/app/src/main/java/org/audiveris/omr/sheet/note/NoteHeadsBuilder.java
+index 1fc056781..dc4ac12b5 100644
+--- a/app/src/main/java/org/audiveris/omr/sheet/note/NoteHeadsBuilder.java
++++ b/app/src/main/java/org/audiveris/omr/sheet/note/NoteHeadsBuilder.java
+@@ -1121,9 +1121,28 @@ public class NoteHeadsBuilder
+                 }
+             }
+ 
+-            final boolean keep = (partner != null) && (conflict == null)
++            boolean keep = (partner != null) && (conflict == null)
+                     && (small.getGrade() >= minCueGrade);
+ 
++            if (keep && atStemEnd(small, partner, ss)) {
++                // A flag's curl at the far end of the stem, not a second voice: it goes, and so
++                // do the weaker standard heads matched on that curl
++                for (HeadInter head : heads) {
++                    if ((head != partner) && !head.isRemoved() && !head.getShape().isSmallHead()
++                            && (Math.abs(head.getIntegerPitch() - ps) <= 1)
++                            && head.getBounds().intersects(box)
++                            && (head.getGrade() < small.getGrade())) {
++                        if (head.isVip() || logger.isDebugEnabled()) {
++                            logger.info("Removing {} on a flag at the end of its stem", head);
++                        }
++
++                        head.remove();
++                    }
++                }
++
++                keep = false;
++            }
++
+             if (small.isVip() || logger.isDebugEnabled()) {
+                 logger.info("{} cue head {} partner:{} conflict:{}", keep ? "Keeping" : "Dropping",
+                         small, partner, conflict);
+@@ -1162,6 +1181,39 @@ public class NoteHeadsBuilder
+         }
+     }
+ 
++    //-----------//
++    // atStemEnd //
++    //-----------//
++    /**
++     * Tell whether a small head lies at the far end of its stem seed, away from its standard
++     * partner: the stem stops there, as it does at an eighth's flag (a stem-down eighth whose flag
++     * curls inside the staff), while a chord's stem runs on well past its last head.
++     *
++     * @param small   the small head
++     * @param partner its standard partner on the same seed
++     * @param ss      the small head's seed and side
++     * @return true when the stem ends within {@code minStemBeyondCue} of the small head
++     */
++    private boolean atStemEnd (HeadInter small,
++                               HeadInter partner,
++                               SeedSide ss)
++    {
++        final Rectangle seedBox = ss.seed.getBounds();
++        final double yp = partner.getCenter2D().getY();
++        final double ys = small.getCenter2D().getY();
++        final int top = seedBox.y;
++        final int bottom = seedBox.y + seedBox.height - 1;
++        final double far = (Math.abs(top - yp) > Math.abs(bottom - yp)) ? top : bottom;
++
++        if ((ys - yp) * (far - yp) <= 0) {
++            return false; // Beyond the partner, at the head end of the stem
++        }
++
++        final int beyond = sheet.getScale().toPixels(constants.minStemBeyondCue);
++
++        return Math.abs(far - ys) < beyond;
++    }
++
+     //--------//
+     // isVoid //
+     //--------//
+@@ -1418,6 +1470,10 @@ public class NoteHeadsBuilder
+                 5,
+                 "Maximum pitch distance between a cue head and its standard partner on a stem");
+ 
++        private final Scale.Fraction minStemBeyondCue = new Scale.Fraction(
++                1.5,
++                "Minimum stem length beyond a cue head away from its partner");
++
+         private final Constant.Ratio minCueGrade = new Constant.Ratio(
+                 0.45,
+                 "Minimum grade of a cue head beside a standard partner");
+-- 
+2.43.0
+
