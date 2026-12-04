@@ -3,7 +3,7 @@
 // engine's book after every finished page and the events shown). No DOM: the host page draws the
 // events (the Reader, omr/reader.js) and its own buttons.
 //
-//   import { createImporter } from './omr/importer.js?v=151';
+//   import { createImporter } from './omr/importer.js?v=152';
 //   const imp = createImporter({ onEvent, onLog, onState, onProgress, app: 'v80', spaceChanged });
 //   const job = await imp.pending();            // an unfinished import of this space, or null:
 //                                               //   { id, name, size, done, of, page, stuck: { s, page } | null, phase }
@@ -36,13 +36,14 @@
 // At most the page under way is read again. A job made by another engine (ENGINE) starts over from
 // the stored PDF.
 
-import { convertPdf, ENGINE, LOCK, BUSY, STEPS } from './omr.js?v=151';
-import { ENGINE_N } from './engine.js?v=151';
-import * as J from './jobs.js?v=151';
-import { readScoreFile, parseMusicXml } from '../musicxml.js?v=151';
-import { addSong, getSong, getPdf, replaceSong } from '../library.js?v=151';
-import { fixOmrScore, joinMovements } from './fixscore.js?v=151';
-import { activeSpace, dbName, knownDbs } from '../space.js?v=151';
+import { convertPdf, ENGINE, LOCK, BUSY, STEPS } from './omr.js?v=152';
+import { ENGINE_N, CLEAN_N } from './engine.js?v=152';
+import * as J from './jobs.js?v=152';
+import { readScoreFile, parseMusicXml } from '../musicxml.js?v=152';
+import { addSong, getSong, getPdf, replaceSong } from '../library.js?v=152';
+import { fixOmrScore, joinMovements } from './fixscore.js?v=152';
+import { pdfExtras } from '../extras.js?v=152';
+import { activeSpace, dbName, knownDbs } from '../space.js?v=152';
 
 const LEFT = 'resonate.import.left'; // { id, stage, at }: the page was left (reload, navigation, hidden) in that stage — not a crash
 const WAIT_MS = 6000;                // a reload's old page releases the engine lock as it unloads
@@ -548,20 +549,17 @@ export function createImporter(opts = {}) {
       const joined = joinMovements(xmls);
       const fixLog = (m) => { host.onLog(`[fix] ${m}`); emit({ t: 'fix', msg: m }); };
       if (xmls.length > 1) fixLog(`${xmls.length} scores (movements) joined into one`);
-      const fixed = fixOmrScore(joined, res.log.length ? res.log : log, { tempo: res.tempo });
-      for (const c of fixed.changes) fixLog(c);
       // A page skipped after it stopped the engine twice failed on purpose (drawn blank): say so.
       res.failed = res.failed.map((f) => ((job.skip || []).includes(f.sheet) ? { ...f, step: 'skip', reason: 'left out: it stopped the engine twice' } : f));
-      const firstFailed = res.failed.some((f) => f.sheet === 1);
       // A reprocess keeps the title the singer knows (the song list's) — unless it's still the PDF's file
       // name (a PDF-only song's first conversion: titleAuto), then the best title found now (the song
       // deleted meanwhile: it isn't saved, below).
       const old = job.replace ? await getSong(job.replace).catch(() => null) : null;
       const named = old && !old.titleAuto && old.title;
-      const title = named || chooseTitle(res, fixed.xml, firstFailed, base);
-      let xml = setTitle(fixed.xml, title);
-      const mode = modeFromFileName(base);
-      if (mode) { xml = setMode(xml, mode); fixLog(`key mode from the file name: ${mode}`); }
+      // The engine's output, kept with the song: a newer CLEAN_N re-runs the clean-ups from it (updateSong).
+      const raw = rawOf(joined, res.log.length ? res.log : log, res, base);
+      const pdfForText = (cur.stored ? await J.getData(job.id, 'pdf').catch(() => null) : null) || pdfBytes;
+      const { xml, title } = await cleanRaw(raw, { pdf: pdfForText, pages: res.pages, title: named || null, onFix: fixLog, onLog: host.onLog });
       const score = parseMusicXml(xml, title);
       emit({ t: 'meta', title: score.title });
       for (const t of excerpts(xml)) emit({ t: 'xml', text: t });
@@ -573,13 +571,13 @@ export function createImporter(opts = {}) {
       // Which PDF page each music sheet is (Play's 📄 lines the PDF up with the music).
       const pages = Array.isArray(res.pages) ? res.pages.slice() : null; // (= res.music's pages, sheet order)
       // The engine that made it (a song converted again later can tell): its number and exact build.
-      const engine = { n: ENGINE_N, id: job.engine || ENGINE, at: Date.now() };
+      const engine = { n: ENGINE_N, m: CLEAN_N, id: job.engine || ENGINE, at: Date.now() };
       if (!unsaved && job.replace) {
         // (A replace — Convert, Reconvert, Reprocess — leaves the open song as it is: the singer's.)
         // Its song deleted meanwhile — on another device (the sync pulled the delete), in another tab,
         // a kept job resumed after it — isn't saved: the delete wins. (Saved as a new song, with the
         // job's copy of the PDF, it came back on every device under a new id.) The job goes all the same.
-        if (await replaceSong(job.replace, xml, { pages, engine, ...(named ? {} : { title }) })) {
+        if (await replaceSong(job.replace, xml, { pages, engine, raw, ...(named ? {} : { title }) })) {
           songId = job.replace;
           replaced = true;
           dropFingeringLater(songId); // (the assistants' copy of its fingering was the old conversion's)
@@ -590,7 +588,7 @@ export function createImporter(opts = {}) {
       } else if (!unsaved) {
         // The original PDF goes with the song (Play's 📄): the job's copy, else the bytes this run had.
         const pdf = (cur.stored ? await J.getData(job.id, 'pdf') : null) || pdfBytes;
-        songId = await addSong(score.title, xml, { source: 'pdf', pages, engine, ...(pdf ? { pdf, pdfName: job.name } : {}) });
+        songId = await addSong(score.title, xml, { source: 'pdf', pages, engine, raw, ...(pdf ? { pdf, pdfName: job.name } : {}) });
         try { localStorage.setItem('resonate.sing.song', songId); localStorage.removeItem('resonate.sing.verse'); } catch {}
       }
       if (cur.stored) { cur.discarded = true; await cur.saving; try { await J.deleteJob(job.id); } catch {} }
@@ -631,13 +629,13 @@ export function createImporter(opts = {}) {
 // nothing it does can fail the import (fingering.js fingerSong never throws; a module that didn't
 // load is only logged).
 function fingerLater(id) {
-  import('../fingering.js?v=151').then((m) => m.fingerSong(id)).catch((err) => console.info('fingering', err?.message || err));
+  import('../fingering.js?v=152').then((m) => m.fingerSong(id)).catch((err) => console.info('fingering', err?.message || err));
 }
 // A replaced song's fingering as assistants read it (assist.js: its score_fingering row, and this
 // device's marker of what it sent) was the old MusicXML's: it goes — the Score sends the new one when
 // it shows it. Best effort, as fingerLater: nothing it does can fail the import.
 function dropFingeringLater(id) {
-  import('../assist.js?v=151').then((m) => m.dropFingering(id)).catch((err) => console.info('fingering: drop', err?.message || err));
+  import('../assist.js?v=152').then((m) => m.dropFingering(id)).catch((err) => console.info('fingering: drop', err?.message || err));
 }
 
 // --- the song's title and key mode (moved from pdf-import.js in v81; tools/titlecases.cjs evaluates
@@ -656,6 +654,60 @@ function cleanFileName(name) {
   const plain = name.replace(/_+/g, " ").replace(/\s+/g, " ").trim();
   const title = plain.replace(SELLER, "").trim();
   return { title: title || plain, seller: title !== plain && !!title };
+}
+
+// --- the song as stored, from the engine's output -------------------------------------------------
+// Everything after the engine runs here, once, at conversion — never when a song loads (CLAUDE.md
+// "Conversion fixes go in the engine"): fixscore.js's clean-ups, the PDF's text (extras.js: the road
+// map, a paragraph verse), the title and the mode from the file name. A full conversion (finish) and a
+// quick update (updateSong: a newer CLEAN_N, the same ENGINE_N) both go through cleanRaw.
+//   raw = { xml: the movements joined, log: the engine log's lines the clean-ups read (restoreTempo's
+//   metronome lines), tempo: the PDF text's tempo mark, title: the PDF text's title, firstFailed, name }.
+const RAW_LOG = /metronome line/;
+function rawOf(joined, log, res, base) {
+  return {
+    xml: joined, log: (log || []).filter((l) => RAW_LOG.test(l)), tempo: res.tempo || null, title: res.title || null,
+    firstFailed: (res.failed || []).some((f) => f.sheet === 1), name: base,
+  };
+}
+// → { xml, title }. pdf: its bytes (the text layer: extras), pages: each sheet's PDF page, title: one to
+// keep (a song the singer named), onFix(change), onLog(line).
+export async function cleanRaw(raw, { pdf = null, pages = null, title = null, onFix = () => {}, onLog = () => {} } = {}) {
+  const first = fixOmrScore(raw.xml, raw.log || [], { tempo: raw.tempo });
+  for (const c of first.changes) onFix(c);
+  let xml = first.xml;
+  // What the PDF's text adds — read on the cleaned score, as its bars are numbered (a boxed fill gone).
+  if (pdf) {
+    let ex = null;
+    try { ex = await Promise.race([pdfExtras(pdf, xml, pages), new Promise((_, no) => setTimeout(() => no(new Error('timeout')), 20000))]); }
+    catch (err) { onLog(`[extras] ${err?.message || err}`); }
+    if (ex && (ex.marks?.length || ex.verses?.length)) {
+      const more = fixOmrScore(xml, [], { extras: ex });
+      for (const c of more.changes) onFix(c);
+      xml = more.xml;
+    }
+  }
+  const t = title || chooseTitle({ title: raw.title }, xml, raw.firstFailed, raw.name);
+  xml = setTitle(xml, t);
+  const mode = modeFromFileName(raw.name);
+  if (mode) { xml = setMode(xml, mode); onFix(`key mode from the file name: ${mode}`); }
+  return { xml, title: t };
+}
+
+// A converted song brought up to this CLEAN_N from the engine output kept with it — seconds, no engine
+// (the song list's Reconvert when only the clean-ups changed: omr/engine.js staleness "quick"). Its title
+// stays unless it's still the file name's. → { songId, title, changes } | null (no song, no raw output,
+// or another major read it: that needs the engine).
+export async function updateSong(id) {
+  const song = await getSong(id);
+  if (!song?.raw?.xml || song.engine?.n !== ENGINE_N) return null;
+  const rec = await getPdf(id).catch(() => null);
+  const changes = [];
+  const named = !song.titleAuto && song.title;
+  const { xml, title } = await cleanRaw(song.raw, { pdf: rec?.pdf || null, pages: song.pages, title: named || null, onFix: (c) => changes.push(c) });
+  const engine = { ...song.engine, m: CLEAN_N };
+  const done = await replaceSong(id, xml, { pages: song.pages, engine, raw: song.raw, ...(named ? {} : { title }) });
+  return done ? { songId: id, title: done.title, changes } : null;
 }
 
 // A PDF's title from its file name alone (a PDF kept as a song before it's converted: library.js

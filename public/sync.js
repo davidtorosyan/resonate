@@ -22,11 +22,11 @@
 // pages' "resonate:data" events (debounced), when the page becomes visible, and every 2 minutes
 // while it's open — one at a time across tabs (Web Locks).
 
-import { supabase, savedUser } from "./auth.js?v=151";
-import { activeSpace, SYNC_META } from "./space.js?v=151";
-import { listSongs, getSong, putSong, replaceSong, removeSong, getPdf, putPdf, listPdfIds, countVoices, countClips, listTakes, getTake, putTake, removeTake, persistent, dbGen, isMusicXml } from "./library.js?v=151";
-import { dropFromQueue } from "./omr/queue.js?v=151";
-import { deleteJobsFor } from "./omr/jobs.js?v=151";
+import { supabase, savedUser } from "./auth.js?v=152";
+import { activeSpace, SYNC_META } from "./space.js?v=152";
+import { listSongs, getSong, putSong, replaceSong, removeSong, getPdf, putPdf, listPdfIds, countVoices, countClips, listTakes, getTake, putTake, removeTake, persistent, dbGen, isMusicXml } from "./library.js?v=152";
+import { dropFromQueue } from "./omr/queue.js?v=152";
+import { deleteJobsFor } from "./omr/jobs.js?v=152";
 
 export const SONG_LIMIT = 20; // (the server's: 20261120010000_sync_limits_20.sql — applied before this ships)
 const FILE_LIMIT = 10 * 1024 * 1024;
@@ -86,7 +86,7 @@ function loadMeta(uid) {
 // (Only into the space it belongs to: a pass that outlives a switch writes nothing.)
 const saveMeta = (m) => { if (current(m.uid)) writeJson(SYNC_META, m); };
 
-// The engine that converted a song (library.js engine { n, id, at }) as its row carries it, { n, id } —
+// The engine that converted a song (library.js engine { n, m, id, at }) as its row carries it, { n, m?, id } —
 // undefined when there's none. Never part of a song's fingerprint (localItems, norm, apply): a v89 tab
 // in the same browser shares resonate.sync and builds the form without it — with it, the two tabs took
 // turns re-uploading every converted song, file and PDF, on each pass. So an engine reaches the cloud
@@ -94,9 +94,9 @@ const saveMeta = (m) => { if (current(m.uid)) writeJson(SYNC_META, m); };
 // one that changes alone (the same MusicXML from another engine) stays where it is.
 function engineOf(e) {
   if (!e || typeof e !== "object" || !Number.isInteger(e.n) || e.n < 1 || e.n > 9999) return undefined;
-  return { n: e.n, id: typeof e.id === "string" ? e.id.slice(0, 100) : "" };
+  return { n: e.n, ...(Number.isInteger(e.m) && e.m > 0 && e.m < 10000 ? { m: e.m } : {}), id: typeof e.id === "string" ? e.id.slice(0, 100) : "" };
 }
-const sameEngine = (a, b) => (a?.n ?? null) === (b?.n ?? null) && (a?.id ?? null) === (b?.id ?? null);
+const sameEngine = (a, b) => (a?.n ?? null) === (b?.n ?? null) && (a?.m ?? 0) === (b?.m ?? 0) && (a?.id ?? null) === (b?.id ?? null);
 // (isMusicXml, library.js: anything else — "null", which a v89 page gzipped for a PDF-only song — is
 // never stored as a song's music from the cloud, and a song here holding it is a PDF only: no sha,
 // it goes up as its PDF, never as that text.)

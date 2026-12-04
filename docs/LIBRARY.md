@@ -50,7 +50,7 @@ API: `readQueue()`, `writeQueue(q)`, `enqueue(ids)` (append, unique, keeps order
 - `markConvFailed(id, { kind, message })` — sets `conv`, fires `resonate:data`.
 - `removeSong` unchanged.
 
-**catalog.js**: `cleanXml` returns a non-string as is; `songXml(song)` → `null` when `song.xml` isn't a string;
+**catalog.js** (v152: no `cleanXml` — a song is read as stored): `songXml(song)` → `null` when `song.xml` isn't a string;
 `loadSong` → `{ id, title, xml, source, rev, pdfOnly: xml == null, engine: song.engine?.n ?? null }`;
 `songChoices().mine` entries carry `k` / `eng`; new `songInfo(id)` → the index entry (`{ k: "sample" }` for a
 sample, `null` if unknown) — no XML read.

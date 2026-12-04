@@ -149,12 +149,11 @@ let refPage = null;
 async function reference(browser, xml, view, q0, end) {
   if (!refPage) { refPage = await (await browser.newContext()).newPage(); await refPage.goto(BASE + "tools.html"); }
   return refPage.evaluate(async ([xml, view, q0, end]) => {
-    const { cleanXml } = await import("./catalog.js?v=78");
     const { prepare, buildView } = await import("./playprep.js?v=78");
     const [{ default: cvm }, { VerovioToolkit }] = await Promise.all([import("./vendor/verovio-6.4.0/verovio-module.mjs"), import("./vendor/verovio-6.4.0/verovio.mjs")]);
     const tk = (window.__reftk ||= new VerovioToolkit(await cvm()));
     tk.setOptions({ expandNever: true });
-    const P = prepare(cleanXml(xml));
+    const P = prepare(xml);
     const v = buildView(P.doc, P.views[view]);
     tk.loadData(v.xml);
     const tm = tk.renderToTimemap({ includeMeasures: true });
@@ -446,9 +445,8 @@ function GATE() {
     const { ctx, page } = await newPage(browser, 820, 1180, errors);
     const ids = await seed(page, list);
     const singOrder = (xml) => page.evaluate(async (xml) => {
-      const { cleanXml } = await import("./catalog.js?v=78");
-      const { parseMusicXml } = await import("./musicxml.js?v=78");
-      const sc = parseMusicXml(cleanXml(xml));
+        const { parseMusicXml } = await import("./musicxml.js?v=78");
+      const sc = parseMusicXml(xml);
       return { order: sc.measureOf || null, tempo: sc.tempo, written: sc.unfolded?.written ?? sc.measures.length };
     }, xml);
     for (const name of ["killing", "wichita"]) {

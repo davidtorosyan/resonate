@@ -103,7 +103,7 @@ const songInfo = (p, id) => p.evaluate(async ({ id, V }) => {
   const get = (k) => JSON.parse(localStorage.getItem(k) || '{}')[id];
   return {
     exists: !!s, title: s?.title, xmlLen: s?.xml?.length ?? 0, xmlTitle: (/<movement-title>([^<]*)</.exec(s?.xml || '') || [])[1] ?? null,
-    software: /Audiveris/.test(s?.xml || ''), clean: s ? 'clean' in s : null, cleanOld: s?.clean?.xml === '<stale/>' || (s?.clean?.xml?.length ?? 0) > 100000, rev: s?.rev ?? null, pages: await L.getPages(id), pdf: pdf?.bytes ?? null, pdfName: pdf?.name ?? null,
+    software: /Audiveris/.test(s?.xml || ''), raw: !!s?.raw?.xml && /Audiveris/.test(s.raw.xml), m: s?.engine?.m ?? null, clean: s ? 'clean' in s : null, cleanOld: s?.clean?.xml === '<stale/>' || (s?.clean?.xml?.length ?? 0) > 100000, rev: s?.rev ?? null, pages: await L.getPages(id), pdf: pdf?.bytes ?? null, pdfName: pdf?.name ?? null,
     songs: list.length, ids: list.map((x) => x.id), indexRev: list.find((x) => x.id === id)?.rev ?? null,
     key: get('resonate.sing.keys'), rate: get('resonate.sing.rates'), play: get('resonate.play'),
     jobs: (await J.listJobs()).map((j) => ({ id: j.id, replace: j.replace ?? null, done: j.done })), flag: localStorage.getItem('resonate.import'), open: localStorage.getItem('resonate.sing.song'),
@@ -156,6 +156,7 @@ async function until(p, pred, ms = 30000, f = dbg) {
     ok(a.xmlLen !== before.xmlLen && a.software, `its MusicXML replaced (${before.xmlLen} → ${a.xmlLen} chars, Audiveris ${a.software})`);
     ok(a.title === 'My Grace' && a.xmlTitle === 'My Grace', `title kept: "${a.title}", the XML's movement-title "${a.xmlTitle}"`);
     ok(a.clean === false && !!a.rev && a.indexRev === a.rev, `clean-up cache gone (${a.clean}), a new rev (${a.rev}) in the index too`);
+    ok(a.raw && a.m >= 1, `the engine's output kept with it (raw ${a.raw}), engine minor ${a.m}`);
     ok(a.pdf === pdfBytes && a.pdfName === 'amazing-grace1.pdf', `PDF kept (${a.pdf} bytes, ${a.pdfName})`);
     ok(JSON.stringify(a.pages) === '[1]', `pages map stored: ${JSON.stringify(a.pages)}`);
     ok(a.key === 2 && a.rate === 0.9 && a.play?.view === 'both' && a.play?.at === 3 && a.play?.speed === 0.75, `settings kept (key ${a.key}, rate ${a.rate}, play ${JSON.stringify(a.play)})`);

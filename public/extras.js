@@ -15,9 +15,10 @@
 //       verses: [{ n, text (lines joined by "\n"), bar (the anchor's: "See additional lyrics"),
 //                  label }] }
 //   bar = the MusicXML measure number. fixscore.js applyExtras writes them into the score.
-//   songExtras(song, getPdf) → the song's (computed once per song and version: the caller saves).
+//   pdfExtras(pdf bytes, xml (the engine's output, with its layout), pages) → read at conversion only
+//   (omr/importer.js: a full conversion and a quick update) — never when a song loads.
 
-import { readLayout, sheetPages, musicPages } from "./pdfmap.js?v=151";
+import { readLayout, sheetPages, musicPages } from "./pdfmap.js?v=152";
 
 export const EXTRAS_V = 1;
 
@@ -119,7 +120,7 @@ export async function readExtras(doc, xml, { pages = null } = {}) {
   let music = null;
   if (!(Array.isArray(pages) && pages.length) && doc.numPages !== Math.max(...layout.sheets)) {
     // (no record of the sheets' pages: the PDF's pages with staves, as PDF → Song chose them)
-    const { findStaves } = await import("./omr/pdfprep.js?v=151");
+    const { findStaves } = await import("./omr/pdfprep.js?v=152");
     music = await musicPages(doc, findStaves, { need: Math.max(...layout.sheets) });
   }
   const pdfPages = sheetPages(layout, { pages, numPages: doc.numPages, music });
@@ -191,12 +192,8 @@ async function pdfjs() {
   }
   return pdfLib;
 }
-export async function songExtras(song, getPdf) {
-  if (typeof song?.xml !== "string" || !/<software>\s*Audiveris/.test(song.xml.slice(0, 4000))) return null;
-  let rec = null;
-  try { rec = await getPdf(song.id); } catch {}
-  const src = rec?.pdf;
-  if (!src) return null;
+export async function pdfExtras(src, xml, pages = null) {
+  if (typeof xml !== "string" || !src) return null;
   const data = src instanceof Blob ? new Uint8Array(await src.arrayBuffer())
     : ArrayBuffer.isView(src) ? new Uint8Array(src.buffer.slice(src.byteOffset, src.byteOffset + src.byteLength))
     : new Uint8Array(src.slice(0));
@@ -205,7 +202,7 @@ export async function songExtras(song, getPdf) {
   const task = lib.getDocument({ data, wasmUrl: base + "wasm/", standardFontDataUrl: base + "standard_fonts/", iccUrl: base + "iccs/" });
   try {
     const doc = await task.promise;
-    return await readExtras(doc, song.xml, { pages: Array.isArray(song.pages) ? song.pages : null });
+    return await readExtras(doc, xml, { pages: Array.isArray(pages) ? pages : null });
   } finally {
     task.destroy();
   }

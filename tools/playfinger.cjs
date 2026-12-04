@@ -581,8 +581,8 @@ async function afterSave(page) {
   const xml = FX.big(150, { title: 'Fingering Save' }).replace('<part-list>', '<identification><encoding><software>Audiveris 5.9</software></encoding></identification><part-list>');
   const runs = await page.evaluate(async (xml) => {
     const v = document.getElementById('version').textContent.trim().replace(/^v/, '');
-    const L = await import(`./library.js?v=${v}`), F = await import(`./fingering.js?v=${v}`), C = await import(`./catalog.js?v=${v}`), M = await import(`./musicxml.js?v=${v}`);
-    C.cleanXml(xml); M.parseMusicXml(xml); // (as the import's save leaves the page)
+    const L = await import(`./library.js?v=${v}`), F = await import(`./fingering.js?v=${v}`), C = await import(`./omr/fixscore.js?v=${v}`), M = await import(`./musicxml.js?v=${v}`);
+    C.fixOmrScore(xml); M.parseMusicXml(xml); // (as the import's save leaves the page)
     await new Promise((r) => setTimeout(r, 300));
     const out = [];
     for (let k = 0; k < 3; k++) {
@@ -649,12 +649,12 @@ async function cache(dev, ctx, page, R6) {
     const v = document.getElementById('version').textContent.trim().replace(/^v/, '');
     const L = await import(`./library.js?v=${v}`);
     const s = await L.getSong(id);
-    await L.putSong({ ...s, clean: { xml: (s.clean?.xml ?? s.xml).replace('</score-partwise>', '<!-- a newer clean-up --></score-partwise>'), ver: 'v' + v } }, { quiet: true });
+    await L.putSong({ ...s, xml: s.xml.replace('</score-partwise>', '<!-- a newer clean-up --></score-partwise>') }, { quiet: true });
   }, cu);
   await SH.reopenScore(page, { id: cu });
   await fingReady(page);
   const s2 = (await D(page)).fing;
-  ok(s1.state === 'ready' && s2.from === 'computed' && s2.sig !== s1.sig, `I: a clean-up change (the cleaned MusicXML read differently) — worked out again (${s1.sig} → ${s2.sig}, ${s2.from})`);
+  ok(s1.state === 'ready' && s2.from === 'computed' && s2.sig !== s1.sig, `I: the stored MusicXML changed (a newer clean-up at conversion) — worked out again (${s1.sig} → ${s2.sig}, ${s2.from})`);
   await page.evaluate((id) => localStorage.setItem('resonate.sing.song', id), R6);
   await SH.reopenScore(page, { id: R6 });
   await fingReady(page);

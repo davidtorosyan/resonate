@@ -1,16 +1,23 @@
 // Saved songs (MusicXML text) in IndexedDB — roomier than localStorage, which
 // caps out around 5 MB. Falls back to an in-memory list (songs then last only
 // until reload) if IndexedDB is unavailable, e.g. some private-browsing modes.
-//   song = { id, title, xml: string | null, added (ms), source?, clean?: { xml, ver }, pages?: [pdf page], rev?,
-//            engine?, titleAuto?, conv? }   (docs/LIBRARY.md §1)
+//   song = { id, title, xml: string | null, added (ms), source?, pages?: [pdf page], rev?,
+//            engine?, raw?, titleAuto?, conv? }   (docs/LIBRARY.md §1)
+//   xml:   what every page reads, as stored — final: nothing changes it when it loads (the clean-ups
+//          ran at conversion; CLAUDE.md "Conversion fixes go in the engine"). Records from before v152
+//          may still carry `clean` / `extras` (load-time caches then): ignored, dropped when replaced.
 //   xml:   null = a PDF only (v90: added, not converted yet) — its PDF is in `pdfs` under the same id;
 //          so is any text that isn't MusicXML (isMusicXml: a v89 device's "null").
 //   pages: for a song made with PDF → Song, the PDF page (1-based) of each music sheet the engine read,
 //          in order (sheet 1 = pages[0]) — Play's 📄 lines the PDF up with the music; this device only.
 //   rev:   set when the song's MusicXML was replaced under the same id (a PDF processed again,
 //          replaceSong): the index carries it, so the sync sees the new content without reading it.
-//   engine: { n, id, at } — the engine that converted it (omr/engine.js ENGINE_N, omr.js ENGINE, ms);
-//          none on songs converted before v90 and on MusicXML / link / sample songs.
+//   engine: { n, m, id, at } — the engine that converted it (omr/engine.js ENGINE_N major, CLEAN_N minor —
+//          none before v152 —, omr.js ENGINE, ms); none on songs converted before v90 and on MusicXML /
+//          link / sample songs.
+//   raw:   { xml, log, tempo, title, firstFailed, name } — the engine's own output (the movements joined)
+//          and what the clean-ups read beside it, kept from the conversion that made `xml`: a newer
+//          CLEAN_N re-runs the clean-ups from it (importer.js updateSong). Device only; dropped with `xml`.
 //   titleAuto: true — the title came from the PDF's file name (addPdfSong): the first conversion may name it.
 //   conv:  { kind, message, at } — the last conversion failed in a way that would fail again; device only.
 //   fing:  { v, alg, hand, bpm, sig, at, ms, n, fr } — its piano fingering (fingering.js, E7): derived, device
@@ -20,7 +27,8 @@
 // reads the songs themselves: each is often 1–2 MB of MusicXML, and reading them all to list
 // their titles made the Sing page slower with every song saved. An entry:
 //   { id, title, added, rev?, k: "pdf" (a PDF only) | "conv" (converted from a PDF) | "xml", eng?, fail? }
-//   eng: for "conv", the engine number (0: before v90); fail: 1 for a PDF only whose conversion failed.
+//   eng: for "conv", the engine number (0: before v90), engm its minor (none: 0), raw: 1 when it keeps the
+//   engine's output (a quick update); fail: 1 for a PDF only whose conversion failed.
 // The index is rebuilt from the database whenever it doesn't match the database's keys
 // (cleared site data, first run after this change, another tab's older copy of the page), or
 // an entry lacks `k` (an index from v89, or one a v89 tab wrote).
@@ -38,7 +46,7 @@
 // must not read as "every song deleted". Every change announces itself with a "resonate:data"
 // event so the sync, when it runs, can follow.
 
-import { dbName } from "./space.js?v=151";
+import { dbName } from "./space.js?v=152";
 
 const STORE = "songs";
 const INDEX_KEY = "resonate.songs.index"; // [{ id, title, added, rev?, k, eng?, fail? }]
@@ -145,7 +153,7 @@ function entry(song) {
   const k = kindOf(song);
   return {
     id, title, added, ...(rev ? { rev } : {}), k,
-    ...(k === "conv" ? { eng: song.engine?.n || 0 } : {}),
+    ...(k === "conv" ? { eng: song.engine?.n || 0, ...(song.engine?.m ? { engm: song.engine.m } : {}), ...(song.raw?.xml ? { raw: 1 } : {}) } : {}),
     ...(k === "pdf" && song.conv ? { fail: 1 } : {}),
     ...(k === "xml" && song.source === "compose" ? { c: 1 } : {}), // (written here: Edit on its ⋯)
   };
@@ -211,7 +219,7 @@ export async function addSong(title, xml, opts = {}) {
       if (opts.pdf && !(await getPdf(existing.id))) await putPdf(existing.id, opts.pdf, opts.pdfName);
       const add = {
         ...(Array.isArray(opts.pages) && !Array.isArray(old.pages) ? { pages: opts.pages } : {}),
-        ...(opts.engine && !old.engine ? { engine: opts.engine } : {}),
+        ...(opts.engine && !old.engine ? { engine: opts.engine, ...(opts.raw ? { raw: opts.raw } : {}) } : {}),
       };
       if (Object.keys(add).length) await putSong({ ...old, ...add }, { quiet: true });
       return existing.id;
@@ -220,6 +228,7 @@ export async function addSong(title, xml, opts = {}) {
   const song = {
     id: newId(), title, xml, added: Date.now(), ...(opts.source ? { source: opts.source } : {}),
     ...(Array.isArray(opts.pages) ? { pages: opts.pages } : {}), ...(opts.engine ? { engine: opts.engine } : {}),
+    ...(opts.raw ? { raw: opts.raw } : {}),
   };
   await putSong(song, { quiet: true });
   if (opts.pdf) await putPdf(song.id, opts.pdf, opts.pdfName, { quiet: true });
@@ -261,15 +270,15 @@ export async function putSong(song, { quiet = false } = {}) {
 // notes), and so do what described the old content — its page map, its engine, a title still
 // from the file name, a failed conversion — and a new rev marks the change.
 // opts: { pages (the new sheet → PDF page map; none: the old one goes), title, engine ({ n, id, at }:
-// the engine that made it; none: unknown), quiet }.
+// the engine that made it; none: unknown), raw (the engine's output it was cleaned from; none: gone), quiet }.
 // Resolves with the song as stored, or null when there is no such song (deleted meanwhile).
-export async function replaceSong(id, xml, { pages = null, title = null, engine = null, quiet = false } = {}) {
+export async function replaceSong(id, xml, { pages = null, title = null, engine = null, raw = null, quiet = false } = {}) {
   const old = await getSong(id);
   if (!old) return null;
-  const { clean, fing, extras, pages: _pages, engine: _engine, titleAuto, conv, ...keep } = old;
+  const { clean, fing, extras, pages: _pages, engine: _engine, raw: _raw, titleAuto, conv, ...keep } = old;
   const song = {
     ...keep, xml, rev: `r${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`, ...(title ? { title } : {}),
-    ...(Array.isArray(pages) ? { pages } : {}), ...(engine ? { engine } : {}),
+    ...(Array.isArray(pages) ? { pages } : {}), ...(engine ? { engine } : {}), ...(raw ? { raw } : {}),
   };
   await putSong(song, { quiet: true });
   if (!quiet) changed("song", id);
@@ -296,8 +305,7 @@ export async function getPages(id) {
 }
 
 // A song record changed in one readwrite transaction: read, fn(song) → the record to write (or null:
-// nothing), written — so two such writes (saveClean, saveFing: both run on the first open after a
-// release) never drop each other's field, as a read in one transaction and a write in another did.
+// nothing), written — so two such writes never drop each other's field, as a read in one transaction and a write in another did.
 // No "resonate:data" event: what they keep is derived (no sync pass). → written
 function modify(id, fn) {
   return openSongs().then((db) => new Promise((resolve, reject) => {
@@ -317,19 +325,6 @@ function modify(id, fn) {
     tx.onerror = () => reject(tx.error);
     tx.onabort = () => reject(tx.error || new Error("storage aborted"));
   }));
-}
-
-// Keep a cleaned-up copy of a song's MusicXML (tagged with the app version that made it),
-// next to the original, so loading it again doesn't redo the clean-ups.
-export async function saveClean(id, xml, ver, from = null) {
-  // (its MusicXML replaced meanwhile — its PDF read again: not kept)
-  await modify(id, (song) => (from != null && song.xml !== from ? null : { ...song, clean: { xml, ver } }));
-}
-
-// Keep what a song's PDF says in its text (extras.js, catalog.js withExtras) with it — only into the
-// MusicXML it was read for (from) — and drop the cleaned copy: the clean-ups apply them.
-export async function saveExtras(id, extras, from = null) {
-  return modify(id, (song) => (from != null && song.xml !== from ? null : (({ clean, ...rest }) => ({ ...rest, extras }))(song)));
 }
 
 // Keep a song's piano fingering (fingering.js) with it — only into the MusicXML it was worked out

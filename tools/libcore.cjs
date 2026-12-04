@@ -1,10 +1,10 @@
 // The core of the PDF-first song library (v90, docs/LIBRARY.md §1–3), in Chromium's real IndexedDB:
 // library.js (addPdfSong, the index's k / eng / fail and its rebuild from a v89 index, addSong's engine,
-// replaceSong, markConvFailed), catalog.js (cleanXml / songXml with null, loadSong pdfOnly / engine,
+// replaceSong, markConvFailed, engine m / raw in the index), catalog.js (songXml with null, loadSong pdfOnly / engine,
 // songInfo, songChoices), omr/queue.js (enqueue, dropFromQueue, the batch's counts, another space's queue
 // unread), forget.js forgetSong (the song, its take, per-song settings, session, open song, queue, its
 // stored conversions; samples refused), omr/jobs.js deleteJobsFor, importer.js titleFromFileName /
-// holdWake, omr/engine.js ENGINE_N; E7: saveFing and saveClean interleaved keep both fields, saveFing
+// holdWake, omr/engine.js ENGINE_N / staleness; E7: saveFing
 // only into the MusicXML it was made from, replaceSong drops fing. No conversion runs.
 //   node libcore.cjs                    (http://localhost:8097; BASE=… for another server)
 const { chromium } = require('playwright');
@@ -80,7 +80,17 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
     out.replacedEntry2 = (await L.listSongs()).find((x) => x.id === b);
     out.pdfKept = !!(await L.getPdf(b));
     // catalog
-    out.cleanNull = C.cleanXml(null) === null;
+    out.cleanNull = !('cleanXml' in C) && !('withExtras' in C);
+    // v152: the engine's minor and its kept output in the index; what bringing a song up to date takes
+    {
+      const r1 = await L.replaceSong(c, xml + '<!--m-->', { engine: { n: E.ENGINE_N, m: E.CLEAN_N, id: 'q', at: 4 }, raw: { xml: xml, log: [], name: 'x' } });
+      const e1 = (await L.listSongs()).find((x) => x.id === c);
+      const r2 = await L.replaceSong(c, xml + '<!--m2-->', { engine: { n: E.ENGINE_N, id: 'q', at: 5 }, raw: { xml: xml, log: [], name: 'x' } });
+      const e2 = (await L.listSongs()).find((x) => x.id === c);
+      const r3 = await L.replaceSong(c, xml + '<!--m3-->', { engine: { n: E.ENGINE_N, id: 'q', at: 6 } });
+      const e3 = (await L.listSongs()).find((x) => x.id === c);
+      out.minor = { e1, s1: E.staleness(e1), raw2: !!r2.raw, s2: E.staleness(e2), raw3: 'raw' in r3, s3: E.staleness(e3), old: E.staleness({ k: 'conv', eng: E.ENGINE_N - 1, engm: 9, raw: 1 }), label: E.engineLabel(19, 0) };
+    }
     out.songXmlNull = C.songXml({ id: a, xml: null }) === null;
     const la = await C.loadSong(a);
     out.loadPdf = la;
@@ -167,24 +177,19 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
     out.hold = typeof imp.holdWake === 'function';
     imp.holdWake(true); imp.holdWake(false);
     out.engineN = E.ENGINE_N;
-    // saveFing / saveClean (E7): each a read and a write in one transaction — interleaved, neither drops
-    // the other's field; saveFing never into a song replaced since (rev), nor a PDF only; no data event
+    out.engineCleanN = E.CLEAN_N;
+    // saveFing (E7): a read and a write in one transaction — never into a song replaced since (rev), nor a
+    // PDF only; no data event
     {
       const fx = '<score-partwise><part-list/></score-partwise><!--fing-->';
       const g = await L.addSong('Fing song', fx, { source: 'file' });
       const fing = (k) => ({ v: 1, alg: 1, hand: 'sb', bpm: 90, sig: 'x', at: k, ms: 1, n: { n0: ['r', 1, 0, ''] }, fr: { r: [[0, 60, 62, 64, 65, 67]], l: [] } });
       const ev3 = events.length;
       const writes = [];
-      for (let k = 1; k <= 6; k++) writes.push(L.saveClean(g, `<clean${k}/>`, 'v' + k, fx), L.saveFing(g, fing(k), null));
+      for (let k = 1; k <= 6; k++) writes.push(L.saveFing(g, fing(k), null));
       const kept = await Promise.all(writes);
       const s1 = await L.getSong(g);
-      out.fingBoth = { clean: s1.clean, fingAt: s1.fing?.at ?? null, keptAll: kept.filter((x) => x === true).length };
-      // and the other order, each first in its turn
-      const w2 = [];
-      for (let k = 7; k <= 10; k++) w2.push(L.saveFing(g, fing(k), null), L.saveClean(g, `<clean${k}/>`, 'v' + k, fx));
-      await Promise.all(w2);
-      const s2 = await L.getSong(g);
-      out.fingBoth2 = { clean: s2.clean, fingAt: s2.fing?.at ?? null };
+      out.fingBoth = { fingAt: s1.fing?.at ?? null, keptAll: kept.filter((x) => x === true).length };
       out.fingEvents = events.slice(ev3).length;
       out.fingLoad = (await C.loadSong(g))?.fing?.at ?? null;
       const rep = await L.replaceSong(g, fx + '<!--2-->');
@@ -221,7 +226,10 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
   ok(r.replacedEntry.k === 'conv' && r.replacedEntry.eng === 10 && !r.replacedEntry.fail, 'index after replace: conv 10');
   ok(r.replaced2.engine === undefined && r.replaced2.pages === undefined && r.replaced2.title === 'Better' && r.replacedEntry2.eng === 0, 'replaceSong without engine: engine dropped');
   ok(r.pdfKept, 'PDF kept through replace');
-  ok(r.cleanNull && r.songXmlNull, 'cleanXml / songXml with null');
+  ok(r.cleanNull && r.songXmlNull, 'songXml with null; no load-time clean-up in catalog.js');
+  const mi = r.minor;
+  ok(mi.e1.engm === r.engineCleanN && mi.e1.raw === 1 && mi.s1 === null && mi.raw2 && mi.s2 === 'quick' && !mi.raw3 && mi.s3 === 'full' && mi.old === 'full' && mi.label === 'v19.0',
+    `engine major.minor: index engm / raw, staleness current / quick / full (${JSON.stringify(mi)})`);
   ok(r.loadPdf.xml === null && r.loadPdf.pdfOnly === true && r.loadPdf.engine === null && r.loadPdf.title === 'Wichita Lineman' && r.loadPdf.source === 'pdf', 'loadSong PDF-only');
   ok(r.loadConv.pdfOnly === false && r.loadConv.engine === r.engineN && r.loadConv.xml === 'string', 'loadSong converted: this engine');
   ok(r.loadSample.pdfOnly === false && r.loadSample.engine === null && r.loadSample.source === 'sample', 'loadSong sample');
@@ -249,10 +257,9 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
   ok(r.delOther === 1 && r.jobsLeft === 0, 'deleteJobsFor');
   ok(JSON.stringify(r.titles) === JSON.stringify(['Wichita Lineman', 'Killing Me Softly', 'Scanned Document 2', 'Song', 'IMG 0042']), 'titleFromFileName ' + JSON.stringify(r.titles));
   ok(r.hold && r.engineN === Number(/ENGINE_N = (\d+)/.exec(require('fs').readFileSync(require('path').join(__dirname, '../public/omr/engine.js'), 'utf8'))[1]), 'holdWake, ENGINE_N');
-  ok(r.fingBoth.clean?.xml === '<clean6/>' && r.fingBoth.fingAt === 6 && r.fingBoth.keptAll === 6, `saveClean + saveFing interleaved: both fields kept (${JSON.stringify(r.fingBoth)})`);
-  ok(r.fingBoth2.clean?.xml === '<clean10/>' && r.fingBoth2.fingAt === 10, `… the other order too (${JSON.stringify(r.fingBoth2)})`);
-  ok(r.fingEvents === 0, `saveFing / saveClean: no resonate:data event (no sync pass) — ${r.fingEvents}`);
-  ok(r.fingLoad === 10, `loadSong returns the stored fing (${r.fingLoad})`);
+  ok(r.fingBoth.fingAt === 6 && r.fingBoth.keptAll === 6, `saveFing six times: the last kept (${JSON.stringify(r.fingBoth)})`);
+  ok(r.fingEvents === 0, `saveFing: no resonate:data event (no sync pass) — ${r.fingEvents}`);
+  ok(r.fingLoad === 6, `loadSong returns the stored fing (${r.fingLoad})`);
   ok(r.fingReplaced.fing === false && r.fingReplaced.clean === false && r.fingReplaced.rev, `replaceSong drops fing with clean (${JSON.stringify(r.fingReplaced)})`);
   ok(r.fingStale === false && r.fingNew === true && r.fingNewAt === 12, `saveFing: refused into a song replaced since (rev), kept with the new rev (${r.fingStale}, ${r.fingNew}, ${r.fingNewAt})`);
   ok(r.fingPdfOnly === false && r.fingPdfOnlyRec === false && r.fingMissing === false, 'saveFing: never into a PDF only, nor a song that isn\'t there');

@@ -78,7 +78,7 @@ Results, wrong bars across the 16 renderings:
 - Engine 19 with the clean-ups before v151: 132.
 - After v151's five rhythm clean-ups and restoreTies rule 5 (CLAUDE.md "Rhythm misreads in a piano part"): 22.
 - Chromium, WebKitGTK and a real in-browser CheerpJ conversion: 0.
-- The owner's stored copy, cleaned again at load: 14 → 2 (bar 20, a triplet misread; bar 46, a lost head).
+- The owner's stored copy, cleaned again (at load in v151; through Reconvert since v152): 14 → 2 (bar 20, a triplet misread; bar 46, a lost head).
 
 What's left, per rendering:
 - Bar 7: an A4 head beside G4 (a second) removed at REDUCTION.

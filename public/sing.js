@@ -2,27 +2,27 @@
 // line with their lyrics; after a count-in you sing along, and each score
 // note is graded on the pitch you held during its own time slot (any octave).
 
-import { parseMusicXml, readScoreFile, notesForVerse, lyricLines } from "./musicxml.js?v=151";
-import { noteName as nameOf, BLACK, fold, median, centsLabel, transposeKey, keyName, spellTransposed, metricAccent } from "./music.js?v=151";
-import { openMic, createReader, soundGone, ANALYSIS_LAG, FFT_SIZE, MIN_RMS } from "./pitch.js?v=151";
-import { gradeTake, gradeLive, takeScore, timingTendency, MAX_SHIFT, GOOD_CENTS, OK_CENTS } from "./grade.js?v=151";
-import { analyzeLines, lineDelta, feedback, rhythmText, roundResult, runResult, securedText } from "./coach.js?v=151";
-import * as P from "./practice.js?v=151";
-import { knotsFromTaps, mergeKnots, makeTiming, splitPauses, MIN_GAP } from "./timing.js?v=151";
-import { startCapture, playVoice } from "./capture.js?v=151";
-import { loadPiano, pianoReady, playPiano, holdPiano, playClick, clickWave, CLICK_GAIN, scheduleAhead, keepAlive, ownContext, sleepAudio } from "./piano.js?v=151";
-import { makeFeatures, findClicks, tolOn, attackTimes, soundSpan } from "./rhythm.js?v=151";
-import * as TR from "./takerhythm.js?v=151";
-import * as E from "./ear.js?v=151";
-import { SINGERS, renderSinger } from "./testsinger.js?v=151";
-import { listSongs, getSong, addSong, persistent, getTake, putTake, putClip, getClip, listClips } from "./library.js?v=151";
-import { SAMPLES, songXml, songRev, songInfo, withExtras } from "./catalog.js?v=151";
-import { forgetSong } from "./forget.js?v=151";
-import { activeProfile } from "./profiles.js?v=151";
-import { fitOptions, fitKey, fitToRange } from "./fit.js?v=151";
-import { DATA_KEYS } from "./space.js?v=151";
-import { spaceChanged } from "./nav.js?v=151";
-import { shareSong, takeStarted, lineDone, takeEnded, remote, paintRemote } from "./assist.js?v=151";
+import { parseMusicXml, readScoreFile, notesForVerse, lyricLines } from "./musicxml.js?v=152";
+import { noteName as nameOf, BLACK, fold, median, centsLabel, transposeKey, keyName, spellTransposed, metricAccent } from "./music.js?v=152";
+import { openMic, createReader, soundGone, ANALYSIS_LAG, FFT_SIZE, MIN_RMS } from "./pitch.js?v=152";
+import { gradeTake, gradeLive, takeScore, timingTendency, MAX_SHIFT, GOOD_CENTS, OK_CENTS } from "./grade.js?v=152";
+import { analyzeLines, lineDelta, feedback, rhythmText, roundResult, runResult, securedText } from "./coach.js?v=152";
+import * as P from "./practice.js?v=152";
+import { knotsFromTaps, mergeKnots, makeTiming, splitPauses, MIN_GAP } from "./timing.js?v=152";
+import { startCapture, playVoice } from "./capture.js?v=152";
+import { loadPiano, pianoReady, playPiano, holdPiano, playClick, clickWave, CLICK_GAIN, scheduleAhead, keepAlive, ownContext, sleepAudio } from "./piano.js?v=152";
+import { makeFeatures, findClicks, tolOn, attackTimes, soundSpan } from "./rhythm.js?v=152";
+import * as TR from "./takerhythm.js?v=152";
+import * as E from "./ear.js?v=152";
+import { SINGERS, renderSinger } from "./testsinger.js?v=152";
+import { listSongs, getSong, addSong, persistent, getTake, putTake, putClip, getClip, listClips } from "./library.js?v=152";
+import { SAMPLES, songXml, songRev, songInfo } from "./catalog.js?v=152";
+import { forgetSong } from "./forget.js?v=152";
+import { activeProfile } from "./profiles.js?v=152";
+import { fitOptions, fitKey, fitToRange } from "./fit.js?v=152";
+import { DATA_KEYS } from "./space.js?v=152";
+import { spaceChanged } from "./nav.js?v=152";
+import { shareSong, takeStarted, lineDone, takeEnded, remote, paintRemote } from "./assist.js?v=152";
 
 const $ = (id) => document.getElementById(id);
 const canvas = $("lane");
@@ -565,7 +565,7 @@ async function selectSong(id, { remember = true } = {}) {
       sc = parseMusicXml(await res.text(), SAMPLES[id].title);
       sc.title = SAMPLES[id].title;
     } else {
-      const song = await withExtras(await getSong(id));
+      const song = await getSong(id);
       if (!song) throw new Error("that song is no longer saved");
       const xml = songXml(song);
       if (xml == null) throw new Error("it's only a PDF so far"); // (the index said otherwise: another tab's)
@@ -591,7 +591,7 @@ async function selectSong(id, { remember = true } = {}) {
   return true;
 }
 
-// (SAMPLES, the OMR clean-ups on load — cleanXml — and songXml are in catalog.js, shared with Play.)
+// (SAMPLES and songXml — the song as stored — are in catalog.js, shared with Play.)
 
 function showMsg(text, kind = "info", link = null) {
   songMsgEl.textContent = text;

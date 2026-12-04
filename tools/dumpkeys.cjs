@@ -32,9 +32,8 @@ if (SCORES && fs.existsSync(SCORES)) {
       const v = '?v=' + document.getElementById('version').textContent.trim().replace(/^v/, '');
       const { prepare } = await import('./playprep.js' + v);
       const { timeline } = await import('./playtime.js' + v);
-      const { cleanXml } = await import('./catalog.js' + v);
       const F = await import('./fingering.js' + v);
-      const x = cleanXml(xml); // (as the Score reads it: a converted song's clean-ups)
+      const x = xml; // (as the Score reads it: as stored)
       const P = prepare(x);
       const T = timeline(P.doc, P.facts);
       const kb = F.keyboardOf(P);

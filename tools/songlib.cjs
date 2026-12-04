@@ -19,7 +19,10 @@
 //   ONLY=add,remote,queue,open,convert,fail,look,fixes node songlib.cjs   (FIX=1,2,… picks fixes)
 //   SHOTS=0 node songlib.cjs                 (no screenshots; or node -r ./harness/noshots.cjs)
 // This build's engine (public/omr/engine.js ENGINE_N): a song converted by it shows no badge.
-const EN_NOW = Number(/ENGINE_N = (\d+)/.exec(require('fs').readFileSync(require('path').join(__dirname, '../public/omr/engine.js'), 'utf8'))[1]);
+const ENGINE_SRC = require('fs').readFileSync(require('path').join(__dirname, '../public/omr/engine.js'), 'utf8');
+const EN_NOW = Number(/ENGINE_N = (\d+)/.exec(ENGINE_SRC)[1]);
+const CN_NOW = Number(/CLEAN_N = (\d+)/.exec(ENGINE_SRC)[1]); // (the minor: the clean-ups, v152)
+const LABEL = `v${EN_NOW}.${CN_NOW}`;
 const { chromium } = require('playwright');
 const fs = require('fs');
 const os = require('os');
@@ -153,11 +156,11 @@ function seed(p, list) {
         if (s.fail) await L.markConvFailed(id, { kind: 'nomusic', message: 'no music' });
         ids.push(id);
       } else {
-        ids.push(await L.addSong(s.title, xml + ' '.repeat(i), { source: s.source, ...(s.source === 'pdf' ? { pdf: buf(), pdfName: 'x.pdf' } : {}), ...(s.engine ? { engine: { n: s.engine, id: 'x', at: Date.now() } } : {}) }));
+        ids.push(await L.addSong(s.title, xml + ' '.repeat(i), { source: s.source, ...(s.source === 'pdf' ? { pdf: buf(), pdfName: 'x.pdf' } : {}), ...(s.engine ? { engine: { n: s.engine, ...(s.engine === s.now ? { m: s.cn } : {}), id: 'x', at: Date.now() } } : {}) }));
       }
     }
     return ids;
-  }, { list, pdf: PDF_B64 });
+  }, { list: list.map((x) => ({ ...x, now: EN_NOW, cn: CN_NOW })), pdf: PDF_B64 });
 }
 const rows = (p) => p.$$eval('#songs-body .songrow', (rs) => rs.map((r) => ({ id: r.dataset.id, t: r.querySelector('.t')?.textContent, s: r.querySelector('.s')?.textContent || '', eng: r.querySelector('.eng')?.textContent || '', more: !!r.querySelector('.more'), tile: r.querySelector('.tile')?.dataset.src })));
 const rowFact = (p, id) => text(p, `#songs-body .song[data-id="${id}"] .s`);
@@ -469,6 +472,51 @@ async function convert() {
   await closeCtx(ctx, 'convert');
 }
 
+// --- v152: only the clean-ups newer (the engine's minor): Reconvert reruns them from the engine output
+// kept with the song — no engine, seconds; one with no output kept reads its PDF again ----------------
+async function quick() {
+  console.log('\n=== quick (iPad): a newer minor → the clean-ups again, no engine');
+  const ctx = await context(IPAD);
+  let workers = 0;
+  await ctx.route('**/omr/omr-worker.js*', (r) => { workers++; return r.fulfill({ contentType: 'text/javascript', body: fakeWorker(SC.full) }); });
+  const p = await home(ctx);
+  const [id] = await seed(p, [{ pdf: true, name: 'Amazing Grace.pdf', title: 'Amazing Grace' }]);
+  await openSongs(p);
+  await openMenu(p, id);
+  await p.click('#songs [data-act="convert"]');
+  let d = await until(p, (x) => x.import.result?.songId === id, 40000);
+  ok(!!d, 'converted with the (scripted) engine');
+  const s0 = await p.evaluate(async ({ id, VER }) => { const v = eval(VER); const s = await (await import(`./library.js?v=${v}`)).getSong(id); return { m: s.engine?.m, n: s.engine?.n, raw: !!s.raw?.xml, rawLog: Array.isArray(s.raw?.log), rev: s.rev, xml: s.xml.length }; }, { id, VER });
+  ok(s0.n === EN_NOW && s0.m === CN_NOW && s0.raw && s0.rawLog, `stored: engine ${s0.n}.${s0.m}, the engine's output kept (${JSON.stringify(s0)})`);
+  // an older minor: as a song converted before a clean-up changed
+  await p.evaluate(async ({ id, VER }) => { const v = eval(VER); const L = await import(`./library.js?v=${v}`); const s = await L.getSong(id); await L.putSong({ ...s, engine: { ...s.engine, m: 0 }, xml: s.xml.replace('</score-partwise>', '<!--old clean-ups--></score-partwise>') }, { quiet: true }); }, { id, VER });
+  await closeSongs(p); await openSongs(p);
+  await p.waitForTimeout(300);
+  const eng = await rowEng(p, id), sec = await text(p, '#songs-body .sec');
+  ok(eng === `v${EN_NOW}.0 → ${LABEL}` && /Reconvert all · 1/.test(sec), `badge "${eng}", header "${sec}"`);
+  const w0 = workers, t0 = Date.now();
+  await p.click('#songs-body [data-act="reconvert-all"]');
+  const t1 = Date.now() + 15000;
+  while (Date.now() < t1 && (await songNow(p, id))?.engine?.m !== CN_NOW) await p.waitForTimeout(150);
+  d = await until(p, (x) => !x.import.song && x.import.result?.songId === id, 5000);
+  const s1 = await p.evaluate(async ({ id, VER }) => { const v = eval(VER); const s = await (await import(`./library.js?v=${v}`)).getSong(id); return { m: s.engine?.m, raw: !!s.raw?.xml, rev: s.rev, old: /old clean-ups/.test(s.xml), title: s.title }; }, { id, VER });
+  ok(!!d && workers === w0 && Date.now() - t0 < 10000, `updated without the engine (${workers - w0} workers, ${Date.now() - t0} ms)`);
+  ok(s1.m === CN_NOW && s1.raw && s1.rev !== s0.rev && !s1.old && s1.title === 'Amazing Grace', `stored again from its engine output: ${JSON.stringify(s1)}`);
+  ok((await rowEng(p, id)) === '', 'no badge after');
+  // no engine output kept (a song converted before v152): Reconvert reads the PDF again
+  await p.evaluate(async ({ id, VER }) => { const v = eval(VER); const L = await import(`./library.js?v=${v}`); const s = await L.getSong(id); const { raw, ...rest } = s; await L.putSong({ ...rest, engine: { ...s.engine, m: 0 } }, { quiet: true }); }, { id, VER });
+  await closeSongs(p); await openSongs(p);
+  await p.waitForSelector('#songs-body [data-act="reconvert-all"]', { timeout: 5000 }).catch(() => {});
+  const w1 = workers;
+  await p.click('#songs-body [data-act="reconvert-all"]');
+  const t2 = Date.now() + 40000;
+  while (Date.now() < t2 && !(await songNow(p, id).then((x) => x?.engine?.m === CN_NOW && workers > w1))) await p.waitForTimeout(250);
+  d = await until(p, (x) => !x.import.song, 10000);
+  const s2 = await p.evaluate(async ({ id, VER }) => { const v = eval(VER); const s = await (await import(`./library.js?v=${v}`)).getSong(id); return { m: s.engine?.m, raw: !!s.raw?.xml }; }, { id, VER });
+  ok(!!d && s2.m === CN_NOW && s2.raw, `no output kept → the engine again (${workers - w1} worker), stored ${JSON.stringify(s2)}`);
+  await closeCtx(ctx, 'quick');
+}
+
 // --- a PDF that can't be read: marked, said, the queue goes on; Convert all passes it by ------------
 async function fail() {
   console.log("\n=== fail (iPad): a PDF that can't be read in a batch");
@@ -526,7 +574,7 @@ async function look() {
     const facts = Object.fromEntries(await Promise.all(ids.map(async ([k, id]) => [k, await rowFact(p, id)])));
     ok(facts.wl === 'PDF only · new' && facts.scan === "PDF only · couldn't read" && facts.km === 'PDF · new' && facts.pm === 'PDF · new' && facts.gs === 'MusicXML · new' && facts.sb === 'PDF · new', `${sz.n}: facts ${JSON.stringify(facts)}`);
     const engs = Object.fromEntries(await Promise.all(ids.map(async ([k, id]) => [k, await rowEng(p, id)])));
-    ok(engs.km === `≤v9 → v${EN}` && engs.sb === `v9 → v${EN}` && !engs.pm && !engs.wl && !engs.scan && !engs.gs, `${sz.n}: the engine only for an older one, as a version: ${JSON.stringify(engs)}`);
+    ok(engs.km === `≤v9 → ${LABEL}` && engs.sb === `v9.0 → ${LABEL}` && EN === EN_NOW && !engs.pm && !engs.wl && !engs.scan && !engs.gs, `${sz.n}: the engine only for an older one, as a version: ${JSON.stringify(engs)}`);
     ok(!/engine/i.test(await text(p, '#songs-body')), `${sz.n}: no row or header says "engine"`);
     const old = await p.$$eval('#songs-body .song[data-old]', (x) => x.map((e) => e.dataset.id).sort());
     ok(old.length === 2 && old.join() === [km, sb].sort().join(), `${sz.n}: the older engines marked (data-old)`);
@@ -970,7 +1018,7 @@ async function fixes() {
 
 (async () => {
   browser = await chromium.launch();
-  for (const [k, fn] of Object.entries({ add, remote, queue, open, convert, fail, look, fixes })) {
+  for (const [k, fn] of Object.entries({ add, remote, queue, open, convert, quick, fail, look, fixes })) {
     if (!want(k)) continue;
     try { await fn(); } catch (e) { ok(false, `${k}: ${String(e.message || e).split('\n')[0]}`); }
     for (const c of browser.contexts()) await c.close().catch(() => {});

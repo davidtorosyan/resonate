@@ -1,5 +1,6 @@
-// catalog.js (SAMPLES, cleanXml, songXml, loadSong, songChoices) and musicxml.js pickMelody, in the
-// browser; and the Sing page still opening a converted song through them (clean-up cache kept).
+// catalog.js (SAMPLES, songXml, loadSong, songChoices) and musicxml.js pickMelody, in the browser; and
+// the Sing page opening a converted song through them — as stored: nothing changes a song when it
+// loads (v152; the clean-ups run at conversion only).
 // usage: node catalog.cjs [scores dir with the owner's converted *.musicxml]   (server: 8097)
 const { chromium } = require('playwright');
 const fs = require('fs');
@@ -27,7 +28,7 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
     out.sample = { id: s.id, title: s.title, source: s.source, len: s.xml.length, partwise: /<score-partwise/.test(s.xml) };
     out.missing = await C.loadSong('s-nope-404');
     out.none = await C.loadSong('');
-    // A converted (Audiveris) song: cleaned on first load and the clean copy saved, tagged with the version badge.
+    // A converted (Audiveris) song: loaded exactly as stored, the record untouched.
     const conv = scores.find((x) => /<software>\s*Audiveris/.test(x.xml.slice(0, 4000)));
     if (conv) {
       const id = await L.addSong('Catalog test ' + conv.name, conv.xml, { source: 'pdf' });
@@ -35,8 +36,8 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
       await new Promise((r) => setTimeout(r, 300));
       const stored = await L.getSong(id);
       const b = await C.loadSong(id);
-      out.conv = { id, title: a.title, source: a.source, cleanedDiffers: a.xml !== conv.xml, sameTwice: a.xml === b.xml,
-        cleanVer: stored.clean?.ver, cleanMatches: (stored.clean?.xml ?? stored.xml) === a.xml, equalsCleanXml: a.xml === C.cleanXml(conv.xml) };
+      out.conv = { id, title: a.title, source: a.source, asStored: a.xml === conv.xml && b.xml === conv.xml,
+        untouched: !('clean' in stored) && !('extras' in stored) && stored.xml === conv.xml, noCleanXml: !('cleanXml' in C) && !('withExtras' in C) };
       const ch = await C.songChoices();
       out.choices = { samples: ch.samples, mineHas: ch.mine.some((m) => m.id === id), mineFields: Object.keys(ch.mine[0] || {}) };
       await L.removeSong(id);
@@ -44,7 +45,7 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
     // pickMelody on every score (as Sing cleans them) + the bundled one.
     const pick = (xml) => { const doc = new DOMParser().parseFromString(xml, 'application/xml'); const p = M.pickMelody(doc.documentElement); return p && { partId: p.partId, voice: p.voice, staff: p.staff, partEl: p.part?.nodeName }; };
     out.melody = { 'amazing-grace': pick(s.xml) };
-    for (const x of scores) out.melody[x.name] = pick(C.cleanXml(x.xml));
+    for (const x of scores) out.melody[x.name] = pick(x.xml);
     out.noParts = M.pickMelody(new DOMParser().parseFromString('<score-partwise/>', 'application/xml').documentElement);
     return out;
   }, scores);
@@ -54,9 +55,7 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
   ok(r.missing === null && r.none === null, 'loadSong(missing) → null');
   if (r.conv) {
     ok(r.conv.source === 'pdf' && r.conv.title.startsWith('Catalog test'), 'loadSong(library) title/source');
-    const badge = (await page.textContent("#version")).trim(); // (the clean-up is tagged with the page's version badge)
-    ok(r.conv.cleanVer === badge && r.conv.cleanMatches, `clean-up saved with the song, tagged ${badge}: ${r.conv.cleanVer}`);
-    ok(r.conv.sameTwice && r.conv.equalsCleanXml, 'cached copy = cleanXml(original)');
+    ok(r.conv.asStored && r.conv.untouched && r.conv.noCleanXml, `a converted song loads as stored, its record untouched (${JSON.stringify(r.conv)})`);
     ok(r.choices.samples.length === 1 && r.choices.samples[0].id === 'amazing-grace' && r.choices.mineHas, 'songChoices ' + JSON.stringify(r.choices));
   }
   ok(r.melody['amazing-grace']?.partId === 'P1' && r.melody['amazing-grace'].voice === '1' && r.melody['amazing-grace'].partEl === 'part', 'pickMelody hymn = P1 voice 1');
@@ -70,15 +69,15 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
     await page.evaluate((id) => { localStorage.setItem('resonate.sing.song', id); localStorage.setItem('resonate.sing.ear', 'off'); }, id);
     await page.goto(BASE + 'sing.html');
     await page.waitForFunction(() => window.resonateDebug?.()?.notes?.length > 0, null, { timeout: 30000 }).catch(() => {});
-    const d = await page.evaluate(async (id) => { const L = await import('./library.js?v=76'); await new Promise((r) => setTimeout(r, 500)); const s = await L.getSong(id); const dbg = window.resonateDebug(); return { notes: dbg.notes.length, title: dbg.title ?? document.querySelector('#song-select option:checked')?.textContent, ver: s.clean?.ver }; }, id);
-    ok(d.notes > 0 && d.ver === (await page.textContent("#version")).trim(), `Sing opens the converted song (${conv.name}): ${d.notes} notes, clean ${d.ver}`);
+    const d = await page.evaluate(async (id) => { const L = await import('./library.js?v=76'); await new Promise((r) => setTimeout(r, 500)); const s = await L.getSong(id); const dbg = window.resonateDebug(); return { notes: dbg.notes.length, title: dbg.title ?? document.querySelector('#song-select option:checked')?.textContent, clean: 'clean' in s }; }, id);
+    ok(d.notes > 0 && !d.clean, `Sing opens the converted song (${conv.name}): ${d.notes} notes, nothing written back`);
     // ⤓ (download) uses songXml too: the remove button hidden for samples only.
     const rm = await page.evaluate(() => document.getElementById('remove-song').hidden);
     ok(rm === false, 'remove button shown for a library song (SAMPLES check)');
     const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 15000 }).catch(() => null), page.click('#save-song')]);
     const dlText = dl ? fs.readFileSync(await dl.path(), 'utf8') : '';
-    const cleanNow = await page.evaluate(async (id) => { const L = await import('./library.js?v=76'); const s = await L.getSong(id); return s.clean?.xml ?? s.xml; }, id);
-    ok(!!dl && dlText === cleanNow && /\.musicxml$/.test(dl.suggestedFilename()), `⤓ downloads the cleaned song (${dl?.suggestedFilename()}, ${dlText.length} B)`);
+    const cleanNow = await page.evaluate(async (id) => { const L = await import('./library.js?v=76'); const s = await L.getSong(id); return s.xml; }, id);
+    ok(!!dl && dlText === cleanNow && /\.musicxml$/.test(dl.suggestedFilename()), `⤓ downloads the song as stored (${dl?.suggestedFilename()}, ${dlText.length} B)`);
     await page.evaluate(async (id) => { const L = await import('./library.js?v=76'); await L.removeSong(id); localStorage.removeItem('resonate.sing.song'); localStorage.removeItem('resonate.sing.ear'); }, id);
   }
   ok(!errs.length, 'no page errors ' + JSON.stringify(errs.slice(0, 3)));
