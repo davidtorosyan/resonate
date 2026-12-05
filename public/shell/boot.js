@@ -4,19 +4,19 @@
 // as soon as it's added, converted in the background (one song after another: the Reader tray); the
 // avatar (top right) opens the account menu. nav.js ran first, so whose data the device shows is
 // settled before anything here reads it.
-import { spaceChanged, handing } from "../nav.js?v=163";
-import { mountTuner, tunerHtml } from "./tuner.js?v=163";
-import { mountSongs, mountNextUp, openSong, setOpener } from "./songlist.js?v=163";
-import { mountSongView } from "./songview.js?v=163";
-import { mountTray } from "./tray.js?v=163";
-import { mountAccount } from "./account-menu.js?v=163";
-import { ic, fic, device, overlayOpen, setUnderWay } from "./chrome.js?v=163";
-import { fadeIn } from "./motion.js?v=163";
-import { mountPlaces } from "./places.js?v=163";
-import { mountRemote } from "./remote.js?v=163";
-import { songInfo } from "../catalog.js?v=163";
-import { readFlag } from "../omr/jobs.js?v=163";
-import { activeSpace, activeDb } from "../space.js?v=163";
+import { spaceChanged, handing } from "../nav.js?v=164";
+import { mountTuner, tunerHtml } from "./tuner.js?v=164";
+import { mountSongs, mountNextUp, openSong, setOpener } from "./songlist.js?v=164";
+import { mountSongView } from "./songview.js?v=164";
+import { mountTray } from "./tray.js?v=164";
+import { mountAccount } from "./account-menu.js?v=164";
+import { ic, fic, device, overlayOpen, setUnderWay } from "./chrome.js?v=164";
+import { fadeIn } from "./motion.js?v=164";
+import { mountPlaces } from "./places.js?v=164";
+import { mountRemote } from "./remote.js?v=164";
+import { songInfo } from "../catalog.js?v=164";
+import { readFlag } from "../omr/jobs.js?v=164";
+import { activeSpace, activeDb } from "../space.js?v=164";
 
 // An email link at the root, handed to account.html (nav.js): nothing here starts. (nav.js waits
 // forever then, which holds this module back in Chromium — not in WebKit, which runs a module whose
@@ -128,14 +128,27 @@ if (want === "sing" || want === "score") {
     else songs.open();
   });
 } else if (want === "record" || want === "voice" || want === "assistants") places.open(want);
-// A reload with a song open opens it again (this tab's: sessionStorage), with the modules the device keeps.
+// A reload with a song open opens it again, with the modules that showed (v164). Written whenever the
+// tab is put away, not only at pagehide: iOS often discards a background tab without one, and Safari
+// reloads it when it's shown again. This tab's (sessionStorage) first, else the device's last (12 h).
 const REOPEN = "resonate.shell.reopen";
 if (!want && !reprocessId && !testPdf) {
-  let id = null;
-  try { id = sessionStorage.getItem(REOPEN); } catch {}
-  if (id) songInfo(id).catch(() => null).then((info) => { if (info) openSong(id); });
+  let r = null;
+  const read = (st) => { try { const v = st.getItem(REOPEN); if (!v) return null; return v[0] === "{" ? JSON.parse(v) : { id: v }; } catch { return null; } };
+  r = read(sessionStorage);
+  if (!r) { const l = read(localStorage); if (l && Date.now() - (l.at || 0) < 12 * 3600e3) r = l; }
+  if (r?.id) songInfo(r.id).catch(() => null).then((info) => { if (info) openSong(r.id, r.mods ? { mods: r.mods } : {}); });
 }
-addEventListener("pagehide", () => { try { if (song.current) sessionStorage.setItem(REOPEN, song.current); else sessionStorage.removeItem(REOPEN); } catch {} });
+function keepPlace() {
+  try {
+    if (!song.current) { sessionStorage.removeItem(REOPEN); localStorage.removeItem(REOPEN); return; }
+    const v = JSON.stringify({ id: song.current, mods: song.mods, at: Date.now() });
+    sessionStorage.setItem(REOPEN, v);
+    localStorage.setItem(REOPEN, v);
+  } catch {}
+}
+addEventListener("pagehide", keepPlace);
+document.addEventListener("visibilitychange", () => { if (document.hidden) keepPlace(); });
 
 // Back from the back/forward cache (a song page's Back): the page as left — sheets closed.
 addEventListener("pageshow", (e) => { if (e.persisted) location.reload(); });

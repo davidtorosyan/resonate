@@ -20,14 +20,14 @@
 // alone, on its PDF — on every device, unsaved, whatever opened it (Next-up, the Reader's links, an
 // assistant): no Sing toggle, the Score's ▶ stays in its bar (hidden: nothing to play), the Piano as
 // saved (its keyboard under the PDF, the Score's). Converted (reload), the saved modules come back.
-import { openPage, closePage, openOverlay, closeOverlay, overlayOpen, device } from "./chrome.js?v=163";
-import { mountSing } from "./singview.js?v=163";
-import { mountScore } from "./scoreview.js?v=163";
-import { mountPiano, rangeOf } from "./pianoview.js?v=163";
-import { settle, slideIn, slideOut, fadeIn, fadeOut, ghost, morph, glide, drop, running } from "./motion.js?v=163";
-import { loadSong, songInfo } from "../catalog.js?v=163";
-import { parseMusicXml } from "../musicxml.js?v=163";
-import { titleOf } from "./songlist.js?v=163";
+import { openPage, closePage, openOverlay, closeOverlay, overlayOpen, device } from "./chrome.js?v=164";
+import { mountSing } from "./singview.js?v=164";
+import { mountScore } from "./scoreview.js?v=164";
+import { mountPiano, rangeOf } from "./pianoview.js?v=164";
+import { settle, slideIn, slideOut, fadeIn, fadeOut, ghost, morph, glide, drop, running } from "./motion.js?v=164";
+import { loadSong, songInfo } from "../catalog.js?v=164";
+import { parseMusicXml } from "../musicxml.js?v=164";
+import { titleOf } from "./songlist.js?v=164";
 
 const $ = (id) => document.getElementById(id);
 const PREF = "resonate.shell.modules"; // { phone | tablet | desktop: ["sing", "score", "piano"] } — this device's
@@ -286,7 +286,7 @@ export function mountSongView({ tuner, version, onLoad = () => {}, onLeave = () 
     (pdf ? { ...base, sing: false, score: true } : withSing && !base.sing ? withMod(base, "sing") : withScore && !base.score ? withMod(base, "score") : base);
   const differ = (a, b) => KEYS.some((k) => !!a[k] !== !!b[k]);
   const isPdf = async (id) => (await songInfo(id).catch(() => null))?.k === "pdf";
-  async function open(id, { sing: withSing = false, score: withScore = false } = {}) {
+  async function open(id, { sing: withSing = false, score: withScore = false, mods: exact = null } = {}) {
     const pdf = await isPdf(id);
     if (closing) await closing;
     if (switching) await switching;
@@ -321,7 +321,8 @@ export function mountSongView({ tuner, version, onLoad = () => {}, onLeave = () 
     current = id;
     pdfOnly = pdf;
     dev = device();
-    mods = modsFor(savedMods(dev), pdf, withSing, withScore);
+    // (exact: the set showing when this tab was put away — a reload brings that back, unsaved)
+    mods = exact && !pdf ? { ...savedMods(dev), ...Object.fromEntries(KEYS.map((k) => [k, !!exact[k]])) } : modsFor(savedMods(dev), pdf, withSing, withScore);
     intent = mods;
     tuner.park(); // (a song open: the tuner starts parked)
     piano.stopAll();
