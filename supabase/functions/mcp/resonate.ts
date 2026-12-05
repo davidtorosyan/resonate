@@ -268,6 +268,12 @@ export async function control(sb: Sb, input: Json, by = "Assistant") {
   const checked = checkParams(action, entry, gather(input, ["action"]));
   if ("error" in checked) return no(checked.error, { details: "get_capabilities lists each action's parameters." });
   const ignored = checked.ignored.length ? { ignored_params: checked.ignored } : {};
+  // (corrections: kept here, no device needed — the app picks them up on every device)
+  if (entry.server) {
+    const a = checked.args as Json;
+    const r = action === "correct_bar" ? await correctBar(sb, a, by) : action === "remove_correction" ? await removeCorrection(sb, a) : await clearCorrections(sb, a);
+    return r;
+  }
   const { data: devs } = await sb.from("devices").select("id,name,remote,seen_at,state").eq("remote", true).limit(1);
   const d = devs?.[0] as Json | undefined;
   if (!d) return no("No device has its AI button on. Ask the user to tap the AI button at the top of Resonate on the device they're using.");
@@ -322,6 +328,8 @@ const READERS = {
   score_xml: (sb, a) => getScoreXml(sb, String(a.song), a.from_measure as number | string | undefined, a.to_measure as number | string | undefined, str(a.part)),
   score_pdf: (sb, a) => getScorePdf(sb, String(a.song), a.page as number | undefined),
   capabilities: () => Promise.resolve(capabilities()),
+  corrections: (sb, a) => getCorrections(sb, String(a.song)),
+  audit_guide: () => Promise.resolve(okData({ guide: AUDIT_GUIDE })),
   fingering: (sb, a) => getFingering(sb, String(a.song), a.from_measure as number | string | undefined, a.to_measure as number | string | undefined, str(a.hand)),
 } satisfies Record<QueryName, (sb: Sb, a: Json) => Promise<unknown>>;
 export function queryName(what: unknown): string {
@@ -436,11 +444,13 @@ export async function getScoreXml(sb: Sb, q: string, from?: number | string, to?
   }
   const tail = xml.slice(xml.lastIndexOf("</part>") + "</part>".length);
   const out = head + body + tail.trimStart();
+  const corrN = (await corrRow(sb, f.s.id)).length;
   return okData({
     song: f.s.id, title: f.s.title,
     file: "The song's MusicXML as stored in Resonate (for a PDF import: Audiveris's reading of the PDF after Resonate's import clean-ups). The XML follows as the next content item.",
     parts: parts.map((p) => ({ id: p.id, name: p.name, measures: p.ms.length })),
     measures_in_file: `${numbers.length} (${range}; numbers as written in the file)`,
+    ...(corrN ? { corrections: `${corrN} bar${corrN > 1 ? "s" : ""} corrected beside this file (read_resonate corrections) — this is the file as converted` } : {}),
     shown: { from: numbers[a], to: numbers[end - 1], part: part ? keep.map((p) => p.id) : "all" },
     ...(cut ? { more: `Cut at ${XML_CAP} characters: ask again with from_measure ${numbers[end]} for the rest (or fewer bars, or one part).`, next_from_measure: numbers[end] } : {}),
   }, [{ type: "text", text: out }]);
@@ -592,3 +602,133 @@ export async function getScoreView(sb: Sb) {
   if (pi) imgs.push({ type: "image", ...pi });
   return okData(head, [...more, ...imgs]);
 }
+
+// --- Corrections (v161): bars an assistant corrected, kept beside the song (public.score_corrections;
+// the app applies them wherever it reads the song: public/corrections.js) ------------------------------
+
+const CORR_MAX = 400; // corrections a song
+const BAR_MAX = 60000; // characters a corrected <measure>
+type CorrItem = { id: string; part: string; measure: string; xml: string; was: string | null; why: string; by: string; at: string };
+const normXml = (s: string) => s.replace(/>\s+</g, "><").replace(/\s+/g, " ").trim();
+
+// The song's parts as the cloud file has them, or null when it has no file there (a sample, or not
+// uploaded): its bars can't be checked then — a correction is kept with no `was`.
+async function cloudParts(sb: Sb, s: SongRef): Promise<{ id: string; name: string; ms: string[] }[] | null> {
+  const { data } = await sb.from("sync_items").select("data").eq("kind", "song").eq("id", s.id).eq("deleted", false).maybeSingle();
+  const path = ((data?.data as Json)?.xml as Json)?.path;
+  const gz = typeof path === "string" ? await download(sb, path) : null;
+  if (!gz) return null;
+  const xml = await gunzip(gz);
+  const head = xml.slice(0, Math.max(0, xml.search(/<part(?=[\s>])/)));
+  const names = new Map<string, string>();
+  for (const m of head.matchAll(/<score-part[^>]*\bid="([^"]+)"[^>]*>([\s\S]*?)<\/score-part>/g)) names.set(m[1], (/<part-name[^>]*>([^<]*)<\/part-name>/.exec(m[2])?.[1] || "").trim());
+  return [...xml.matchAll(PART_RE)].map((m) => {
+    const id = /\bid="([^"]*)"/.exec(/^<part(?=[\s>])[^>]*>/.exec(m[0])![0])?.[1] || "";
+    return { id, name: names.get(id) || id, ms: m[0].match(MEASURE_RE) || [] };
+  });
+}
+const barNo = (ms: string) => /^<measure[^>]*\bnumber="([^"]*)"/.exec(ms)?.[1] ?? "";
+
+// Well-formed enough to put in a score: one <measure> element, its tags balanced. → the reason, or null.
+export function badMeasure(xml: string): string | null {
+  if (!/^<measure(?=[\s>])[^>]*>[\s\S]*<\/measure>$/.test(xml)) return "xml must be one whole <measure …>…</measure> element";
+  if (xml.length > BAR_MAX) return `xml is over ${BAR_MAX} characters`;
+  if (/<!DOCTYPE|<!ENTITY/i.test(xml)) return "no DOCTYPE or entities";
+  const stack: string[] = [];
+  for (const m of xml.replace(/<!--[\s\S]*?-->/g, "").replace(/<\?[\s\S]*?\?>/g, "").matchAll(/<(\/?)([A-Za-z_][\w:.-]*)((?:[^>"']|"[^"]*"|'[^']*')*?)(\/?)>/g)) {
+    if (m[4]) continue;
+    if (!m[1]) stack.push(m[2]);
+    else if (stack.pop() !== m[2]) return `tags don't match at </${m[2]}>`;
+  }
+  if (stack.length) return `<${stack[stack.length - 1]}> isn't closed`;
+  if (/<(?![A-Za-z_/!?])/.test(xml.replace(/<!--[\s\S]*?-->/g, ""))) return "a stray < (write &lt;)";
+  return null;
+}
+
+async function corrRow(sb: Sb, song: string): Promise<CorrItem[]> {
+  const { data } = await sb.from("score_corrections").select("data").eq("song", song).maybeSingle();
+  const items = (data?.data as Json)?.items;
+  return Array.isArray(items) ? items as CorrItem[] : [];
+}
+async function corrSave(sb: Sb, song: string, items: CorrItem[]) {
+  if (!items.length) return await sb.from("score_corrections").delete().eq("song", song);
+  return await sb.from("score_corrections").upsert({ song, data: { v: 1, items } }, { onConflict: "user_id,song" });
+}
+function pickPart(parts: { id: string; name: string }[] | null, part: unknown): { id: string } | { error: string; extra?: Json } {
+  const want = String(part ?? "").trim().toLowerCase();
+  if (!parts) return { id: want ? String(part).trim() : "" };
+  if (!parts.length) return { error: "That file has no parts." };
+  if (!want) return { id: parts[0].id };
+  const p = parts.find((x) => x.id.toLowerCase() === want) || parts.find((x) => x.name.toLowerCase().includes(want));
+  return p ? { id: p.id } : { error: `No part like “${part}”.`, extra: { parts: parts.map((x) => ({ id: x.id, name: x.name })) } };
+}
+
+export async function correctBar(sb: Sb, a: Json, by: string) {
+  const s = await findSong(sb, String(a.song));
+  if (!s) return failData(`No song like “${a.song}”.`, { songs: (await songs(sb)).map((x) => x.title) });
+  const measure = String(a.measure).trim();
+  const parts = await cloudParts(sb, s);
+  const pp = pickPart(parts, a.part);
+  if ("error" in pp) return failData(pp.error, pp.extra);
+  let was: string | null = null;
+  if (parts) {
+    const p = parts.find((x) => x.id === pp.id)!;
+    was = p.ms.find((m) => barNo(m) === measure) ?? null;
+    if (was == null) return failData(`No measure numbered “${measure}” in ${p.name || p.id}.`);
+  }
+  let xml = String(a.xml ?? "").trim();
+  const bad = badMeasure(xml);
+  if (bad) return failData(`Not kept: ${bad}.`);
+  const n = barNo(xml);
+  if (n !== measure) xml = n ? xml.replace(/^(<measure[^>]*\bnumber=")[^"]*"/, `$1${measure}"`) : xml.replace(/^<measure/, `<measure number="${measure}"`);
+  if (was != null && normXml(was) === normXml(xml)) return failData("That's the bar as it is already — nothing to correct.");
+  const items = (await corrRow(sb, s.id)).filter((x) => !(x.part === pp.id && x.measure === measure));
+  if (items.length >= CORR_MAX) return failData(`A song keeps at most ${CORR_MAX} corrections.`);
+  items.push({ id: crypto.randomUUID().slice(0, 8), part: pp.id, measure, xml, was, why: String(a.why ?? "").trim().slice(0, 200), by, at: new Date().toISOString() });
+  const { error } = await corrSave(sb, s.id, items);
+  if (error) return failData(`Couldn't keep it: ${error.message}`);
+  return okData({ corrected: { song: s.id, title: s.title, part: pp.id || "(first)", measure }, corrections: items.length,
+    note: `Every device shows it now (a small dot on the bar).${parts ? "" : " This song's file isn't in the cloud: the bar couldn't be checked against it."}` });
+}
+export async function removeCorrection(sb: Sb, a: Json) {
+  const s = await findSong(sb, String(a.song));
+  if (!s) return failData(`No song like “${a.song}”.`);
+  const measure = String(a.measure).trim(), want = String(a.part ?? "").trim().toLowerCase();
+  const all = await corrRow(sb, s.id);
+  const items = all.filter((x) => !(x.measure === measure && (!want || x.part.toLowerCase() === want)));
+  if (items.length === all.length) return failData(`No correction of bar ${measure}${want ? ` in ${a.part}` : ""}.`);
+  const { error } = await corrSave(sb, s.id, items);
+  if (error) return failData(`Couldn't remove it: ${error.message}`);
+  return okData({ removed: { song: s.id, measure }, corrections: items.length });
+}
+export async function clearCorrections(sb: Sb, a: Json) {
+  const s = await findSong(sb, String(a.song));
+  if (!s) return failData(`No song like “${a.song}”.`);
+  const { error } = await corrSave(sb, s.id, []);
+  if (error) return failData(`Couldn't clear them: ${error.message}`);
+  return okData({ cleared: s.id });
+}
+export async function getCorrections(sb: Sb, q: string) {
+  const s = await findSong(sb, q);
+  if (!s) return failData(`No song like “${q}”.`);
+  const items = await corrRow(sb, s.id);
+  if (!items.length) return okData({ song: s.id, title: s.title, corrections: [] });
+  const parts = await cloudParts(sb, s);
+  return okData({
+    song: s.id, title: s.title,
+    corrections: items.map((x) => {
+      const now = parts?.find((p) => p.id === x.part)?.ms.find((m) => barNo(m) === x.measure);
+      const stale = x.was != null && parts ? (now == null ? "the bar is gone" : normXml(now) !== normXml(x.was)) : false;
+      return { part: x.part, measure: x.measure, why: x.why, by: x.by, when: ago(x.at), stale, xml: x.xml };
+    }),
+    note: "stale: the song was converted again (or edited) since — check those bars against the PDF again; correct_bar again, or remove_correction.",
+  });
+}
+export const AUDIT_GUIDE = `Auditing a song against its PDF (the user asked you to check the whole song, or the bars they highlighted):
+1. Scope: the highlight (get_score_view) or the whole song, page by page. read_resonate corrections first — don't redo bars already corrected (stale ones: check again).
+2. For each stretch of a few bars: look at the PDF (get_score_view's PDF picture for a highlight; else control_resonate score_select those bars, then get_score_view; or get_score_pdf for a page) and read the same bars' notes (get_score_view's text, or get_score_xml with from_measure / to_measure).
+3. Compare part by part, staff by staff: pitches (with accidentals and the key), rhythms (each voice must fill the bar), ties, rests, clefs, key / time changes, lyrics under the tune. Only what is clearly wrong against the print — not engraving differences (beaming, stem direction, positions, layout).
+4. A clear misread: get_score_xml for that bar and part, fix only what's wrong, keeping every other element as it is (divisions, voices, <backup>/<forward>, ids aren't needed), and control_resonate correct_bar {song, measure, part, xml, why}. why = a few words ("G4 read as A4", "tie lost"). One bar at a time.
+5. Unsure (the print is unclear, a smudge, a guess): leave it and tell the user which bar and why.
+6. At the end: tell the user briefly how many bars you corrected and which you left. Don't read out every change unless asked.
+The user can also ask for light edits (a note changed, a word fixed) on any song: the same correct_bar.`;

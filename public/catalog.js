@@ -1,6 +1,9 @@
 // The songs the Sing and Play pages offer: the bundled samples and My songs (library.js), and a
 // song's MusicXML as the pages read it — as stored.
-import { listSongs, getSong, isMusicXml } from "./library.js?v=160";
+import { listSongs, getSong, isMusicXml } from "./library.js?v=161";
+import { applyCorr, startCorr } from "./corrections.js?v=161";
+
+if (typeof document !== "undefined") startCorr(); // (the account's corrections, kept fresh: corrections.js)
 
 // Bundled sample scores (songs/README.md). sing.html also lists them in its Samples optgroup.
 export const SAMPLES = { "amazing-grace": { title: "Amazing Grace", url: "songs/amazing-grace.musicxml" } };
@@ -10,8 +13,10 @@ export const SAMPLES = { "amazing-grace": { title: "Amazing Grace", url: "songs/
 // clean-ups ran again here, cached per version, and the PDF's text was read on open). null for a
 // PDF-only song (not converted yet: docs/LIBRARY.md) — and for one holding text that isn't MusicXML
 // (a v89 device's "null": library.js isMusicXml), which is a PDF only too.
-export function songXml(song) {
-  return isMusicXml(song?.xml) ? song.xml : null;
+// With its corrections (v161, corrections.js: bars an assistant corrected, kept beside it) unless they're
+// hidden on this device — raw: as stored, always.
+export function songXml(song, { raw = false } = {}) {
+  return isMusicXml(song?.xml) ? applyCorr(song.id, song.xml, { raw }) : null;
 }
 
 // A song by id (a sample's key or a library id) → { id, title, xml, source, rev, pdfOnly, engine, fing } —
@@ -26,7 +31,7 @@ export async function loadSong(id) {
   if (SAMPLES[id]) {
     const res = await fetch(SAMPLES[id].url);
     if (!res.ok) throw new Error(`couldn't load (${res.status})`);
-    return { id, title: SAMPLES[id].title, xml: await res.text(), source: "sample", rev: null, pdfOnly: false, engine: null, fing: null };
+    return { id, title: SAMPLES[id].title, xml: applyCorr(id, await res.text()), source: "sample", rev: null, pdfOnly: false, engine: null, fing: null };
   }
   const song = await getSong(id);
   if (!song) return null;

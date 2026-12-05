@@ -9,12 +9,13 @@
 // Rules: never remove or rename an entry or a parameter (old chats and old snapshots still send
 // them); add, then bump VERSION and add a line to CHANGES. No imports: node can test this file.
 
-export const VERSION = "2026-11-23";
+export const VERSION = "2026-12-05";
 export const CHANGES: { version: string; note: string }[] = [
   { version: "2026-11-20", note: "get_capabilities and read_resonate; control_resonate takes any action listed by get_capabilities, its parameters as fields or inside args." },
   { version: "2026-11-21", note: "The device switch is the AI button at the top of Resonate (it was 📡 Remote), shown once an assistant has connected; answers and the playbook name it." },
   { version: "2026-11-22", note: "Highlights at note / beat resolution: get_score_view's highlight names its exact span (start and end as bar + beat, first and last notes; a stretch, or one note / chord the user double-tapped) and lists only its notes, the rest of those bars as context; score_select takes from_beat / to_beat." },
   { version: "2026-11-23", note: "read_resonate fingering {song, from_measure?, to_measure?, hand?}: Resonate's suggested piano fingering, bars as text — hand and finger per note, hand positions, notes moved to the other hand, keys out of reach. get_score_view's highlight text has the fingers too, once worked out." },
+  { version: "2026-12-05", note: "Corrections: control_resonate correct_bar / remove_correction / clear_corrections keep corrected bars beside a song (never in its file; no device needed), read_resonate corrections lists them (stale = the song changed since), read_resonate audit_guide says how to audit a song against its PDF." },
 ];
 
 export type Param = {
@@ -26,8 +27,8 @@ export type Param = {
   about?: string;
 };
 // starts = makes sound or starts a take (can't be queued for a page that isn't in front);
-// score = the sheet music (its answers carry no coaching reminder).
-export type Entry = { about: string; params?: Record<string, Param>; starts?: boolean; score?: boolean; tool?: string };
+// score = the sheet music (its answers carry no coaching reminder); server = done here, no device needed.
+export type Entry = { about: string; params?: Record<string, Param>; starts?: boolean; score?: boolean; server?: boolean; tool?: string };
 
 const song: Param = { type: "string", about: "song title (or part of it) or id" };
 const line: Param = { type: "int", min: 1, about: "lyric line, 1 = the first" };
@@ -57,6 +58,12 @@ export const ACTIONS = {
     params: { from_measure: bar, to_measure: bar, loop: { type: "boolean" }, speed: { type: "number", min: 50, max: 100, about: "percent" } } },
   score_stop: { about: "Stop the Score's ▶.", score: true },
   score_pdf: { about: "Show (on: true) or hide the original PDF, zoomed onto the bars in focus.", score: true, params: { on: { type: "boolean" } } },
+  correct_bar: { about: "Correct one bar of a song (a misread, or a light edit the user asks for): the whole corrected <measure> of one part, kept beside the song — never written into its file — and shown on every device (a small dot on the bar; the user can hide corrections). Replaces an earlier correction of that bar. Read the bar first (get_score_xml) and keep everything you aren't fixing exactly as it is. read_resonate audit_guide first when auditing.", score: true, server: true,
+    params: { song: { ...song, required: true }, measure: { ...bar, required: true }, part: { type: "string", about: "part id (P1…) or name; default the first part" },
+      xml: { type: "string", required: true, about: "the whole corrected <measure number=…>…</measure> element, in the file's divisions" }, why: { type: "string", about: "a few words: what was wrong (\"G4 read as A4\", \"tie lost\")" } } },
+  remove_correction: { about: "Undo a correction: the bar as converted again.", score: true, server: true,
+    params: { song: { ...song, required: true }, measure: { ...bar, required: true }, part: { type: "string" } } },
+  clear_corrections: { about: "Remove every correction of a song.", score: true, server: true, params: { song: { ...song, required: true } } },
 } satisfies Record<string, Entry>;
 
 export const QUERIES = {
@@ -74,6 +81,8 @@ export const QUERIES = {
   score_pdf: { tool: "get_score_pdf", score: true, about: "One page of the song's original PDF.", params: { song: { ...song, required: true }, page: { type: "int", min: 1 } } },
   fingering: { score: true, about: "Resonate's suggested piano fingering for a song: hand and finger per note, hand positions, notes moved to the other hand — bars as text.",
     params: { song: { ...song, required: true }, from_measure: bar, to_measure: bar, hand: { type: "string", values: ["rh", "lh"], about: "one hand only (rh = right, lh = left)" } } },
+  corrections: { score: true, about: "A song's corrected bars (correct_bar): part, measure, why, when — stale ones were corrected on a version of the song that has changed since (converted again): check them against the PDF again.", params: { song: { ...song, required: true } } },
+  audit_guide: { score: true, about: "How to audit a song (or the highlighted bars) against its PDF and correct what's misread." },
   capabilities: { tool: "get_capabilities", about: "This list." },
 } satisfies Record<string, Entry>;
 

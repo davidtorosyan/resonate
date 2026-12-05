@@ -9,15 +9,16 @@
 // hides a song whose sync tombstone is in.)
 // It doesn't stop a conversion running in this page — the shell's tray does that first (tray.forget).
 // Only for pages that load nav.js already (spaceChanged: its side effects belong to every such page).
-import { removeSong } from "./library.js?v=160";
-import { SAMPLES } from "./catalog.js?v=160";
-import { spaceChanged } from "./nav.js?v=160";
-import { dropFromQueue } from "./omr/queue.js?v=160";
-import { deleteJobsFor } from "./omr/jobs.js?v=160";
-import { dropFingering } from "./assist.js?v=160";
+import { removeSong } from "./library.js?v=161";
+import { SAMPLES } from "./catalog.js?v=161";
+import { spaceChanged } from "./nav.js?v=161";
+import { dropFromQueue } from "./omr/queue.js?v=161";
+import { deleteJobsFor } from "./omr/jobs.js?v=161";
+import { dropFingering } from "./assist.js?v=161";
+import { dropCorr } from "./corrections.js?v=161";
 
 // Per song: { songId: … } maps in localStorage (DATA_KEYS).
-const PER_SONG = ["resonate.sing.keys", "resonate.sing.rates", "resonate.sing.timing", "resonate.sing.history", "resonate.sing.practice", "resonate.sing.eardata", "resonate.play"];
+const PER_SONG = ["resonate.sing.keys", "resonate.sing.rates", "resonate.sing.timing", "resonate.sing.history", "resonate.sing.practice", "resonate.sing.eardata", "resonate.play", "resonate.corr"];
 
 // true once the song is gone; false for a sample (or no id). Throws when the songs' storage failed
 // (nothing else is done then).
@@ -38,6 +39,7 @@ export async function forgetSong(id) {
     try { if (JSON.parse(localStorage.getItem("resonate.sing.session") || "null")?.songId === id) localStorage.removeItem("resonate.sing.session"); } catch {}
     try { if (localStorage.getItem("resonate.sing.song") === id) localStorage.removeItem("resonate.sing.song"); } catch {}
     dropFromQueue(id);
+    dropCorr(id);
   }
   try { await deleteJobsFor(id); } catch (err) { console.warn("forget: jobs", err); }
   if (!spaceChanged()) dropFingering(id); // (not awaited: never holds the delete up; it never throws)
