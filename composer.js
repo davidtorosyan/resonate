@@ -438,7 +438,7 @@ export function partText(events, { octave = 4, fifths = 0 } = {}, len = 96) {
 
 // The editor's operations on one part's events (i: an event's index). Every bar stays full: a note
 // made shorter leaves rests after it, one made longer takes what follows (rests, else notes).
-export function setLength(evs, i, d, beat) {
+export function setLength(evs, i, d, beat, len = 0) {
   const e = evs[i];
   if (!e || d === e.dur || d <= 0) return evs;
   const at = totalOf(evs.slice(0, i));
@@ -447,6 +447,33 @@ export function setLength(evs, i, d, beat) {
     e.dur = d;
     evs.splice(i + 1, 0, ...rest);
     return evs;
+  }
+  // (v163) longer over notes later in its bar: they move right instead, when the bar's rests after
+  // them make the room — only rests change
+  if (len && at + d <= (Math.floor(at / len) + 1) * len) {
+    const barEnd = (Math.floor(at / len) + 1) * len, from = at + e.dur, to = at + d;
+    let free = 0, hit = false;
+    for (let k = i + 1, s = from; k < evs.length && s < barEnd; s += evs[k].dur, k++) {
+      const x = evs[k];
+      if (x.kind === "rest") { if (s + x.dur <= barEnd) free += x.dur; }
+      else if (s < to) hit = true;
+    }
+    if (hit && free >= d - e.dur) {
+      let need = d - e.dur, s = from;
+      const out = evs.slice(0, i + 1);
+      for (let k = i + 1; k < evs.length; k++) {
+        const x = evs[k];
+        if (need > 0 && x.kind === "rest" && s + x.dur <= barEnd) {
+          const take = Math.min(need, x.dur);
+          need -= take;
+          if (x.dur > take) out.push({ ...x, dur: x.dur - take });
+        } else out.push(x);
+        s += x.dur;
+      }
+      e.dur = d;
+      evs.splice(0, evs.length, ...tidyRests(out, beat));
+      return evs;
+    }
   }
   let need = d - e.dur;
   while (need > 0 && i + 1 < evs.length) {
@@ -459,6 +486,23 @@ export function setLength(evs, i, d, beat) {
   }
   e.dur = d;
   return evs;
+}
+// Every run of rests split by the beat again (keep: an event left as it is); a tie into anything
+// but the same pitch dropped.
+function tidyRests(list, beat, keep = null) {
+  const tidy = [];
+  let run = null, at = 0;
+  for (const e of list) {
+    if (e.kind === "rest" && e !== keep) { if (!run) run = { a: at }; }
+    else { if (run) { tidy.push(...restsBetween(run.a, at, beat)); run = null; } tidy.push(e); }
+    at += e.dur;
+  }
+  if (run) tidy.push(...restsBetween(run.a, at, beat));
+  for (let i = 0; i < tidy.length; i++) {
+    const e = tidy[i], n = tidy[i + 1];
+    if (e.tie && !(n && n.kind === "note" && e.kind === "note" && n.notes.some((x) => e.notes.some((y) => y.midi === x.midi)))) e.tie = false;
+  }
+  return tidy;
 }
 // An event put at t (divisions) over what's there (v162: drag and drop): events it covers go, one it
 // cuts keeps its start (shorter), one running past its end leaves rests; every run of rests is split
@@ -478,19 +522,7 @@ export function placeEvent(evs, ev, t, beat, from = null) {
     if (b > end) out.push(...restsBetween(end, b, beat));
   }
   if (!placed) { if (pos < t) out.push(...restsBetween(pos, t, beat)); out.push(ev); }
-  // rests again by the beat
-  const tidy = [];
-  let run = null, at = 0;
-  for (const e of out) {
-    if (e.kind === "rest" && e !== ev) { if (!run) run = { a: at }; }
-    else { if (run) { tidy.push(...restsBetween(run.a, at, beat)); run = null; } tidy.push(e); }
-    at += e.dur;
-  }
-  if (run) tidy.push(...restsBetween(run.a, at, beat));
-  for (let i = 0; i < tidy.length; i++) {
-    const e = tidy[i], n = tidy[i + 1];
-    if (e.tie && !(n && n.kind === "note" && e.kind === "note" && n.notes.some((x) => e.notes.some((y) => y.midi === x.midi)))) e.tie = false;
-  }
+  const tidy = tidyRests(out, beat, ev);
   evs.splice(0, evs.length, ...tidy);
   return tidy.indexOf(ev);
 }
