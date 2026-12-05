@@ -2,27 +2,28 @@
 // line with their lyrics; after a count-in you sing along, and each score
 // note is graded on the pitch you held during its own time slot (any octave).
 
-import { parseMusicXml, readScoreFile, notesForVerse, lyricLines } from "./musicxml.js?v=160";
-import { noteName as nameOf, BLACK, fold, median, centsLabel, transposeKey, keyName, spellTransposed, metricAccent } from "./music.js?v=160";
-import { openMic, createReader, soundGone, ANALYSIS_LAG, FFT_SIZE, MIN_RMS } from "./pitch.js?v=160";
-import { gradeTake, gradeLive, takeScore, timingTendency, MAX_SHIFT, GOOD_CENTS, OK_CENTS } from "./grade.js?v=160";
-import { analyzeLines, lineDelta, feedback, rhythmText, roundResult, runResult, securedText } from "./coach.js?v=160";
-import * as P from "./practice.js?v=160";
-import { knotsFromTaps, mergeKnots, makeTiming, splitPauses, MIN_GAP } from "./timing.js?v=160";
-import { startCapture, playVoice } from "./capture.js?v=160";
-import { loadPiano, pianoReady, playPiano, holdPiano, playClick, clickWave, CLICK_GAIN, scheduleAhead, keepAlive, ownContext, sleepAudio } from "./piano.js?v=160";
-import { makeFeatures, findClicks, tolOn, attackTimes, soundSpan } from "./rhythm.js?v=160";
-import * as TR from "./takerhythm.js?v=160";
-import * as E from "./ear.js?v=160";
-import { SINGERS, renderSinger } from "./testsinger.js?v=160";
-import { listSongs, getSong, addSong, persistent, getTake, putTake, putClip, getClip, listClips } from "./library.js?v=160";
-import { SAMPLES, songXml, songRev, songInfo } from "./catalog.js?v=160";
-import { forgetSong } from "./forget.js?v=160";
-import { activeProfile } from "./profiles.js?v=160";
-import { fitOptions, fitKey, fitToRange } from "./fit.js?v=160";
-import { DATA_KEYS } from "./space.js?v=160";
-import { spaceChanged } from "./nav.js?v=160";
-import { shareSong, takeStarted, lineDone, takeEnded, remote, paintRemote } from "./assist.js?v=160";
+import { parseMusicXml, readScoreFile, notesForVerse, lyricLines } from "./musicxml.js?v=161";
+import { noteName as nameOf, BLACK, fold, median, centsLabel, transposeKey, keyName, spellTransposed, metricAccent } from "./music.js?v=161";
+import { openMic, createReader, soundGone, ANALYSIS_LAG, FFT_SIZE, MIN_RMS } from "./pitch.js?v=161";
+import { gradeTake, gradeLive, takeScore, timingTendency, MAX_SHIFT, GOOD_CENTS, OK_CENTS } from "./grade.js?v=161";
+import { analyzeLines, lineDelta, feedback, rhythmText, roundResult, runResult, securedText } from "./coach.js?v=161";
+import * as P from "./practice.js?v=161";
+import { knotsFromTaps, mergeKnots, makeTiming, splitPauses, MIN_GAP } from "./timing.js?v=161";
+import { startCapture, playVoice } from "./capture.js?v=161";
+import { loadPiano, pianoReady, playPiano, holdPiano, playClick, clickWave, CLICK_GAIN, scheduleAhead, keepAlive, ownContext, sleepAudio } from "./piano.js?v=161";
+import { makeFeatures, findClicks, tolOn, attackTimes, soundSpan } from "./rhythm.js?v=161";
+import * as TR from "./takerhythm.js?v=161";
+import * as E from "./ear.js?v=161";
+import { SINGERS, renderSinger } from "./testsinger.js?v=161";
+import { listSongs, getSong, addSong, persistent, getTake, putTake, putClip, getClip, listClips } from "./library.js?v=161";
+import { SAMPLES, songXml, songRev, songInfo } from "./catalog.js?v=161";
+import { forgetSong } from "./forget.js?v=161";
+import { applyCorr, applyItems, corrItems, barsDiffering, chooseVersion } from "./corrections.js?v=161";
+import { activeProfile } from "./profiles.js?v=161";
+import { fitOptions, fitKey, fitToRange } from "./fit.js?v=161";
+import { DATA_KEYS } from "./space.js?v=161";
+import { spaceChanged } from "./nav.js?v=161";
+import { shareSong, takeStarted, lineDone, takeEnded, remote, paintRemote } from "./assist.js?v=161";
 
 const $ = (id) => document.getElementById(id);
 const canvas = $("lane");
@@ -562,7 +563,7 @@ async function selectSong(id, { remember = true } = {}) {
     if (SAMPLES[id]) {
       const res = await fetch(SAMPLES[id].url);
       if (!res.ok) throw new Error(`couldn't load (${res.status})`);
-      sc = parseMusicXml(await res.text(), SAMPLES[id].title);
+      sc = parseMusicXml(applyCorr(id, await res.text()), SAMPLES[id].title);
       sc.title = SAMPLES[id].title;
     } else {
       const song = await getSong(id);
@@ -5316,11 +5317,18 @@ saveBtn.addEventListener("click", async () => {
     } else {
       const song = await getSong(id);
       if (!song) throw new Error("that song is no longer saved");
-      xml = songXml(song);
+      xml = songXml(song, { raw: true });
       title = song.title;
     }
   } catch (err) {
     return showMsg(`Couldn't read the song: ${err.message}`, "error");
+  }
+  // (corrections — corrections.js: both versions offered, naming how many bars differ)
+  const bars = typeof xml === "string" ? barsDiffering(id, xml) : 0;
+  if (bars) {
+    const pick = await chooseVersion(bars);
+    if (!pick) return;
+    if (pick === "fixed") xml = applyItems(xml, corrItems(id)).xml;
   }
   const name = `${safeName(title || "song")}.musicxml`;
   await shareFiles([new File([xml], name, { type: "application/xml" })], name);
@@ -5449,8 +5457,9 @@ guideSelect.value = guide;
 // The cloud sync brought changes (sync.js): the song list, the open song's settings, its last
 // take. Nothing changes under a take, a loop or a playback: what arrives then waits for its end.
 let pendingRemote = null; // { songs, profiles, state: Set, takes: Set, replaced: Set } — song ids
-function queueRemote({ songs = false, profiles = false, state = [], takes = [], replaced = [] }) {
-  const p = (pendingRemote ||= { songs: false, profiles: false, state: new Set(), takes: new Set(), replaced: new Set() });
+function queueRemote({ songs = false, profiles = false, state = [], takes = [], replaced = [], corr = [] }) {
+  const p = (pendingRemote ||= { songs: false, profiles: false, state: new Set(), takes: new Set(), replaced: new Set(), corr: new Set() });
+  for (const id of corr) p.corr.add(id);
   p.songs ||= !!songs;
   p.profiles ||= !!profiles;
   for (const id of state) p.state.add(id);
@@ -5458,6 +5467,8 @@ function queueRemote({ songs = false, profiles = false, state = [], takes = [], 
   for (const id of replaced) p.replaced.add(id);
 }
 window.addEventListener("resonate:remote", (e) => { queueRemote(e.detail || {}); flushRemote(); });
+// (the open song's corrections changed — corrections.js: an assistant's, or shown / hidden: loaded again)
+window.addEventListener("resonate:corrections", (e) => { queueRemote({ corr: [...(e.detail?.songs || [])] }); flushRemote(); });
 // (After another tab signed in or out, the reload also waits for an open review to close.)
 const busyNow = () => !!(session || drill || gblock || starting || finishing || EAR.run || (spaceChanged() && !reviewEl.hidden));
 window.resonateBusy = busyNow; // (nav.js: a reload for another tab's sign-in/out waits for it)
@@ -5480,6 +5491,7 @@ function flushRemote() {
     if (!score || scoreId !== sid || busyNow()) return queueRemote({ ...p, songs: gone }); // (setScore flushes; a song gone meanwhile is closed later)
     // The open song's MusicXML replaced (another device read its PDF again): loaded again — its
     // settings, take and the rest come with it.
+    if (p.corr.has(sid)) return selectSong(sid);
     if (p.replaced.has(sid) && !SAMPLES[sid]) {
       const rev = await songRev(sid).catch(() => undefined); // (the library's index: no XML read)
       if (sid !== songId || busyNow()) return queueRemote({ ...p, songs: false });

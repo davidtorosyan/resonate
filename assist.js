@@ -14,8 +14,8 @@
 // their `device_commands` row. Only for a signed-in, approved account whose data is on this
 // device and whose sync is on (as sync.js); nothing at all otherwise.
 
-import { supabase, savedUser } from "./auth.js?v=160";
-import { activeSpace } from "./space.js?v=160";
+import { supabase, savedUser } from "./auth.js?v=161";
+import { activeSpace } from "./space.js?v=161";
 
 const SYNC_OFF = "resonate.sync.off";
 const DEVICE_KEY = "resonate.device"; // { id, name }
@@ -392,6 +392,7 @@ export const remote = {
     const since = Date.now() - 60000;
     this.channel = c.sb.channel(`user:${c.uid}`, { config: { private: true, broadcast: { replay: { since, limit: 25 } } } })
       .on("broadcast", { event: "command" }, (m) => this.handle(m.payload))
+      .on("broadcast", { event: "corrections" }, () => window.dispatchEvent(new Event("resonate:corrections-ping")))
       .on("broadcast", { event: "assistant" }, (m) => { assistantP = Promise.resolve({ yes: true }); sawAssistant(); this.noteAssistant(true); this.hooks?.assistant?.({ ...m.payload, received: Date.now() }); })
       .subscribe((status) => { if (status === "SUBSCRIBED") this.catchUp(); });
   },

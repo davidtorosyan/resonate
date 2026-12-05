@@ -14,27 +14,28 @@
 //
 // A PDF only (added, not converted yet: docs/LIBRARY.md) opens straight into its PDF (📄's view, no
 // Verovio): ‹ › and the pedals turn its pages, the keyboard stays under it, ⟳ reads Convert.
-import { spaceChanged } from "./nav.js?v=160";
-import { SAMPLES, loadSong, songChoices, songRev } from "./catalog.js?v=160";
-import { prepare, buildView, VIEW_LABELS, keeps } from "./playprep.js?v=160";
-import { decorate, fullName, labelOf } from "./playnames.js?v=160";
-import { loadPiano, pianoNow, holdPiano, primeHold, playPiano, keepAlive, pianoBus } from "./piano.js?v=160";
-import { parseMusicXml, DEFAULT_TEMPO } from "./musicxml.js?v=160";
-import { timeline, track, onsets, nextOnset, barAt } from "./playtime.js?v=160";
-import { listPdfIds, getPdf, persistent, dbGen } from "./library.js?v=160";
-import * as lib from "./library.js?v=160"; // (getSong; getPages where this library has it)
-import { readLayout, matchMeasures, sheetPages, focusRects, musicPages } from "./pdfmap.js?v=160";
-import { mountKeyboard } from "./keyboard.js?v=160";
-import { chordMoments } from "./chords.js?v=160";
-import { barsText, sliceMeasures, spanInfo, placeOf, textLegend } from "./scoretext.js?v=160";
-import { remote, hasAssistant, shareFocus, shareFingering } from "./assist.js?v=160";
-import { fingerText } from "./fingertext.js?v=160";
-import { fingeringFor, stats as fingStats } from "./fingering.js?v=160";
-import { sungXml } from "./unfoldxml.js?v=160";
-import { transposeXml, scoreShift, keyFor } from "./transposexml.js?v=160";
-import { transposeKey, keyName } from "./music.js?v=160";
-import { buildScore, readSource } from "./composer.js?v=160";
-import { mountEditor } from "./scoreedit.js?v=160";
+import { spaceChanged } from "./nav.js?v=161";
+import { SAMPLES, loadSong, songChoices, songRev } from "./catalog.js?v=161";
+import { prepare, buildView, VIEW_LABELS, keeps } from "./playprep.js?v=161";
+import { decorate, fullName, labelOf } from "./playnames.js?v=161";
+import { loadPiano, pianoNow, holdPiano, primeHold, playPiano, keepAlive, pianoBus } from "./piano.js?v=161";
+import { parseMusicXml, DEFAULT_TEMPO } from "./musicxml.js?v=161";
+import { timeline, track, onsets, nextOnset, barAt } from "./playtime.js?v=161";
+import { listPdfIds, getPdf, persistent, dbGen } from "./library.js?v=161";
+import * as lib from "./library.js?v=161"; // (getSong; getPages where this library has it)
+import { readLayout, matchMeasures, sheetPages, focusRects, musicPages } from "./pdfmap.js?v=161";
+import { mountKeyboard } from "./keyboard.js?v=161";
+import { chordMoments } from "./chords.js?v=161";
+import { barsText, sliceMeasures, spanInfo, placeOf, textLegend } from "./scoretext.js?v=161";
+import { remote, hasAssistant, shareFocus, shareFingering } from "./assist.js?v=161";
+import { fingerText } from "./fingertext.js?v=161";
+import { fingeringFor, stats as fingStats } from "./fingering.js?v=161";
+import { sungXml } from "./unfoldxml.js?v=161";
+import { transposeXml, scoreShift, keyFor } from "./transposexml.js?v=161";
+import { transposeKey, keyName } from "./music.js?v=161";
+import { buildScore, readSource } from "./composer.js?v=161";
+import { mountEditor } from "./scoreedit.js?v=161";
+import { corrReport, setCorrHidden } from "./corrections.js?v=161";
 
 const $ = (id) => document.getElementById(id);
 const stage = $("stage"), msgEl = $("msg"), pgEl = $("pg");
@@ -474,6 +475,16 @@ function viewMenu() {
   const all = !!S.st.keyAll;
   a.append(new Option((all ? "" : "✓ ") + "Singing only" + (!all && sk ? ` (${keyLabel(sk)})` : ""), "keyto:sing"), new Option((all ? "✓ " : "") + "Singing and score", "keyto:all"));
   opts.push(g, a);
+  // Corrections (v161, corrections.js): bars an assistant corrected — shown or hidden (the song as
+  // converted); stale ones (the song converted again since) named, for the assistant to check.
+  const cr = corrReport(S.song);
+  if (cr) {
+    const c = document.createElement("optgroup");
+    c.label = `Corrections · ${cr.n}`;
+    c.append(new Option((cr.hidden ? "" : "✓ ") + "Shown", "corr:on"), new Option((cr.hidden ? "✓ " : "") + "Hidden", "corr:off"));
+    if (cr.stale) { const o = new Option(`${cr.stale} to recheck — ask your assistant`, "corr:stale"); o.disabled = true; c.append(o); }
+    opts.push(c);
+  }
   handsSel.replaceChildren(...opts);
   handsSel.value = S.view;
   handsSel.hidden = false;
@@ -1347,6 +1358,7 @@ handsSel.addEventListener("change", () => {
   const v = handsSel.value;
   if (v.startsWith("order:")) { handsSel.blur(); return setSung(v === "order:sung"); }
   if (v.startsWith("key")) { handsSel.blur(); return setKey(v); }
+  if (v.startsWith("corr:")) { handsSel.blur(); handsSel.value = S.view; return setCorrHidden(S.song, v === "corr:off"); }
   if (ED) ED.viewPicked = true;
   changeView(v);
 });
@@ -2986,7 +2998,34 @@ function inkOf(pg, sysEl) {
 // (clamped under its lowest ink there; a press nearer a head than the ribbon still strikes it);
 // marks starting together side by side.
 const TAB_PAD = [6, 7, 3]; // the tab's box round its ribbon: over, each side, under (px)
+// A corrected bar (corrections.js): one quiet dot over its top staff's end; stale — the song converted
+// again since — hollow. None while the corrections are hidden.
+function drawCorr() {
+  for (const t of stage.querySelectorAll(".page .corr")) t.remove();
+  const cr = corrReport(S.song);
+  if (!cr || cr.hidden || !cr.applied.length || !S.ready || pdf.on || S.pdfOnly || !S.P) return;
+  const nums = barNumbers(), by = new Map();
+  for (const a of cr.applied) by.set(a.measure, by.get(a.measure) !== false && !a.stale); // (true: fresh; false: a stale one there)
+  for (const pg of stage.querySelectorAll(".page")) {
+    const pr = pg.getBoundingClientRect();
+    for (const g of pg.querySelectorAll("g.measure")) {
+      const mi = /^m(\d+)$/.exec(g.id);
+      const n = mi ? nums[Number(mi[1])] : null;
+      if (n == null || !by.has(n)) continue;
+      const st = g.querySelector("g.staff") || g;
+      const r = (st.querySelector(":scope > path") || st).getBoundingClientRect(); // (its top line: not its notes)
+      if (!r.width) continue;
+      const d = document.createElement("i");
+      d.className = "corr";
+      if (!by.get(n)) d.dataset.stale = "";
+      d.title = by.get(n) ? "Corrected" : "Corrected — the song changed since";
+      d.style.cssText = `left:${(r.right - pr.left - 3).toFixed(1)}px;top:${(r.top - pr.top - 13).toFixed(1)}px`; // (over its closing barline)
+      pg.appendChild(d);
+    }
+  }
+}
 function drawMarks() {
+  drawCorr();
   for (const t of stage.querySelectorAll(".page .mtab")) t.remove();
   const list = marksSorted();
   if (!list.length || !S.ready || pdf.on || S.pdfOnly || !S.P) return;
@@ -4489,7 +4528,7 @@ async function songMap(doc) {
     const kept = S.st.pdfMusic;
     if (kept && kept.n === n && Array.isArray(kept.music) && kept.music.length >= last) music = kept.music;
     else {
-      const { findStaves } = await import("./omr/pdfprep.js?v=160");
+      const { findStaves } = await import("./omr/pdfprep.js?v=161");
       const t0 = performance.now();
       music = await musicPages(doc, findStaves, { need: last });
       S.t.pdfMusic = ms(t0);
@@ -4763,6 +4802,19 @@ async function freshen() {
     if (S.song === id && rev !== undefined && rev !== S.rev && (S.ready || S.failed || S.pdfOnly)) { saveState(); await open(id); }
   } finally { freshening = false; }
 }
+
+// The open song's corrections changed (an assistant's, or shown / hidden here): opened again, the place
+// kept — once ▶ has stopped.
+let corrAgain = false;
+window.addEventListener("resonate:corrections", async (e) => {
+  const id = S.song;
+  if (!id || !e.detail?.songs?.has?.(id) || corrAgain || ED) return;
+  corrAgain = true;
+  try {
+    for (let i = 0; i < 1200 && S.song === id && (PB.state !== "idle" || PB.starting); i++) await new Promise((r) => setTimeout(r, 500));
+    if (S.song === id && (S.ready || S.failed)) { saveState(); await open(id); }
+  } finally { corrAgain = false; }
+});
 
 // The cloud sync changed My songs: list again; the open song may be gone, or read again.
 // (a song gone — deleted here, forget.js: `gone`, or elsewhere — isn't written back)
