@@ -1,4 +1,5 @@
-// The Score's edit mode (v146; v147: select → change, under the music; v150: the joystick). A song
+// The Score's edit mode (v146; v147: select → change, under the music; v162: drag and drop — the
+// joystick of v150 gone: a note dragged on the music or by its paddle, lengths from the bank). A song
 // made here (composer.js keeps its text in its MusicXML) written in place — the Score is the preview,
 // drawn again as you write. Every bar is always full: a new song is bars of rests (a rest a beat); a
 // rest or a note is tapped on the music to select it, then changed — a piano key gives it that pitch
@@ -22,8 +23,8 @@
 
 import {
   parseLyrics, lyricsText, partEvents, partText, totalOf, setLength, padParts, dropBar, syllableIndex, timeOf,
-  spell, stepTo, posOf, pitchOfStep, durLetter, START_OCTAVE,
-} from "./composer.js?v=161";
+  spell, stepTo, posOf, pitchOfStep, durLetter, START_OCTAVE, placeEvent, eventAt, onsetOf,
+} from "./composer.js?v=162";
 
 const PARTS = [["voice", "Voice"], ["rh", "R.H."], ["lh", "L.H."]];
 const PART_LONG = { voice: "Voice", rh: "Right hand", lh: "Left hand" };
@@ -40,6 +41,8 @@ function noteIcon(d) {
   if (dotted) g += `<circle cx="17.5" cy="22" r="1.7" fill="currentColor"/>`;
   return `<svg class="ni" viewBox="0 0 20 28" aria-hidden="true">${g}</svg>`;
 }
+const restIcon = () => `<svg class="ni" viewBox="0 0 20 28" aria-hidden="true"><path d="M8 4 l5 6 -4 4 5 6 c-3 -1 -6 0 -3 4 c-5 -2 -5 -6 0 -5 l-5 -6 4 -4z" fill="currentColor"/></svg>`;
+const SVGNS = "http://www.w3.org/2000/svg";
 const KEYS = [];
 {
   const MAJ = ["C♭", "G♭", "D♭", "A♭", "E♭", "B♭", "F", "C", "G", "D", "A", "E", "B", "F♯", "C♯"];
@@ -70,14 +73,6 @@ select.chip { touch-action: manipulation; text-align: center; padding: 0 6px; }
 .se .lenmenu button { display: flex; align-items: center; gap: 8px; justify-content: flex-start; border: 0; background: none; padding: 2px 10px; min-height: 38px; text-align: left; }
 .se .lenmenu button[aria-selected="true"] { background: rgba(166,79,255,0.35); }
 .se .lenmenu .ni { width: 18px; height: 27px; }
-.se .joy { position: relative; flex: none; width: 56px; height: 56px; border-radius: 50%; background: radial-gradient(circle, rgba(255,255,255,0.05), rgba(255,255,255,0.12)); border: 1px solid rgba(255,255,255,0.22); touch-action: none; -webkit-user-select: none; user-select: none; cursor: grab; }
-.se .joy .knob { position: absolute; left: 50%; top: 50%; width: 24px; height: 24px; margin: -12px 0 0 -12px; border-radius: 50%; background: #a64fff; box-shadow: 0 2px 6px rgba(0,0,0,0.45); transition: transform 0.18s cubic-bezier(.3,1.6,.5,1); pointer-events: none; }
-.se .joy[data-on] .knob { transition: none; background: #ff7a1a; }
-.se .joy .ar { position: absolute; font-size: 10px; line-height: 1; color: rgba(232,232,240,0.55); pointer-events: none; }
-.se .joy .u { top: 3px; left: 50%; transform: translateX(-50%); }
-.se .joy .d { bottom: 3px; left: 50%; transform: translateX(-50%); }
-.se .joy .l { left: 4px; top: 50%; transform: translateY(-50%); }
-.se .joy .r { right: 4px; top: 50%; transform: translateY(-50%); }
 .se .sp { flex: 1 1 0; min-width: 0; }
 .se .done { background: #a64fff; border-color: #a64fff; font-weight: 600; }
 .se .word { width: 7.5rem; min-width: 5rem; flex: 0 1 7.5rem; }
@@ -98,7 +93,38 @@ select.chip { touch-action: manipulation; text-align: center; padding: 0 6px; }
   .se button { min-width: 38px; padding: 0 6px; }
   .se .chip { min-width: 54px; }
   .se .part { display: none; }
+  .se .bank { flex-wrap: nowrap; gap: 3px; }
+  .se .bank .bi { min-width: 0; flex: 1 1 0; padding: 0; min-height: 44px; }
+  .se .bank .ni { width: 16px; height: 26px; }
 }
+.se .bankb { display: inline-flex; align-items: center; gap: 0; padding: 0 6px; }
+.se .bank { gap: 4px; }
+.se .bank .bi { min-width: 44px; min-height: 48px; display: inline-flex; align-items: center; justify-content: center; touch-action: none; cursor: grab; }
+.se .bank .ni { width: 20px; height: 30px; }
+.se[data-drag] .bank .bi { cursor: grabbing; }
+.se-ov { position: fixed; left: 0; top: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 70; overflow: visible; }
+.se-ov .tick { stroke: rgba(94,47,184,0.22); stroke-width: 1; }
+.se-ov .tick.beat { stroke: rgba(94,47,184,0.5); stroke-width: 1.5; }
+.se-ov .strip { fill: rgba(23,22,58,0.88); }
+.se-ov .blk { stroke-width: 1.2; }
+.se-ov .blk.note { fill: #6b4bb0; stroke: #a98ce6; }
+.se-ov .blk.rest { fill: none; stroke: rgba(255,255,255,0.35); stroke-dasharray: 3 2; }
+.se-ov .blk.cut { stroke: #fff; stroke-width: 1.6; stroke-dasharray: 2 2; }
+.se-ov .blk.note.cut { fill: #8e6fd6; }
+.se-ov .blk.new { fill: #ff7a1a; stroke: #ffd2ad; }
+.se-ov .ico { color: #fff; }
+.se-ov .ghost { fill: #ff7a1a; stroke: #ff7a1a; stroke-width: 1.5; opacity: 0.9; }
+.se-ov .ghost.hollow { fill: rgba(255,255,255,0.6); stroke-width: 2.2; }
+.se-ov .ledger { stroke: #ff7a1a; stroke-width: 1.4; }
+.se-ov .lab { fill: #e2600a; font: 600 13px system-ui, sans-serif; text-anchor: middle; paint-order: stroke; stroke: #fff; stroke-width: 3px; }
+.se-ov .stick { stroke: rgba(255,122,26,0.6); stroke-width: 2; stroke-dasharray: 4 3; }
+.se-ov .grip { fill: rgba(255,122,26,0.25); stroke: #ff7a1a; stroke-width: 2; }
+.se-ov .float { color: #ff7a1a; }
+.se-paddle { position: fixed; left: 0; top: 0; z-index: 60; width: 40px; height: 40px; margin: -20px 0 0 -20px; border-radius: 50%; background: #ff7a1a; box-shadow: 0 2px 8px rgba(0,0,0,0.35); touch-action: none; cursor: grab; }
+.se-paddle::before { content: ""; position: absolute; left: 19px; bottom: 100%; width: 2px; height: var(--stick, 0px); background: rgba(255,122,26,0.55); pointer-events: none; }
+.se-paddle::after { content: ""; position: absolute; inset: 12px; border-radius: 50%; border: 2px solid rgba(255,255,255,0.85); pointer-events: none; }
+.se-paddle[hidden] { display: none; }
+#stage .se-gone { opacity: 0.22; }
 #stage .se-sel :not(.nn):not(.nn *):not(g.verse):not(g.verse *) { fill: #ff7a1a; stroke: #ff7a1a; }
 #stage .se-sel > .nn.nb-f rect { fill: #e2600a; stroke: none; }
 #stage .se-sel > .nn.nb-h rect { stroke: #e2600a; fill: #ffe3c7; }
@@ -138,12 +164,6 @@ export function mountEditor(after, { src: src0, onChange, onDone }) {
     lenM.append(o);
   }
   const lenWrap = el("span", { className: "lenwrap" }, [lenB, lenM]);
-  // the joystick: up / down = pitch, left / right = length
-  const joy = el("div", { className: "joy", tabIndex: 0 });
-  joy.setAttribute("role", "group");
-  joy.setAttribute("aria-label", "Shape the note: up and down for pitch, left and right for length");
-  const knob = el("div", { className: "knob" });
-  joy.append(el("span", { className: "ar u", textContent: "▴" }), el("span", { className: "ar d", textContent: "▾" }), el("span", { className: "ar l", textContent: "◂" }), el("span", { className: "ar r", textContent: "▸" }), knob);
   const tieB = btn("Tie", "Tie to the next note", () => tie());
   const word = el("input", { className: "word", placeholder: "word", autocomplete: "off", spellcheck: false });
   word.setAttribute("aria-label", "The word sung on this note");
@@ -151,11 +171,24 @@ export function mountEditor(after, { src: src0, onChange, onDone }) {
   word.setAttribute("autocorrect", "off");
   const starts = el("span", { className: "row" }, PARTS.map(([p, l]) => btn("+ " + l, `Write the ${PART_LONG[p].toLowerCase()}`, () => startIn(p))));
   const undoB = btn("Undo", "Undo", () => undo());
+  // the bank: note lengths to drag onto the music (a tap: the selected one takes it)
+  const bankB = btn("", "Note lengths", () => toggle("bank"));
+  bankB.innerHTML = noteIcon(24) + noteIcon(12);
+  bankB.className = "bankb";
+  bankB.setAttribute("aria-haspopup", "true");
+  const bankP = el("div", { className: "panel bank" });
+  for (const [d, t] of [...LENS, [0, "Rest"]]) {
+    const b = btn("", t);
+    b.className = "bi";
+    b.dataset.d = d;
+    b.innerHTML = d ? noteIcon(d) : restIcon();
+    bankP.append(b);
+  }
   const moreB = btn("Song", "Song: name, tempo, time, key, bars, text", () => toggle("more"));
   const done = btn("Done", "Done editing", () => onDone?.());
   done.className = "done";
-  const selBits = [partL, joy, pitchB, lenWrap, tieB, word];
-  const row = el("div", { className: "row" }, [...selBits, starts, el("span", { className: "sp" }), undoB, moreB, done]);
+  const selBits = [partL, pitchB, lenWrap, tieB, word];
+  const row = el("div", { className: "row" }, [...selBits, starts, el("span", { className: "sp" }), bankB, undoB, moreB, done]);
   root.append(row);
 
   // --- panels -----------------------------------------------------------------------------------
@@ -195,7 +228,7 @@ export function mountEditor(after, { src: src0, onChange, onDone }) {
   const help = el("div", { className: "help" });
   help.innerHTML = `<code>C D E</code> notes (octave nearest the one before; <code>C4</code> = middle C) · <code>#</code> <code>b</code> <code>n</code> · lengths after a note <code>w h q e s</code>, a dot <code>.</code> · <code>r</code> rest · <code>[C E G]h</code> chord · <code>~</code> tie · <code>|</code> bar line. Words: <code>Twin-kle twin-kle</code>, <code>_</code> holds a note.`;
   const textP = el("div", { className: "panel textp" }, [tabs, ta, err, help]);
-  root.append(moreP, textP);
+  root.append(bankP, moreP, textP);
   after.after(root);
 
   word.addEventListener("input", () => setWord(word.value));
@@ -349,50 +382,308 @@ export function mountEditor(after, { src: src0, onChange, onDone }) {
     change();
   }
 
-  // --- the joystick ----------------------------------------------------------------------------
+  // --- drag and drop (v162) -----------------------------------------------------------------------
+  // A note (or a rest: it becomes a note) dragged on the music, by itself or by its paddle (under the
+  // staff, so a finger doesn't hide where it goes), or a length dragged from the bank. While it moves:
+  // the bar's grid of time drawn through its staff, the note where it would land, and above the staff
+  // the bar as it would be — what it splits and the rests it leaves; what it replaces is dimmed. Let go:
+  // placed. Over a note a length from the bank changes that note's length; over a rest it's a note.
+  const ov = document.createElementNS(SVGNS, "svg");
+  ov.classList.add("se-ov");
+  ov.setAttribute("aria-hidden", "true");
+  const paddle = el("div", { className: "se-paddle" });
+  paddle.setAttribute("aria-hidden", "true");
+  document.body.append(ov, paddle);
+  let D = null; // the drag: { kind, part, from, ev, d, off: {x, y}, geo, touch, plan }
+  const clefTop = (part) => {
+    if (part === "rh") return 38; // (the top line: F5 in the treble clef, A3 in the bass)
+    if (part === "lh") return 26;
+    const vn = evsOf("voice").filter((e) => e.kind === "note");
+    return (vn.length ? vn.reduce((a, e) => a + e.notes[0].midi, 0) / vn.length : 67) < 55 ? 26 : 38;
+  };
+  // where everything is drawn: per bar, its staves and where each onset sits
+  function geoOf(rootEl) {
+    const len = T().len, on = {}, bars = new Map();
+    for (const p of ["voice", "rh", "lh"]) { let t = 0; on[p] = evsOf(p).map((e) => { const a = t; t += e.dur; return a; }); }
+    for (const st of rootEl.querySelectorAll("g.staff")) {
+      let part = null, bar = null;
+      const pts = [];
+      for (const n of st.querySelectorAll("g.note[id], g.rest[id], g.mRest[id]")) {
+        const v = E.built?.ids.get(n.id);
+        if (!v || v.k < 0 || on[v.part][v.k] == null) continue;
+        part = v.part;
+        const t = on[v.part][v.k];
+        bar ??= Math.floor(t / len);
+        const r = (n.querySelector(".notehead") || n).getBoundingClientRect();
+        if (r.width || r.height) pts.push([t, r.left + r.width / 2]);
+      }
+      if (!part || bar == null) continue;
+      const lines = [...st.children].filter((c) => c.tagName === "path").map((c) => c.getBoundingClientRect()).filter((r) => r.width > 20);
+      if (lines.length < 5) continue;
+      const top = Math.min(...lines.map((r) => r.top + r.height / 2)), bottom = Math.max(...lines.map((r) => r.top + r.height / 2));
+      const left = Math.min(...lines.map((r) => r.left)), right = Math.max(...lines.map((r) => r.right));
+      const B = bars.get(bar) || { bar, pts: [], staves: [], right: 0 };
+      B.pts.push(...pts);
+      B.right = Math.max(B.right, right);
+      B.staves.push({ part, bar, top, bottom, left, right, sp: (bottom - top) / 4, B });
+      bars.set(bar, B);
+    }
+    for (const B of bars.values()) {
+      const m = new Map();
+      for (const [t, x] of B.pts) { const a = m.get(t) || [0, 0]; a[0] += x; a[1]++; m.set(t, a); }
+      const sp = B.staves[0].sp;
+      B.xs = [...m].map(([t, [s, n]]) => [t, s / n]).sort((a, b) => a[0] - b[0]);
+      B.xs.push([(B.bar + 1) * len, B.right - sp * 0.9]);
+    }
+    return { bars, all: [...bars.values()].flatMap((B) => B.staves) };
+  }
+  const lerp = (pts, v, i, o) => {
+    if (v <= pts[0][i]) return pts[0][o];
+    for (let k = 1; k < pts.length; k++) if (v <= pts[k][i]) { const [a, b] = [pts[k - 1], pts[k]]; return a[o] + ((v - a[i]) / ((b[i] - a[i]) || 1)) * (b[o] - a[o]); }
+    return pts.at(-1)[o];
+  };
+  const xAt = (B, t) => lerp(B.xs, t, 0, 1);
+  const tAt = (B, x) => lerp(B.xs, x, 1, 0);
+  const posAt = (S, y) => clefTop(S.part) - Math.round((y - S.top) / (S.sp / 2));
+  const yAt = (S, pos) => S.top + (clefTop(S.part) - pos) * (S.sp / 2);
+  function staffAt(geo, x, y, part) {
+    let best = null;
+    for (const S of geo.all) {
+      if (part && S.part !== part) continue;
+      if (x < S.left - 6 || x > S.right + 6) continue;
+      const dist = y < S.top ? S.top - y : y > S.bottom ? y - S.bottom : 0;
+      if (dist < S.sp * 9 && (!best || dist < best.dist)) best = { S, dist };
+    }
+    return best?.S || null;
+  }
+  // the grid a length snaps to: the largest plain value ≤ it and the beat that divides its own onset
+  const gridOf = (d, phase = 0) => {
+    const beat = T().beat, unit = beat === 36 ? 12 : beat;
+    for (const g of [48, 24, 12, 6, 3]) if (g <= Math.min(d, unit) && phase % g === 0) return g;
+    return 3;
+  };
+  const RANGE_ALL = [21, 108];
+  function startDrag(spec, x, y, touch) {
+    const rootEl = document.getElementById("stage");
+    if (!rootEl || !E.built) return false;
+    const geo = geoOf(rootEl);
+    if (!geo.all.length) return false;
+    if (spec.kind === "move") {
+      if (!E.sel) return false;
+      const { part, i } = E.sel, evs = evsOf(part), e = evs[i];
+      if (!e) return false;
+      const t0 = evs.slice(0, i).reduce((a, x) => a + x.dur, 0);
+      const B = geo.bars.get(Math.floor(t0 / T().len));
+      const S = B?.staves.find((s) => s.part === part);
+      if (!S) return false;
+      const hx = xAt(B, t0), hy = e.kind === "note" ? yAt(S, posOf(e.notes[0])) : (S.top + S.bottom) / 2;
+      D = { kind: "move", part, from: i, e, t0, d: e.dur, off: { x: hx - (spec.ax ?? x), y: hy - (spec.ay ?? y) }, geo, touch, pos0: posAt(S, hy) };
+      if (e.kind === "note") D.pos0 = posOf(e.notes[0]);
+    } else {
+      D = { kind: "bank", d: spec.d, rest: !spec.d, off: { x: 0, y: touch ? -64 : -10 }, geo, touch };
+    }
+    paddle.hidden = true;
+    root.dataset.drag = "";
+    moveDrag(x, y);
+    return true;
+  }
+  // what a drop at (x, y) would do → { part, B, S, t, pos, op(evs) → placed index, ghost }
+  function planAt(x, y) {
+    const px = x + D.off.x, py = y + D.off.y, len = T().len, beat = T().beat, from = D.from, dd = D.d;
+    const S = staffAt(D.geo, px, py, D.kind === "move" ? D.part : null);
+    if (!S) return { px, py };
+    const B = S.B, part = S.part, evs = evsOf(part);
+    const raw = Math.max(B.bar * len, Math.min((B.bar + 1) * len - 1, tAt(B, px)));
+    if (D.kind === "move") {
+      const g = gridOf(D.d, D.t0 % len);
+      const t = Math.min((B.bar + 1) * len - g, B.bar * len + Math.round((raw - B.bar * len) / g) * g);
+      const pos = Math.max(posOf(spell(RANGE_ALL[0])), Math.min(posOf(spell(RANGE_ALL[1])), posAt(S, py)));
+      const delta = pos - (D.e.kind === "note" ? posOf(D.e.notes[0]) : 0);
+      const notes = D.e.kind === "note" ? D.e.notes.map((n) => stepTo(posOf(n) + delta, src.fifths)) : [stepTo(pos, src.fifths)];
+      const ev = { kind: "note", notes, dur: D.d, tie: false };
+      const same = t === D.t0 && D.e.kind === "note" && delta === 0;
+      return { px, py, S, B, part, t, pos, notes, d: D.d, same, op: (v) => placeEvent(v, ev, t, beat, from) };
+    }
+    const k = eventAt(evs, raw), hit = evs[k];
+    if (hit && hit.kind === "note" && !D.rest) {
+      // a length over a note: that note's length
+      const t = onsetOf(evs, k);
+      return { px, py, S, B, part, t, pos: posOf(hit.notes[0]), notes: hit.notes, d: D.d, onNote: true, same: hit.dur === D.d, op: (v) => { setLength(v, k, dd, beat); return k; } };
+    }
+    if (hit && hit.kind === "note" && D.rest) {
+      const t = onsetOf(evs, k);
+      return { px, py, S, B, part, t, rest: true, d: D.d || hit.dur, op: (v) => placeEvent(v, { kind: "rest", notes: [], dur: dd || v[k].dur, tie: false }, t, beat) };
+    }
+    if (D.rest) return { px, py, S, B, part, t: raw, rest: true, same: true, op: null };
+    const g = gridOf(D.d);
+    const t = Math.min((B.bar + 1) * len - g, B.bar * len + Math.round((raw - B.bar * len - g / 2 + 0.01) / g) * g);
+    const [lo, hi] = RANGE[part] || RANGE_ALL;
+    const pos = Math.max(posOf(spell(lo)), Math.min(posOf(spell(hi)), posAt(S, py)));
+    const notes = [stepTo(pos, src.fifths)];
+    return { px, py, S, B, part, t: Math.max(B.bar * len, t), pos, notes, d: D.d, op: (v) => placeEvent(v, { kind: "note", notes, dur: dd, tie: false }, Math.max(B.bar * len, t), beat) };
+  }
+  function moveDrag(x, y) {
+    if (!D) return;
+    D.x = x; D.y = y;
+    D.plan = planAt(x, y);
+    drawDrag();
+  }
+  function endDrag(commit) {
+    if (!D) return;
+    const plan = D.plan, d = D;
+    D = null;
+    delete root.dataset.drag;
+    ov.replaceChildren();
+    dim(null);
+    if (commit && plan?.op && !plan.same) {
+      let t = plan.t;
+      apply((P) => { const k = plan.op(P[plan.part]); if (k >= 0) t = onsetOf(P[plan.part], k); });
+      const evs = evsOf(plan.part), k = eventAt(evs, t);
+      select(plan.part, k >= 0 ? k : null);
+    } else show();
+    void d;
+  }
+  // the music under the drag: what the drop replaces, dimmed
+  let dimmed = [];
+  function dim(ks) {
+    for (const n of dimmed) n.classList.remove("se-gone");
+    dimmed = [];
+    if (!ks) return;
+    const rootEl = document.getElementById("stage");
+    for (const [part, k] of ks) for (const id of idsOf(part, k)) { const n = rootEl && byId(rootEl, id); if (n) { n.classList.add("se-gone"); dimmed.push(n); } }
+  }
+  const svg = (tag, attrs) => { const n = document.createElementNS(SVGNS, tag); for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v); return n; };
+  function drawDrag() {
+    const P = D.plan, kids = [];
+    if (D.touch) {
+      // the paddle's stick: from the finger up to the note
+      kids.push(svg("line", { x1: D.x, y1: D.y, x2: P.px, y2: P.py, class: "stick" }));
+      kids.push(svg("circle", { cx: D.x, cy: D.y, r: 16, class: "grip" }));
+    }
+    if (!P.S) {
+      // off the staves: the length, floating
+      const g = svg("g", { class: "float", transform: `translate(${P.px - 10} ${P.py - 22})` });
+      g.innerHTML = D.d ? noteIcon(D.d).replace('class="ni"', 'width="20" height="28"') : restIcon().replace('class="ni"', 'width="20" height="28"');
+      kids.push(g);
+      dim(null);
+      ov.replaceChildren(...kids);
+      return;
+    }
+    const { S, B } = P, len = T().len, beat = T().beat, a = B.bar * len, b = a + len, sp = S.sp;
+    // the bar's grid of time through its staff (beats stronger)
+    const g = gridOf(P.d || beat);
+    for (let t = a; t <= b; t += g) {
+      const x = xAt(B, t), strong = (t - a) % beat === 0;
+      kids.push(svg("line", { x1: x, y1: S.top - sp * 0.6, x2: x, y2: S.bottom + sp * 0.6, class: strong ? "tick beat" : "tick" }));
+    }
+    // the bar as it would be, above the staff
+    const evs = evsOf(P.part), cl = evs.map((e) => ({ ...e, notes: e.notes.map((n) => ({ ...n })) }));
+    const before = cl.slice();
+    let placed = -1;
+    if (P.op && !P.same) placed = P.op(cl);
+    else placed = P.onNote || D.kind === "move" ? eventAt(cl, P.t) : -1;
+    const H = Math.max(14, sp * 1.7), y0 = S.top - sp * 2.4 - H;
+    kids.push(svg("rect", { x: xAt(B, a) - sp, y: y0 - 3, width: xAt(B, b) - xAt(B, a) + sp * 2, height: H + 6, rx: 6, class: "strip" }));
+    let t = 0;
+    const span = new Map();
+    cl.forEach((e, k) => {
+      const ea = t, eb = t + e.dur;
+      t = eb;
+      if (eb <= a || ea >= b) return;
+      const x1 = xAt(B, Math.max(ea, a)) - sp * 0.45, x2 = (eb >= b ? xAt(B, b) : xAt(B, eb) - sp * 0.45) - 2;
+      const kept = before.includes(e);
+      const cls = k === placed ? "blk new" : e.kind === "note" ? (kept ? "blk note" : "blk note cut") : kept ? "blk rest" : "blk rest cut";
+      kids.push(svg("rect", { x: x1, y: y0, width: Math.max(3, x2 - x1), height: H, rx: 3, class: cls }));
+      if (e.kind === "note" && x2 - x1 >= H * 0.6) {
+        const gi = svg("g", { class: k === placed ? "ico new" : "ico", transform: `translate(${x1 + 2} ${y0 + 1})` });
+        gi.innerHTML = noteIcon(e.dur).replace('class="ni"', `width="${(H - 2) * 20 / 28}" height="${H - 2}"`);
+        kids.push(gi);
+      }
+      span.set(e, [ea, eb]);
+    });
+    // what the drop replaces: dimmed on the music
+    const gone = [];
+    evs.forEach((e, k) => { if (!cl.includes(before[k])) gone.push([P.part, k]); });
+    dim(P.same ? null : gone);
+    // the note where it lands
+    if (!P.rest && P.notes) {
+      const x = xAt(B, P.t), hollow = (P.d || 0) >= 48;
+      for (const n of P.notes) {
+        const y = yAt(S, posOf(n));
+        // (ledger lines it needs)
+        for (let q = posOf(n), top = clefTop(S.part), bot = top - 8; q > top + 1 || q < bot - 1; q += q > top ? -1 : 1) {
+          if ((top - q) % 2 === 0) { const ly = yAt(S, q); kids.push(svg("line", { x1: x - sp, y1: ly, x2: x + sp, y2: ly, class: "ledger" })); }
+        }
+        kids.push(svg("ellipse", { cx: x, cy: y, rx: sp * 0.62, ry: sp * 0.44, transform: `rotate(-20 ${x} ${y})`, class: hollow ? "ghost hollow" : "ghost" }));
+      }
+      const top = Math.min(...P.notes.map((n) => yAt(S, posOf(n))));
+      const lab = svg("text", { x, y: Math.min(top - sp * 1.2, y0 - 6), class: "lab" });
+      lab.textContent = P.notes.map(nameOf).join(" ");
+      kids.push(lab);
+    }
+    ov.replaceChildren(...kids);
+  }
+  // the paddle: under the selected note's staff
+  function placePaddle() {
+    const n = painted.find((x) => x.isConnected);
+    if (!n || D || !E.sel) { paddle.hidden = true; return; }
+    const st = n.closest("g.staff");
+    const r = (n.querySelector(".notehead") || n).getBoundingClientRect();
+    const lines = st ? [...st.children].filter((c) => c.tagName === "path").map((c) => c.getBoundingClientRect()) : [];
+    const bottom = Math.max(r.bottom, ...lines.map((l) => l.bottom));
+    const x = r.left + r.width / 2, y = bottom + 30;
+    if (!r.width || x < 0 || y > innerHeight - 10) { paddle.hidden = true; return; }
+    paddle.hidden = false;
+    paddle.style.transform = `translate(${x}px, ${y}px)`;
+    paddle.style.setProperty("--stick", `${Math.max(0, y - (r.top + r.height / 2) - 18)}px`);
+    paddle.dataset.ax = x; paddle.dataset.ay = r.top + r.height / 2;
+  }
   {
     let g = null;
-    const STEP_Y = 16, STEP_X = 34, R = 20;
-    const place = (x, y) => { knob.style.transform = `translate(${x}px, ${y}px)`; };
-    joy.addEventListener("pointerdown", (e) => {
+    paddle.addEventListener("pointerdown", (e) => {
       e.preventDefault();
-      g = { x: e.clientX, y: e.clientY, id: e.pointerId, axis: null, n: 0 };
-      try { joy.setPointerCapture(e.pointerId); } catch {}
-      joy.dataset.on = "";
+      e.stopPropagation();
+      try { paddle.setPointerCapture(e.pointerId); } catch {}
+      // (the note follows the paddle, its offset from the finger kept)
+      g = { id: e.pointerId };
+      startDrag({ kind: "move" }, e.clientX, e.clientY, e.pointerType !== "mouse");
     });
-    joy.addEventListener("pointermove", (e) => {
-      if (!g || e.pointerId !== g.id) return;
-      const dx = e.clientX - g.x, dy = e.clientY - g.y;
-      if (!g.axis && Math.hypot(dx, dy) > 7) g.axis = Math.abs(dy) >= Math.abs(dx) ? "y" : "x";
-      if (g.axis === "y") {
-        place(0, Math.max(-R, Math.min(R, dy)));
-        const n = Math.trunc(-dy / STEP_Y);
-        if (n !== g.n) { nudge(n - g.n); g.n = n; }
-      } else if (g.axis === "x") {
-        place(Math.max(-R, Math.min(R, dx)), 0);
-        const n = Math.trunc(dx / STEP_X);
-        if (n !== g.n) { for (let k = Math.abs(n - g.n); k > 0; k--) stepLength(Math.sign(n - g.n)); g.n = n; }
-      }
-    });
-    const end = (e) => {
-      if (!g || e.pointerId !== g.id) return;
-      if (!g.axis && e.type === "pointerup") {
-        // a tap on a side: one step that way
-        const r = joy.getBoundingClientRect(), dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height / 2);
-        if (Math.hypot(dx, dy) > 8) { if (Math.abs(dy) >= Math.abs(dx)) nudge(dy < 0 ? 1 : -1); else stepLength(dx > 0 ? 1 : -1); }
-      }
-      g = null;
-      delete joy.dataset.on;
-      place(0, 0);
-    };
-    joy.addEventListener("pointerup", end);
-    joy.addEventListener("pointercancel", end);
-    joy.addEventListener("keydown", (e) => {
-      const k = { ArrowUp: () => nudge(1), ArrowDown: () => nudge(-1), ArrowLeft: () => stepLength(-1), ArrowRight: () => stepLength(1) }[e.key];
-      if (k) { e.preventDefault(); k(); }
-    });
+    paddle.addEventListener("pointermove", (e) => { if (g && e.pointerId === g.id) moveDrag(e.clientX, e.clientY); });
+    const up = (e) => { if (!g || e.pointerId !== g.id) return; g = null; endDrag(e.type === "pointerup"); };
+    paddle.addEventListener("pointerup", up);
+    paddle.addEventListener("pointercancel", up);
   }
-
+  // the bank: drag a length out (a tap: the selected note / rest takes it)
+  {
+    let g = null;
+    bankP.addEventListener("pointerdown", (e) => {
+      const b = e.target.closest(".bi");
+      if (!b) return;
+      e.preventDefault();
+      try { b.setPointerCapture(e.pointerId); } catch {}
+      g = { id: e.pointerId, b, x: e.clientX, y: e.clientY, d: Number(b.dataset.d), on: false };
+    });
+    bankP.addEventListener("pointermove", (e) => {
+      if (!g || e.pointerId !== g.id) return;
+      if (!g.on && Math.hypot(e.clientX - g.x, e.clientY - g.y) > 6) g.on = startDrag({ kind: "bank", d: g.d }, e.clientX, e.clientY, e.pointerType !== "mouse");
+      if (g.on) moveDrag(e.clientX, e.clientY);
+    });
+    const up = (e) => {
+      if (!g || e.pointerId !== g.id) return;
+      const was = g;
+      g = null;
+      if (was.on) { endDrag(e.type === "pointerup"); return; }
+      if (e.type !== "pointerup") return;
+      if (!was.d) toRest();
+      else setLen(was.d);
+    };
+    bankP.addEventListener("pointerup", up);
+    bankP.addEventListener("pointercancel", up);
+    bankP.addEventListener("click", (e) => e.preventDefault());
+  }
+  const repaddle = () => placePaddle();
+  addEventListener("resize", repaddle);
+  addEventListener("scroll", repaddle, true);
   // --- showing ----------------------------------------------------------------------------------
   function toggle(name) { E.panel = E.panel === name ? null : name; show(); }
   function setTab(p) { E.tab = p; showText(); }
@@ -447,6 +738,8 @@ export function mountEditor(after, { src: src0, onChange, onDone }) {
     lenM.hidden = E.panel !== "len";
     lenB.setAttribute("aria-expanded", String(E.panel === "len"));
     moreP.hidden = E.panel !== "more";
+    bankP.hidden = E.panel !== "bank";
+    bankB.setAttribute("aria-expanded", String(E.panel === "bank"));
     moreB.setAttribute("aria-expanded", String(E.panel === "more"));
     undoB.disabled = !E.undo.length;
     showText();
@@ -464,11 +757,12 @@ export function mountEditor(after, { src: src0, onChange, onDone }) {
   function paintSel(rootEl = document.getElementById("stage")) {
     for (const n of painted) n.classList.remove("se-sel");
     painted = [];
-    if (!rootEl || !E.sel) return;
+    if (!rootEl || !E.sel) { placePaddle(); return; }
     for (const id of idsOf(E.sel.part, E.sel.i)) {
       const n = byId(rootEl, id);
       if (n) { n.classList.add("se-sel"); painted.push(n); }
     }
+    placePaddle();
   }
   function pick(ids) {
     if (ids && E.built) for (const id of ids) {
@@ -505,6 +799,10 @@ export function mountEditor(after, { src: src0, onChange, onDone }) {
     selected: () => (E.sel ? { ...E.sel } : null),
     decorate: (rootEl) => paintSel(rootEl),
     src: () => ({ ...src }),
-    destroy() { document.removeEventListener("pointerdown", outside, true); for (const n of painted) n.classList.remove("se-sel"); root.remove(); },
+    dragStart: (spec, x, y, pointerType) => startDrag(spec, x, y, pointerType !== "mouse"),
+    dragMove: (x, y) => moveDrag(x, y),
+    dragEnd: (commit) => endDrag(commit),
+    dragging: () => !!D,
+    destroy() { endDrag(false); ov.remove(); paddle.remove(); removeEventListener("resize", repaddle); removeEventListener("scroll", repaddle, true); document.removeEventListener("pointerdown", outside, true); for (const n of painted) n.classList.remove("se-sel"); root.remove(); },
   };
 }
