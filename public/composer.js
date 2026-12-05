@@ -460,6 +460,47 @@ export function setLength(evs, i, d, beat) {
   e.dur = d;
   return evs;
 }
+// An event put at t (divisions) over what's there (v162: drag and drop): events it covers go, one it
+// cuts keeps its start (shorter), one running past its end leaves rests; every run of rests is split
+// by the beat again and a tie into anything but the same pitch dropped. from: the index of an event
+// being moved (a rest where it was, first). → the placed event's index. Mutates evs.
+export function placeEvent(evs, ev, t, beat, from = null) {
+  if (from != null && evs[from]) evs[from] = { kind: "rest", notes: [], dur: evs[from].dur, tie: false };
+  const end = t + ev.dur, out = [];
+  let pos = 0, placed = false;
+  for (const e of evs) {
+    const a = pos, b = pos + e.dur;
+    pos = b;
+    if (b <= t) { out.push(e); continue; }
+    if (a >= end) { if (!placed) { out.push(ev); placed = true; } out.push(e); continue; }
+    if (a < t) out.push(...(e.kind === "note" ? [{ ...e, dur: t - a, tie: false }] : restsBetween(a, t, beat)));
+    if (!placed) { out.push(ev); placed = true; }
+    if (b > end) out.push(...restsBetween(end, b, beat));
+  }
+  if (!placed) { if (pos < t) out.push(...restsBetween(pos, t, beat)); out.push(ev); }
+  // rests again by the beat
+  const tidy = [];
+  let run = null, at = 0;
+  for (const e of out) {
+    if (e.kind === "rest" && e !== ev) { if (!run) run = { a: at }; }
+    else { if (run) { tidy.push(...restsBetween(run.a, at, beat)); run = null; } tidy.push(e); }
+    at += e.dur;
+  }
+  if (run) tidy.push(...restsBetween(run.a, at, beat));
+  for (let i = 0; i < tidy.length; i++) {
+    const e = tidy[i], n = tidy[i + 1];
+    if (e.tie && !(n && n.kind === "note" && e.kind === "note" && n.notes.some((x) => e.notes.some((y) => y.midi === x.midi)))) e.tie = false;
+  }
+  evs.splice(0, evs.length, ...tidy);
+  return tidy.indexOf(ev);
+}
+// The index of the event starting at t, or covering it.
+export function eventAt(evs, t) {
+  let pos = 0;
+  for (let i = 0; i < evs.length; i++) { if (t < pos + evs[i].dur) return i; pos += evs[i].dur; }
+  return -1;
+}
+export const onsetOf = (evs, i) => totalOf(evs.slice(0, i));
 // The parts made the same length, whole bars, at least `min` bars: rests at the end where short.
 export function padParts(parts, len, beat, min = 1) {
   const end = Math.max(min * len, ...Object.values(parts).map(totalOf));

@@ -1,7 +1,7 @@
 // Compose (v146): composer.js in node — the notes' text, bars, ties, words, the source kept in the
 // MusicXML, and spelling for the keyboard. The page (edit mode in the Score): compose.cjs.
 import C from './lib/check.cjs';
-import { parsePart, parseLyrics, buildScore, readSource, pitchText, tokenize, splitToken, stateAfter, partEvents, partText, setLength, padParts, dropBar, syllableIndex, lyricsText, restsBetween } from '../public/composer.js';
+import { parsePart, parseLyrics, buildScore, readSource, pitchText, tokenize, splitToken, stateAfter, partEvents, partText, setLength, padParts, dropBar, syllableIndex, lyricsText, restsBetween, placeEvent, eventAt } from '../public/composer.js';
 const { ok, done } = C;
 const nm = (e) => e.notes.map((n) => n.step + (n.alter > 0 ? '#' : n.alter < 0 ? 'b' : '') + n.octave).join('+');
 {
@@ -76,5 +76,20 @@ const nm = (e) => e.notes.map((n) => n.step + (n.alter > 0 ? '#' : n.alter < 0 ?
   ok([0, 1, 2, 3, 4].map((i) => syllableIndex(t, i)).join(',') === '0,,1,,2', 'a syllable a note, not a tied one or a rest');
   ok(lyricsText(parseLyrics('A-ma-zing grace_ how sweet')) === 'A-ma-zing grace_ how sweet' && parseLyrics('A-').at(-1).syllabic === 'begin' && lyricsText(parseLyrics('A-')) === 'A-', 'words written back as they were read, a word going on kept');
   ok(partText(partEvents('C D', { octave: 4, fifths: 0 }).map((e) => ({ ...e, dur: 60 })), o, 96) === 'Ch~ Ce Dh~ De', 'a length with no letter: tied written values');
+}
+{
+  // drag and drop (v162): placeEvent
+  const o = { octave: 4, fifths: 0 }, E = (t) => partEvents(t, o), T = (e) => partText(e, o, 96);
+  const G = (d) => ({ kind: 'note', notes: E('G')[0].notes, dur: d, tie: false });
+  let e = E('C D E F');
+  ok(placeEvent(e, G(48), 12, 24) === 1 && T(e) === 'Ce G4h re Fq', 'a half over the middle: the note it cuts keeps its start, the one it runs into leaves a rest');
+  e = E('C rh rq');
+  ok(placeEvent(e, G(24), 48, 24, 0) === 2 && T(e) === 'r r G r', 'moved: a rest where it was, it lands on the rest');
+  e = E('Cw');
+  ok(placeEvent(e, G(12), 36, 24) === 1 && T(e) === 'Cq. G4e rq r', 'into a whole note: cut, the rest after by the beat');
+  e = E('C~ C D E');
+  placeEvent(e, G(24), 24, 24);
+  ok(T(e) === 'C G4 D E' && !e[0].tie, 'a tie into what was replaced goes');
+  ok(eventAt(E('Ch D E'), 30) === 0 && eventAt(E('Ch D E'), 48) === 1, 'eventAt: the event covering a time');
 }
 done();
