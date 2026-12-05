@@ -65,8 +65,11 @@ async function songIndex(sb: Sb): Promise<{ list: SongRef[]; gone: Set<string> }
   const out = new Map<string, SongRef>(), gone = new Set<string>();
   for (const r of lib.data || []) { if (r.deleted) gone.add(r.id); else out.set(r.id, { id: r.id, title: String((r.data as Json)?.title ?? r.id), library: true }); }
   for (const r of scores.data || []) if (!out.has(r.song_id) && !gone.has(r.song_id)) out.set(r.song_id, { id: r.song_id, title: String(r.title ?? r.song_id), library: LIB_ID.test(r.song_id) });
+  // (the bundled samples, shared by a device or not: corrections and the like apply to them too)
+  for (const [id, title] of Object.entries(SAMPLE_TITLES)) if (!out.has(id)) out.set(id, { id, title, library: false });
   return { list: [...out.values()], gone };
 }
+const SAMPLE_TITLES: Record<string, string> = { "amazing-grace": "Amazing Grace" }; // (public/catalog.js SAMPLES)
 async function songs(sb: Sb): Promise<SongRef[]> {
   return (await songIndex(sb)).list;
 }
