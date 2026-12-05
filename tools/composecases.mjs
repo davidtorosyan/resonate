@@ -67,6 +67,14 @@ const nm = (e) => e.notes.map((n) => n.step + (n.alter > 0 ? '#' : n.alter < 0 ?
   ok(partText(v, o, 96) === 'Ch Eq F | G', 'longer: it takes what follows');
   const w = partEvents('C D E F', o); setLength(w, 0, 36, 24);
   ok(partText(w, o, 96) === 'Cq. De Eq F', 'longer by half a note: the next one shortened from its start');
+  const pr = partEvents('C D r r | G', o); setLength(pr, 0, 48, 24, 96);
+  ok(partText(pr, o, 96) === 'Ch Dq r | G', 'longer over a note with rests after it: the note moves right');
+  const pr2 = partEvents('C D E r | G', o); setLength(pr2, 0, 48, 24, 96);
+  ok(partText(pr2, o, 96) === 'Ch Dq E | G', 'one rest at the end of the bar: both notes move right');
+  const pr4 = partEvents('C D E F | G', o); setLength(pr4, 0, 48, 24, 96);
+  ok(partText(pr4, o, 96) === 'Ch Eq F | G', 'no rests to take: it takes what follows');
+  const pr3 = partEvents('Ce re Dq r r', o); setLength(pr3, 0, 48, 24, 96);
+  ok(partText(pr3, o, 96) === 'Ch Dq r', 'the rest after it first, then the note moves');
   ok(restsBetween(12, 60, 24).map((e) => e.dur).join(',') === '12,24,12', 'rests on the beats');
   const six = partEvents('[C E G]h.', o); padParts({ a: six }, 72, 36, 2);
   ok(partText(six, o, 72) === '[C E G]h. | rq. r', 'a chord, and 6/8 rests a dotted quarter');
