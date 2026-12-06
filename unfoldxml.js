@@ -10,7 +10,7 @@
 //   sungXml(xml) → { xml, origin: [written bar index of each bar], passes: [verse pass of each] }
 //     | null (nothing to write out: no repeats or jumps, or verses no pass reaches — a hymn)
 
-import { parseMusicXml, chooseVerses } from "./musicxml.js?v=177";
+import { parseMusicXml, chooseVerses } from "./musicxml.js?v=178";
 
 const kids = (el, name) => [...el.children].filter((c) => c.nodeName === name);
 const kid = (el, name) => [...el.children].find((c) => c.nodeName === name) || null;
