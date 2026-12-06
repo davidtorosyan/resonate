@@ -218,7 +218,7 @@ export function decorate(pageEl, facts = new Map(), opts = {}) {
       t.appendChild(s);
     }
     g.appendChild(t);
-    // (v166) how long it is, in beats of a quarter — centred under the pill (v169: to its right it read as the next note's), once a chord (its lowest head)
+    // (v166) how long it is (its note's name, v170) — centred under the pill (v169: to its right it read as the next note's), once a chord (its lowest head)
     const bt = beatsText(it.fact);
     if (bt && !it.chordLow) {
       const b = el("text", {
@@ -245,16 +245,13 @@ export function decorate(pageEl, facts = new Map(), opts = {}) {
   return { heads, ms: Math.round(performance.now() - t0), items };
 }
 
-// A written value as beats of a quarter: "2", "1½", "½", "¼"… (none in a tuplet or a grace note).
-const VAL = { whole: 4, half: 2, quarter: 1, eighth: 0.5, "16th": 0.25, "32nd": 0.125, breve: 8 };
-const FR = { 1: "⅛", 2: "¼", 3: "⅜", 4: "½", 5: "⅝", 6: "¾", 7: "⅞" };
+// A written value as its note's name — the fraction of a whole note: "1", "½", "¼", "⅛", "1/16",
+// a dot for each dot ("¼•" = a dotted quarter); none in a tuplet or a grace note (v170: v166–169
+// counted beats, so a quarter read "1" and an eighth "½" — the owner wanted the note's name).
+const NAME = { breve: "2", whole: "1", half: "½", quarter: "¼", eighth: "⅛", "16th": "1/16", "32nd": "1/32" };
 export function beatsText(f) {
-  if (!f || f.grace || f.tup || !(f.type in VAL)) return "";
-  let v = VAL[f.type], add = v;
-  for (let k = 0; k < (f.dots || 0); k++) { add /= 2; v += add; }
-  const e = Math.round(v * 8), w = Math.floor(e / 8), r = e % 8;
-  if (r && !FR[r]) return "";
-  return (w ? String(w) : "") + (r ? FR[r] : "");
+  if (!f || f.grace || f.tup || !(f.type in NAME)) return "";
+  return NAME[f.type] + "•".repeat(f.dots || 0);
 }
 
 // Small heads (a page zoomed out — the printed page's density on an iPad mini, or smaller): a

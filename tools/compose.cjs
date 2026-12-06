@@ -76,7 +76,7 @@ async function run(dev, phone) {
   ok(/^Ge Ch/.test(e.src.voice), `${dev}: and down again (${e.src.voice.slice(0, 12)})`);
   await settle(page);
   // the beats under the names
-  ok(await page.evaluate(() => { const t = [...document.querySelectorAll('#stage .nd')].map((n) => n.textContent); return t.includes('½') && t.includes('2'); }), `${dev}: each note's length in beats beside its name`);
+  ok(await page.evaluate(() => { const t = [...document.querySelectorAll('#stage .nd')].map((n) => n.textContent); return t.includes('⅛') && t.includes('½') && !t.includes('2'); }), `${dev}: each note's value (⅛, ½) under its name`);
   // drag and drop: the paddle under the selected note — up a step, then later (in among the notes)
   {
     const sp = await page.evaluate(() => { const st = document.querySelector('#stage g.staff'); const ys = [...st.children].filter((c) => c.tagName === 'path').map((c) => { const r = c.getBoundingClientRect(); return r.top + r.height / 2; }); return (Math.max(...ys) - Math.min(...ys)) / 4; });
