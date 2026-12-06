@@ -25,7 +25,7 @@ import {
   parseLyrics, lyricsText, partEvents, partText, totalOf, setLength, padParts, dropBar, syllableIndex, timeOf,
   spell, stepTo, posOf, pitchOfStep, durLetter, START_OCTAVE, placeEvent, eventAt, onsetOf,
   insertAt, removeRange, resize, isFill, fillersOf,
-} from "./composer.js?v=167";
+} from "./composer.js?v=168";
 const PN = ["voice", "rh", "lh"];
 const CLIP = "resonate.compose.clip";
 const HOLD_MS = 500;
@@ -157,6 +157,12 @@ select.chip { touch-action: manipulation; text-align: center; padding: 0 6px; }
 .se-bin[data-over] { transform: scale(1.2); background: #c0392b; border-color: #ff9a8a; }
 .se-bin[data-over] .lid { transform: rotate(-25deg); }
 .se-bin[hidden] { display: none; }
+/* (v168) with a selection the bin waits, faint: a tap deletes, a note dragged there too */
+.se-bin[data-idle] { pointer-events: auto; cursor: pointer; opacity: 0.75; transform: scale(0.85); }
+.se-band { position: fixed; left: 0; top: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 5; overflow: visible; }
+.se-band .b { fill: rgba(255,122,26,0.10); stroke: rgba(255,122,26,0.55); stroke-width: 1.5; }
+.se-band .e { fill: #ff7a1a; }
+.se .selm[aria-pressed="true"] { background: #ff7a1a; color: #fff; border-color: #ff7a1a; }
 #stage .se-sel :not(.nn):not(.nn *):not(g.verse):not(g.verse *) { fill: #ff7a1a; stroke: #ff7a1a; }
 /* (v167) the note in your hand while it's dragged: orange with a glow, apart from the notes already there */
 #stage .se-hot :not(.nn):not(.nn *):not(g.verse):not(g.verse *) { fill: #ff6a00; stroke: #ff6a00; }
@@ -213,7 +219,11 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
   const done = btn("Done", "Done editing", () => onDone?.());
   done.className = "done";
   const selBits = [partL, octDn, octUp, tieB, wordB];
-  const row = el("div", { className: "row" }, [...selBits, el("span", { className: "sp" }), bankB, undoB, redoB, moreB, done]);
+  // (v168) Select: a drag picks a stretch (a tap extends it) instead of moving a note
+  const selM = btn("Select", "Select several: drag across the notes", () => { E.multi = !E.multi; selM.setAttribute("aria-pressed", String(E.multi)); if (!E.multi) E.anchor = null; show(); });
+  selM.className = "selm";
+  selM.setAttribute("aria-pressed", "false");
+  const row = el("div", { className: "row" }, [...selBits, el("span", { className: "sp" }), selM, bankB, undoB, redoB, moreB, done]);
   root.append(row);
 
   // --- panels -----------------------------------------------------------------------------------
@@ -261,7 +271,9 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
   menu.setAttribute("role", "menu");
   const bin = el("div", { className: "se-bin", hidden: true });
   bin.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g class="lid"><path d="M3 6h18"/><path d="M8 6V4h8v2"/></g><path d="M5 6l1 14h12l1-14"/><path d="M10 10v7M14 10v7"/></svg>';
-  bin.setAttribute("aria-hidden", "true");
+  bin.setAttribute("aria-label", "Delete");
+  bin.setAttribute("role", "button");
+  bin.addEventListener("click", () => { if (bin.dataset.idle != null && !D) del(); });
   document.body.append(floats, word, menu, bin);
 
   word.addEventListener("input", () => setWord(word.value));
@@ -359,6 +371,7 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
     E.sel = part && i != null && i >= 0 ? { part, i: Math.min(i, j), j: Math.max(i, j) } : null;
     E.last = null;
     E.wordOn = false;
+    E.anchor = E.sel ? (E.sel.i === E.sel.j ? E.sel.i : E.anchor) : null;
     if (E.sel) E.tab = part;
     closeMenu();
     show();
@@ -405,7 +418,7 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
   function toRest() {
     if (!E.sel) return;
     const { part, i, j } = E.sel;
-    apply((P) => { for (let k = i; k <= j; k++) { const e = P[part][k]; e.kind = "rest"; e.notes = []; e.tie = false; delete e.fill; } });
+    apply((P) => { for (let k = i; k <= j; k++) { const e = P[part][k]; if (i !== j && isFill(e)) continue; e.kind = "rest"; e.notes = []; e.tie = false; delete e.fill; } });
   }
   function tie() {
     const e = cur();
@@ -416,10 +429,17 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
   }
   function setLen(d) {
     const e = cur();
-    if (!e || d === e.dur || !single()) return;
-    const { part, i } = E.sel;
-    if (isFill(e)) { apply((P) => { const x = P[part][i]; x.kind = "note"; delete x.fill; x.notes = [stepTo(refPos(), src.fifths)]; resize(P[part], i, d, T().beat); }); return; }
-    apply((P) => resize(P[part], i, d, T().beat));
+    if (!e) return;
+    const { part, i, j } = E.sel;
+    if (single() && isFill(e)) { apply((P) => { const x = P[part][i]; x.kind = "note"; delete x.fill; x.notes = [stepTo(refPos(), src.fifths)]; resize(P[part], i, d, T().beat); }); return; }
+    // (v168) every note and rest of the selection takes that length (from the last: the ones before keep their place)
+    let us = [];
+    apply((P) => {
+      us = P[part].slice(i, j + 1).filter((x) => !isFill(x)).map((x) => x._u);
+      for (const u of [...us].reverse()) { const k = P[part].findIndex((x) => x._u === u); if (k >= 0) resize(P[part], k, d, T().beat); }
+    });
+    const ks = us.map((u) => E.uids[part]?.indexOf(u)).filter((k) => k >= 0);
+    if (ks.length) select(part, Math.min(...ks), Math.max(...ks));
   }
   function stepLength(dir) {
     const e = cur();
@@ -516,7 +536,11 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
   ov.setAttribute("aria-hidden", "true");
   const paddle = el("div", { className: "se-paddle" });
   paddle.setAttribute("aria-hidden", "true");
-  document.body.append(ov, paddle);
+  // (v168) a stretch selected: a band over it on each staff it covers, its ends marked
+  const band = document.createElementNS(SVGNS, "svg");
+  band.classList.add("se-band");
+  band.setAttribute("aria-hidden", "true");
+  document.body.append(ov, paddle, band);
   let D = null; // the drag: { kind, part, from, ev, d, off: {x, y}, geo, touch, plan }
   const clefTop = (part) => {
     if (part === "rh") return 38; // (the top line: F5 in the treble clef, A3 in the bass)
@@ -622,7 +646,7 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
     word.hidden = true;
     root.dataset.drag = "";
     floats.dataset.drag = "";
-    if (D.kind === "move") { bin.hidden = false; placeBin(); }
+    if (D.kind === "move") { bin.hidden = false; delete bin.dataset.idle; placeBin(); }
     moveDrag(x, y);
     return true;
   }
@@ -703,9 +727,13 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
   function moveDrag(x, y) {
     if (!D) return;
     D.x = x; D.y = y;
-    if (D.kind === "move" && !D.axis) {
-      const dx = x - D.x0, dy = y - D.y0;
-      if (Math.hypot(dx, dy) > 6) D.axis = Math.abs(dx) > Math.abs(dy) ? "x" : "y";
+    if (D.kind === "move" && !D.free) {
+      // (in time or in pitch: the direction moved most; v168 — it can change mid-drag, so a drag that
+      // began a little up or down still goes sideways)
+      const dx = Math.abs(x - D.x0), dy = Math.abs(y - D.y0);
+      if (!D.axis) { if (Math.hypot(dx, dy) > 8) D.axis = dx > dy ? "x" : "y"; }
+      else if (D.axis === "y" && dx > 1.5 * dy + 12) D.axis = "x";
+      else if (D.axis === "x" && dy > 1.5 * dx + 12) D.axis = "y";
     }
     D.plan = planAt(x, y);
     if (D.plan.bin) bin.dataset.over = ""; else delete bin.dataset.over;
@@ -739,6 +767,7 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
     bin.hidden = true;
     delete bin.dataset.over;
     ov.replaceChildren();
+    // (back to waiting faint if a selection stays — show() decides)
     dim(null);
     if (willCommit) {
       let r = null;
@@ -757,7 +786,8 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
     const geo = geoOf(rootEl), S = staffAt(geo, x, y, null);
     if (!S) return false;
     closeMenu();
-    R = { geo, part: S.part, t0: Math.max(S.B.bar * T().len, tAt(S.B, x)) };
+    R = { geo, part: S.part, t0: Math.max(S.B.bar * T().len, tAt(S.B, x + 6)) }; // (+6: a press on a head's left edge is that note)
+    E.anchor = null;
     rangeMove(x, y);
     return true;
   }
@@ -765,7 +795,7 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
     if (!R) return;
     const S = staffAt(R.geo, x, y, R.part);
     if (!S) return;
-    const t1 = Math.max(S.B.bar * T().len, tAt(S.B, x));
+    const t1 = Math.max(S.B.bar * T().len, tAt(S.B, x + 6));
     const evs = evsOf(R.part);
     let i = eventAt(evs, Math.min(R.t0, t1)), j = eventAt(evs, Math.max(R.t0, t1));
     if (i < 0) i = 0;
@@ -777,7 +807,7 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
     E.sel = sel;
     show();
   }
-  function rangeEnd() { R = null; }
+  function rangeEnd() { R = null; E.anchor = E.sel ? E.sel.i : null; }
   // --- the long press: Copy · Cut · Delete · Paste ------------------------------------------------
   function closeMenu() { menu.hidden = true; menu.replaceChildren(); }
   function menuAt(x, y, ids) {
@@ -861,7 +891,7 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
     const r = (n.querySelector(".notehead") || n).getBoundingClientRect();
     const lines = st ? [...st.children].filter((c) => c.tagName === "path").map((c) => c.getBoundingClientRect()) : [];
     const bottom = Math.max(r.bottom, ...lines.map((l) => l.bottom));
-    const x = r.left + r.width / 2, y = bottom + 72;
+    const x = r.left + r.width / 2, y = bottom + 40;
     if (!r.width || x < 0 || y > innerHeight - 10) { paddle.hidden = true; return; }
     paddle.hidden = false;
     paddle.style.transform = `translate(${x}px, ${y}px)`;
@@ -911,7 +941,7 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
     bankP.addEventListener("pointercancel", up);
     bankP.addEventListener("click", (e) => e.preventDefault());
   }
-  const repaddle = () => { placePaddle(); placeWord(); };
+  const repaddle = () => { placePaddle(); placeWord(); placeBand(); };
   addEventListener("resize", repaddle);
   addEventListener("resize", () => placeFloats());
   addEventListener("scroll", repaddle, true);
@@ -952,6 +982,8 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
     bankP.hidden = E.panel !== "bank";
     bankB.setAttribute("aria-expanded", String(E.panel === "bank"));
     moreB.setAttribute("aria-expanded", String(E.panel === "more"));
+    const obj = on && evsOf(E.sel.part).slice(E.sel.i, E.sel.j + 1).some((x) => !isFill(x));
+    if (!D) { bin.hidden = !obj; if (obj) { bin.dataset.idle = ""; placeBin(); } else delete bin.dataset.idle; }
     undoB.disabled = !E.undo.length;
     redoB.disabled = !E.redo.length;
     showText();
@@ -999,6 +1031,45 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
     }
     placePaddle();
     placeWord();
+    placeBand();
+  }
+  function placeBand() {
+    band.replaceChildren();
+    if (D || !E.sel || E.sel.j === E.sel.i && !E.multi) return;
+    // one band a staff (a stretch may run on into the next system), the start and the end marked
+    const groups = new Map();
+    for (const n of painted) {
+      if (!n.isConnected) continue;
+      const st = n.closest("g.staff");
+      if (!st) continue;
+      const r = n.getBoundingClientRect();
+      if (!r.width) continue;
+      const g = groups.get(st) || { st, l: Infinity, r: -Infinity };
+      g.l = Math.min(g.l, r.left); g.r = Math.max(g.r, r.right);
+      groups.set(st, g);
+    }
+    const list = [...groups.values()].map((g) => {
+      const lines = [...g.st.children].filter((c) => c.tagName === "path").map((c) => c.getBoundingClientRect()).filter((r) => r.width > 20);
+      const top = lines.length ? Math.min(...lines.map((r) => r.top)) : 0, bot = lines.length ? Math.max(...lines.map((r) => r.bottom)) : 0;
+      return { ...g, top, bot };
+    }).filter((g) => g.bot > g.top).sort((a, b) => a.top - b.top || a.l - b.l);
+    list.forEach((g, k) => {
+      const x0 = g.l - 6, x1 = g.r + 6, y0 = g.top - 14, y1 = g.bot + 14;
+      band.append(svg("rect", { class: "b", x: x0, y: y0, width: x1 - x0, height: y1 - y0, rx: 4 }));
+      if (k === 0) band.append(svg("rect", { class: "e", x: x0 - 2, y: y0 - 4, width: 4, height: y1 - y0 + 8, rx: 2 }), svg("circle", { class: "e", cx: x0, cy: y0 - 6, r: 5 }));
+      if (k === list.length - 1) band.append(svg("rect", { class: "e", x: x1 - 2, y: y0 - 4, width: 4, height: y1 - y0 + 8, rx: 2 }), svg("circle", { class: "e", cx: x1, cy: y1 + 6, r: 5 }));
+    });
+  }
+  // (Select mode: a tap reaches the selection out to that note, from where it began)
+  function extend(ids) {
+    let v = null;
+    if (ids && E.built) for (const id of ids) { const w = E.built.ids.get(id); if (w && w.k >= 0) { v = w; break; } }
+    if (!v) { select(null); return; }
+    if (isFill(evsOf(v.part)[v.k]) && !E.sel) return;
+    if (!E.sel || E.sel.part !== v.part || E.anchor == null) { select(v.part, v.k); return; }
+    const a = E.anchor;
+    E.sel = { part: v.part, i: Math.min(a, v.k), j: Math.max(a, v.k) };
+    show();
   }
   // the word field: over the selected sung note's lyric (or where it would be)
   function placeWord() {
@@ -1062,12 +1133,14 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
     uids: () => E.uids,
     filled, // (the bars were filled with rests on opening: the caller draws them)
     selected: () => (E.sel ? { ...E.sel } : null),
+    multi: () => !!E.multi,
+    extend: (ids) => extend(ids),
     decorate: (rootEl, ids, uids, hot) => paintSel(rootEl, ids, uids, hot),
     src: () => ({ ...src }),
     dragStart: (spec, x, y, pointerType) => startDrag(spec, x, y, pointerType !== "mouse"),
     dragMove: (x, y) => moveDrag(x, y),
     dragEnd: (commit) => endDrag(commit),
     dragging: () => !!D,
-    destroy() { endDrag(false); ov.remove(); paddle.remove(); floats.remove(); word.remove(); menu.remove(); bin.remove(); for (const n of greyed) n.classList.remove("se-fill"); removeEventListener("resize", repaddle); removeEventListener("scroll", repaddle, true); document.removeEventListener("pointerdown", outside, true); for (const n of painted) n.classList.remove("se-sel"); for (const n of heated) n.classList.remove("se-hot"); root.remove(); },
+    destroy() { endDrag(false); ov.remove(); paddle.remove(); floats.remove(); word.remove(); menu.remove(); bin.remove(); for (const n of greyed) n.classList.remove("se-fill"); removeEventListener("resize", repaddle); removeEventListener("scroll", repaddle, true); document.removeEventListener("pointerdown", outside, true); for (const n of painted) n.classList.remove("se-sel"); for (const n of heated) n.classList.remove("se-hot"); band.remove(); root.remove(); },
   };
 }

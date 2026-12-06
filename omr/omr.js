@@ -2,7 +2,7 @@
 // (a WebAssembly JVM) inside a Web Worker (omr-worker.js), with OCR by the
 // WebAssembly build of Tesseract (ocr-engine.js) in the same worker.
 //
-//   const omr = await import('./omr/omr.js?v=167');
+//   const omr = await import('./omr/omr.js?v=168');
 //   const { mxls, title, log } = await omr.convertPdf(file, { onProgress, onEvent });
 //
 // Each conversion runs in a new worker (Audiveris keeps global state per Java runtime), so a page
@@ -10,8 +10,8 @@
 //
 // See omr/README.md for how the pieces are built and licensed.
 
-import { renderPdf, buildTiff, placeholder } from './pdfprep.js?v=167';
-import { createTrace, EXPORT_LOST, STEPS } from './trace.js?v=167';
+import { renderPdf, buildTiff, placeholder } from './pdfprep.js?v=168';
+import { createTrace, EXPORT_LOST, STEPS } from './trace.js?v=168';
 
 const BASE = new URL('.', import.meta.url).href;          // .../omr/
 
@@ -211,7 +211,7 @@ export async function convertPdf(input, opts = {}) {
   };
   let lang = resume?.lang || null; // the OCR language, once the worker has found it ('ocrlang')
   const classpath = JARS.map((j) => `/app${new URL(`lib/${j}`, BASE).pathname}`).join(':');
-  const worker = new Worker(`${BASE}omr-worker.js?v=167`);
+  const worker = new Worker(`${BASE}omr-worker.js?v=168`);
   const stop = () => worker.terminate();
   signal?.addEventListener('abort', stop);
   try {
