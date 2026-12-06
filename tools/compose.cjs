@@ -166,17 +166,14 @@ async function run(dev, phone) {
   const bar2 = async () => (await ed(page)).src.voice.split('|')[1].trim();
   const selMenu = async (label) => { if (await page.$eval('.se button[aria-label="Select"]', (b) => b.getAttribute('aria-expanded') !== 'true')) await page.click('.se button[aria-label="Select"]'); await page.waitForTimeout(100); if (label) { await page.click(`.se-float [aria-label="${label}"]`); await page.waitForTimeout(200); } };
   const closeMenus = async () => { for (const l of ['Select', 'Tools: octave, tie']) if (await page.$eval(`.se button[aria-label="${l}"]`, (b) => b.getAttribute('aria-expanded') === 'true')) await page.click(`.se button[aria-label="${l}"]`); await page.waitForTimeout(100); };
-  const dragMode = async () => { await selMenu('Drag to select'); await closeMenus(); };
-  // (v168) Select mode: a drag across picks a stretch, banded; a length from the bank sets every one
+  // (v176) a note held begins a stretch, a tap on another ends it: only the notes lit, no band; a length from the bank sets every one
   {
     const v0 = (await ed(page)).src.voice;
-    await dragMode();
-    const a1 = await at(page, 'cv0x0x0'), a3 = await at(page, 'cv2x0x0');
-    await page.mouse.move(a1.x, a1.y); await page.mouse.down();
-    for (let k = 1; k <= 10; k++) { await page.mouse.move(a1.x + (a3.x - a1.x) * k / 10, a1.y); await page.waitForTimeout(25); }
-    await page.mouse.up(); await page.waitForTimeout(250);
-    const s3 = (await ed(page)).sel, bandN = await page.$$eval('.se-band rect', (n) => n.length);
-    ok(s3 && s3.i === 0 && s3.j === 2 && (await ed(page)).src.voice === v0 && bandN >= 3, `${dev}: Select: a drag across three notes picks them, banded, nothing moved (${JSON.stringify(s3)} ${bandN})`);
+    const holdTap = async (from, to) => { const a = await at(page, from); await page.mouse.move(a.x, a.y); await page.mouse.down(); await page.waitForTimeout(650); await page.mouse.up(); await page.waitForTimeout(200);
+      const anchor = await page.$$eval('#stage .se-anchor', (n) => n.length); if (to) { const c = await at(page, to); await page.mouse.click(c.x, c.y); await page.waitForTimeout(250); } return anchor; };
+    const anchor = await holdTap('cv0x0x0', 'cv2x0x0');
+    const s3 = (await ed(page)).sel, bandN = await page.$$eval('.se-band rect', (n) => n.length), lit = await page.$$eval('#stage .se-sel', (n) => n.length), litFill = await page.$$eval('#stage .se-sel.se-fill', (n) => n.length);
+    ok(anchor > 0 && s3 && s3.i === 0 && s3.j === 2 && (await ed(page)).src.voice === v0 && bandN === 0 && lit >= 3 && litFill === 0, `${dev}: held, then another tapped: those notes picked and lit, no band, nothing moved (${JSON.stringify(s3)} band ${bandN} lit ${lit} fill ${litFill})`);
     await page.click('.se .bankb'); await page.waitForTimeout(150);
     await page.click('.se-float.bank .bi[data-d="6"]'); await page.waitForTimeout(300);
     const e3 = await ed(page);
@@ -187,10 +184,10 @@ async function run(dev, phone) {
     ok(bin && /^x/.test((await ed(page)).src.voice), `${dev}: the bin waits beside a selection; a tap deletes it (${(await ed(page)).src.voice.slice(0, 12)})`);
     await page.click('.se button[aria-label="Undo"]'); await page.click('.se button[aria-label="Undo"]');
     await settle(page);
-    // (v172) Drag to select on: a tap on the background lets the selection go
-    { const r = await at(page, 'cv1x0x0'); await page.mouse.click(r.x, r.y); await page.waitForTimeout(150); const f = await at(page, 'cv6x0x0'); await page.mouse.click(f.x, f.y); await page.waitForTimeout(200);
-      ok(!(await ed(page)).sel, `${dev}: Drag to select: a tap on the background clears the selection`); }
-    await dragMode(); await settle(page);
+    // a stretch begun, then a tap on the background: let go
+    await settle(page);
+    await holdTap('cv1x0x0', 'cv6x0x0');
+    ok(!(await ed(page)).sel, `${dev}: held, then a tap on the background: the selection let go`);
     ok((await ed(page)).src.voice === v0, `${dev}: undone`);
     // a note held, then moved: picked up and moved (no long-press menu since v172)
     { const paper = await page.evaluate(() => { const r = document.getElementById('stage').getBoundingClientRect(); return { x: r.left + 12, y: r.bottom - 12 }; }); await page.mouse.click(paper.x, paper.y); await page.waitForTimeout(150); }
@@ -268,7 +265,7 @@ async function run(dev, phone) {
   { const r = await at(page, 'cv1x0x0'); await page.mouse.click(r.x, r.y); await page.waitForTimeout(150); }
   await selMenu();
   const icons = await page.$$eval('.se-float.menu:not([hidden]) button', (bs) => bs.map((b) => b.getAttribute('aria-label') + (b.querySelector('svg, .sw') ? '' : ' (no icon)')));
-  ok(icons.join() === 'Drag to select,Copy,Cut,Paste,Delete,Clear selection', `${dev}: the Select menu, each with an icon (${icons})`);
+  ok(icons.join() === 'Copy,Cut,Paste,Delete,Clear selection', `${dev}: the Select menu, each with an icon (${icons})`);
   await selMenu('Delete');
   ok((await ed(page)).src.voice.match(/^Ge E5?q x/), `${dev}: Delete: the notes after it close up (${(await ed(page)).src.voice.slice(0, 14)})`);
   await page.click('.se button[aria-label="Undo"]'); await settle(page);
@@ -343,6 +340,7 @@ async function run(dev, phone) {
       for (let k = 1; k <= 12; k++) { await page.mouse.move(p.x + 2, p.y + (tgt.y - p.y) * k / 12); await page.waitForTimeout(20); }
       await page.mouse.up(); await page.waitForTimeout(200);
       const v1 = (await ed(page)).src.voice, bars = v1.split('|');
+      console.log('DBG drag', JSON.stringify(await page.evaluate(() => [window.resonatePlay.editor().lastDrag(), window.__mv?.slice(-14)])));
       ok(/[A-G]/.test(bars[tgt.bar] || '') && !/^G/.test(bars[0].trim()), `${dev}: dragged down onto the next line: moved to bar ${tgt.bar + 1} (${v0.slice(0, 20)} → ${v1.slice(0, 40)})`);
       await page.click('.se button[aria-label="Undo"]'); await settle(page);
     } else ok(true, `${dev}: one line only — no bar below to drag to`);
