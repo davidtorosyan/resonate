@@ -25,7 +25,7 @@ import {
   parseLyrics, lyricsText, partEvents, partText, totalOf, setLength, padParts, dropBar, syllableIndex, timeOf,
   spell, stepTo, posOf, pitchOfStep, durLetter, START_OCTAVE, placeEvent, eventAt, onsetOf,
   insertAt, removeRange, resize, isFill, fillersOf,
-} from "./composer.js?v=170";
+} from "./composer.js?v=171";
 const PN = ["voice", "rh", "lh"];
 const CLIP = "resonate.compose.clip";
 const HOLD_MS = 500;
@@ -132,7 +132,13 @@ select.chip { touch-action: manipulation; text-align: center; padding: 0 6px; }
 .se-float.bank { display: grid; grid-template-columns: repeat(5, 48px); gap: 6px; }
 .se-float.bank .bi { min-width: 48px; min-height: 52px; display: inline-flex; align-items: center; justify-content: center; touch-action: none; cursor: grab; padding: 0; }
 .se-float.bank .ni { width: 20px; height: 30px; }
-.se-float.bank .rt[aria-pressed="true"] { background: #ff7a1a; color: #fff; border-color: #ff7a1a; }
+.se-float.bank .rt { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 12px; border-color: transparent; background: none; cursor: pointer; }
+.se-float.bank .rt .sw { position: relative; width: 44px; height: 26px; flex: none; border-radius: 13px; background: rgba(255,255,255,0.22); transition: background 0.15s; }
+.se-float.bank .rt .sw::after { content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,0.4); transition: transform 0.15s; }
+.se-float.bank .rt[aria-checked="true"] .sw { background: #ff7a1a; }
+.se-float.bank .rt[aria-checked="true"] .sw::after { transform: translateX(18px); }
+.se-float.bank .rt .ni { width: 16px; height: 24px; }
+@media (prefers-reduced-motion: reduce) { .se-float.bank .rt .sw, .se-float.bank .rt .sw::after { transition: none; } }
 .se-floats[data-drag] .se-float { opacity: 0.2; pointer-events: none; }
 @media (max-width: 499px) {
   .se { gap: 5px; padding-top: 5px; padding-bottom: 5px; }
@@ -234,12 +240,13 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
   // (v169) Rest: a toggle — on, every length is its rest (dragged in: a rest that long), and the
   // selected notes become rests; off again, they're the notes they were (E.restMem, by uid)
   const restT = btn("", "Rest", () => setRestMode(!E.restMode));
-  restT.className = "bi rt";
-  restT.setAttribute("aria-pressed", "false");
-  restT.innerHTML = restIcon(24);
+  restT.className = "rt";
+  restT.setAttribute("role", "switch");
+  restT.setAttribute("aria-checked", "false");
+  restT.innerHTML = `<span class="sw" aria-hidden="true"></span>${restIcon(24)}<span>Rest</span>`;
   bankP.append(restT);
   function paintBank() {
-    restT.setAttribute("aria-pressed", String(!!E.restMode));
+    restT.setAttribute("aria-checked", String(!!E.restMode));
     for (const b of bankP.querySelectorAll(".bi[data-d]")) {
       const d = Number(b.dataset.d), t = LENS.find((x) => x[0] === d)[1];
       b.innerHTML = E.restMode ? restIcon(d) : noteIcon(d);
@@ -773,9 +780,10 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
     // from the bank: a note (or a rest a beat long) put in where it lands
     const d = D.d;
     const g = gridOf(d);
-    // (the nearest grid point to the finger: dropped between two notes, it goes between them — v169;
-    // it was the point left of it, so a drop between two quarters went before both)
-    const t = Math.max(B.bar * len, Math.min((B.bar + 1) * len - g, B.bar * len + Math.round((raw - B.bar * len) / g) * g));
+    // (on a note's head: before it; anywhere past it — a quarter of the way to the next — after it, so a
+    // drop in the gap between two notes goes between them: v171. v169 took the nearest point, which
+    // asked for past halfway; before that, the point left of the finger: before both)
+    const t = Math.max(B.bar * len, Math.min((B.bar + 1) * len - g, B.bar * len + Math.ceil((raw - B.bar * len - g / 4) / g) * g));
     const [lo, hi] = RANGE[part] || RANGE_ALL;
     const pos = Math.max(posOf(spell(lo)), Math.min(posOf(spell(hi)), posAt(S, py)));
     const notes = D.rest ? null : [stepTo(pos, src.fifths)];
