@@ -14,28 +14,28 @@
 //
 // A PDF only (added, not converted yet: docs/LIBRARY.md) opens straight into its PDF (📄's view, no
 // Verovio): ‹ › and the pedals turn its pages, the keyboard stays under it, ⟳ reads Convert.
-import { spaceChanged } from "./nav.js?v=165";
-import { SAMPLES, loadSong, songChoices, songRev } from "./catalog.js?v=165";
-import { prepare, buildView, VIEW_LABELS, keeps } from "./playprep.js?v=165";
-import { decorate, fullName, labelOf } from "./playnames.js?v=165";
-import { loadPiano, pianoNow, holdPiano, primeHold, playPiano, keepAlive, pianoBus } from "./piano.js?v=165";
-import { parseMusicXml, DEFAULT_TEMPO } from "./musicxml.js?v=165";
-import { timeline, track, onsets, nextOnset, barAt } from "./playtime.js?v=165";
-import { listPdfIds, getPdf, persistent, dbGen } from "./library.js?v=165";
-import * as lib from "./library.js?v=165"; // (getSong; getPages where this library has it)
-import { readLayout, matchMeasures, sheetPages, focusRects, musicPages } from "./pdfmap.js?v=165";
-import { mountKeyboard } from "./keyboard.js?v=165";
-import { chordMoments } from "./chords.js?v=165";
-import { barsText, sliceMeasures, spanInfo, placeOf, textLegend } from "./scoretext.js?v=165";
-import { remote, hasAssistant, shareFocus, shareFingering } from "./assist.js?v=165";
-import { fingerText } from "./fingertext.js?v=165";
-import { fingeringFor, stats as fingStats } from "./fingering.js?v=165";
-import { sungXml } from "./unfoldxml.js?v=165";
-import { transposeXml, scoreShift, keyFor } from "./transposexml.js?v=165";
-import { transposeKey, keyName } from "./music.js?v=165";
-import { buildScore, readSource } from "./composer.js?v=165";
-import { mountEditor } from "./scoreedit.js?v=165";
-import { corrReport, setCorrHidden } from "./corrections.js?v=165";
+import { spaceChanged } from "./nav.js?v=166";
+import { SAMPLES, loadSong, songChoices, songRev } from "./catalog.js?v=166";
+import { prepare, buildView, VIEW_LABELS, keeps } from "./playprep.js?v=166";
+import { decorate, fullName, labelOf } from "./playnames.js?v=166";
+import { loadPiano, pianoNow, holdPiano, primeHold, playPiano, keepAlive, pianoBus } from "./piano.js?v=166";
+import { parseMusicXml, DEFAULT_TEMPO } from "./musicxml.js?v=166";
+import { timeline, track, onsets, nextOnset, barAt } from "./playtime.js?v=166";
+import { listPdfIds, getPdf, persistent, dbGen } from "./library.js?v=166";
+import * as lib from "./library.js?v=166"; // (getSong; getPages where this library has it)
+import { readLayout, matchMeasures, sheetPages, focusRects, musicPages } from "./pdfmap.js?v=166";
+import { mountKeyboard } from "./keyboard.js?v=166";
+import { chordMoments } from "./chords.js?v=166";
+import { barsText, sliceMeasures, spanInfo, placeOf, textLegend } from "./scoretext.js?v=166";
+import { remote, hasAssistant, shareFocus, shareFingering } from "./assist.js?v=166";
+import { fingerText } from "./fingertext.js?v=166";
+import { fingeringFor, stats as fingStats } from "./fingering.js?v=166";
+import { sungXml } from "./unfoldxml.js?v=166";
+import { transposeXml, scoreShift, keyFor } from "./transposexml.js?v=166";
+import { transposeKey, keyName } from "./music.js?v=166";
+import { buildScore, readSource } from "./composer.js?v=166";
+import { mountEditor } from "./scoreedit.js?v=166";
+import { corrReport, setCorrHidden } from "./corrections.js?v=166";
 
 const $ = (id) => document.getElementById(id);
 const stage = $("stage"), msgEl = $("msg"), pgEl = $("pg");
@@ -1016,7 +1016,7 @@ function show() {
   PB.lit = new Map(); // (new elements: what sounds is lit again on the next frame)
   PB.litKey = "";
   drawSel(autoTurn ? "auto" : "place");
-  ED?.ed.decorate(stage);
+  ED?.ed.decorate(stage, ED.drawn?.ids);
   pager();
   // the next page(s), ready for the turn
   const lg = S.lgen;
@@ -1467,11 +1467,20 @@ stage.addEventListener("pointerdown", (e) => {
   if (hit) g.peek = peekStart(hit, e, hitMs);
   // (edit mode: a note or a rest tapped is selected — the selected one again, or the paper, lets it
   // go at the lift; a drag from it moves it: up / down a step, sideways a length)
+  // (v166: a press inside the selection keeps it — a drag moves all of it; a drag from the paper or
+  // the background's rests picks a stretch; a long press opens Copy · Cut · Delete · Paste)
   if (ED && e.isPrimary) {
     const ids = hit ? chordItems(hit).map((it) => it.id) : ED.ed.restAt(e.clientX, e.clientY, stage);
+    const kind = ED.ed.kindAt(ids);
     const again = !!ids && ED.ed.isSel(ids);
     if (!again) ED.ed.pick(ids);
-    g.edit = ids ? { again, ids, on: false } : null;
+    g.edit = { again, ids, kind, on: false, range: false, held: false };
+    const ed = ED.ed;
+    g.edit.hold = setTimeout(() => {
+      if (gests.get(g.id) !== g || g.drag || ED?.ed !== ed) return;
+      g.edit.held = ed.menuAt(g.x, g.y, ids);
+      if (g.edit.held && g.peek) { peekCancel(g.peek); g.peek = null; }
+    }, 500);
   }
   if (hit && e.isPrimary && tap0 && tap0.gen === S.showGen && e.timeStamp - tap0.t <= DOUBLE) g.second = tap0;
   letGoMenu();
@@ -1483,15 +1492,21 @@ stage.addEventListener("pointermove", (e) => {
   const g = gests.get(e.pointerId);
   if (!g || !g.primary) return;
   if (g.edit && ED) {
-    // (edit mode: a note or rest dragged — the editor shows where it lands, placed at the lift)
+    // (edit mode: a note or rest dragged — the editor shows where it lands, placed at the lift; from
+    // the paper or the background, a stretch picked)
     if (!g.drag) {
       if (Math.hypot(e.clientX - g.x, e.clientY - g.y) <= MOVE) return;
+      clearTimeout(g.edit.hold);
+      if (g.edit.held) return;
       g.drag = true;
       if (g.peek) { peekCancel(g.peek); g.peek = null; }
-      if (!ED.ed.isSel(g.edit.ids)) ED.ed.pick(g.edit.ids);
-      g.edit.on = ED.ed.dragStart({ kind: "move" }, g.x, g.y, e.pointerType);
+      if (g.edit.kind === "object") {
+        if (!ED.ed.isSel(g.edit.ids)) ED.ed.pick(g.edit.ids);
+        g.edit.on = ED.ed.dragStart({ kind: "move" }, g.x, g.y, e.pointerType);
+      } else g.edit.range = ED.ed.rangeStart(g.x, g.y);
     }
     if (g.edit.on) ED.ed.dragMove(e.clientX, e.clientY);
+    else if (g.edit.range) ED.ed.rangeMove(e.clientX, e.clientY);
     return;
   }
   if (!g.drag) {
@@ -1511,8 +1526,14 @@ stage.addEventListener("pointerup", (e) => {
   const g = gests.get(e.pointerId);
   if (!g) return;
   gests.delete(e.pointerId);
-  if (ED && g.primary && !g.drag && (g.edit?.again || !g.edit)) ED.ed.pick(null);
+  if (g.edit) clearTimeout(g.edit.hold);
+  if (ED && g.edit && g.primary && !g.drag && !g.edit.held && g.edit.again) {
+    // (a tap on the selected one lets it go; on one note of a stretch, that note alone)
+    const s = ED.ed.selected();
+    ED.ed.pick(s && s.j > s.i ? g.edit.ids : null);
+  }
   if (g.edit?.on && ED) ED.ed.dragEnd(true);
+  if (g.edit?.range && ED) ED.ed.rangeEnd();
   if (g.drag) {
     tap0 = null;
     if (g.anchor) { cancelAnimationFrame(g.raf); g.fx = e.clientX; g.fy = e.clientY; pickSel(g); focusSoon(); }
@@ -1538,7 +1559,9 @@ stage.addEventListener("pointercancel", (e) => {
   gests.delete(e.pointerId);
   cancelAnimationFrame(g.raf);
   if (g.peek) peekCancel(g.peek);
+  if (g.edit) clearTimeout(g.edit.hold);
   if (g.edit?.on && ED) ED.ed.dragEnd(false);
+  if (g.edit?.range && ED) ED.ed.rangeEnd();
   afterPress(g);
 });
 stage.addEventListener("contextmenu", (e) => e.preventDefault());
@@ -4536,7 +4559,7 @@ async function songMap(doc) {
     const kept = S.st.pdfMusic;
     if (kept && kept.n === n && Array.isArray(kept.music) && kept.music.length >= last) music = kept.music;
     else {
-      const { findStaves } = await import("./omr/pdfprep.js?v=165");
+      const { findStaves } = await import("./omr/pdfprep.js?v=166");
       const t0 = performance.now();
       music = await musicPages(doc, findStaves, { need: last });
       S.t.pdfMusic = ms(t0);
@@ -5461,24 +5484,26 @@ function endEdit() {
   document.documentElement.toggleAttribute("data-editing", false);
   if (S.song) sized(true);
 }
-function editChanged(src, draw = true) {
+function editChanged(src, draw = true, uids = null) {
   const E = ED;
   if (!E) return;
   E.src = src;
+  if (uids) E.uids = JSON.parse(JSON.stringify(uids));
   clearTimeout(E.drawT);
   E.drawT = setTimeout(() => { if (ED === E) redrawEdit(E); }, draw ? 200 : 600);
 }
 // A drag in the editor: the music drawn as it would be if let go now (src), or as it is (null) —
 // nothing saved, the editor's ids left as they are. One drawing at a time, the newest next.
-function previewEdit(src) {
+function previewEdit(src, uids = null) {
   const E = ED;
   if (!E) return;
-  E.prev = src ? buildScore(src).xml : E.xml;
+  if (src) { const r = buildScore(src); E.prev = { xml: r.xml, ids: r.ids, uids }; }
+  else E.prev = { xml: E.xml, ids: E.ids, uids: E.uids };
   if (E.prevBusy) return;
   E.prevBusy = true;
   (async () => {
     try {
-      while (E.prev && ED === E) { const xml = E.prev; E.prev = null; await showEdit(E, xml); }
+      while (E.prev && ED === E) { const p = E.prev; E.prev = null; await showEdit(E, p.xml, false, p); }
     } finally { E.prevBusy = false; }
   })();
 }
@@ -5486,16 +5511,37 @@ async function redrawEdit(E) {
   const r = buildScore(E.src);
   E.ed.built(r);
   E.xml = r.xml;
+  E.ids = r.ids;
+  E.uids = JSON.parse(JSON.stringify(E.ed.uids() || {}));
   E.prev = null;
   clearTimeout(E.saveT);
   E.saveT = setTimeout(() => saveEdit(E), 1200);
   if (S.song !== E.id) return;
   S.comp = E.src;
   S.title = E.src.title || S.title;
-  return showEdit(E, r.xml, true);
+  return showEdit(E, r.xml, true, { ids: r.ids, uids: E.uids });
 }
-async function showEdit(E, xml, pickView = false) {
+// (v166) the notes slide from where they were: each drawn note / rest keyed by its event's uid
+const flipKey = (id, v, uids) => { const u = v && v.k >= 0 ? uids?.[v.part]?.[v.k] : null; return u == null ? null : `${v.part}:${u}:${id.replace(/^c[vrl]\d+/, "")}`; };
+function flipEls(info) {
+  const out = new Map();
+  if (!info?.ids) return out;
+  for (const [id, v] of info.ids) {
+    if (v.fill) continue;
+    const k = flipKey(id, v, info.uids);
+    if (!k) continue;
+    const n = document.getElementById(id);
+    if (!n || !stage.contains(n)) continue;
+    const el = n.closest("g.chord") || n;
+    if ([...out.values()].includes(el)) continue;
+    out.set(k, el);
+  }
+  return out;
+}
+async function showEdit(E, xml, pickView = false, info = null) {
   if (S.song !== E.id) return;
+  const before = new Map();
+  if (info && E.drawn && !matchMedia("(prefers-reduced-motion: reduce)").matches) for (const [k, el] of flipEls(E.drawn)) before.set(k, el.getBoundingClientRect());
   const gen = ++S.gen;
   clearPeek();
   stopPlay();
@@ -5513,7 +5559,17 @@ async function showEdit(E, xml, pickView = false) {
   if (!(S.view in views) || (pickView && !ED?.viewPicked && "score" in views)) S.view = "score" in views ? "score" : "both" in views ? "both" : Object.keys(views)[0];
   viewMenu();
   if (pickView) fingReset(S.song); // (a preview: the fingering stays the song's as kept)
+  E.drawn = info;
   await loadView(gen);
+  if (gen !== S.gen || !before.size) return;
+  for (const [k, el] of flipEls(info)) {
+    const a = before.get(k);
+    if (!a) continue;
+    const b = el.getBoundingClientRect(), dx = a.left - b.left, dy = a.top - b.top;
+    if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) continue;
+    const sc = el.getScreenCTM?.()?.a || 1;
+    el.animate([{ transform: `translate(${dx / sc}px, ${dy / sc}px)` }, { transform: "translate(0px, 0px)" }], { duration: 220, easing: "cubic-bezier(.2,.7,.2,1)" });
+  }
 }
 async function saveEdit(E) {
   clearTimeout(E.saveT);

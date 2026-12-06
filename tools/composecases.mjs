@@ -1,7 +1,7 @@
 // Compose (v146): composer.js in node — the notes' text, bars, ties, words, the source kept in the
 // MusicXML, and spelling for the keyboard. The page (edit mode in the Score): compose.cjs.
 import C from './lib/check.cjs';
-import { parsePart, parseLyrics, buildScore, readSource, pitchText, tokenize, splitToken, stateAfter, partEvents, partText, setLength, padParts, dropBar, syllableIndex, lyricsText, restsBetween, placeEvent, eventAt } from '../public/composer.js';
+import { parsePart, parseLyrics, buildScore, readSource, pitchText, tokenize, splitToken, stateAfter, partEvents, partText, setLength, padParts, dropBar, syllableIndex, lyricsText, restsBetween, placeEvent, eventAt, insertAt, removeRange, resize, fillersOf, isFill } from '../public/composer.js';
 const { ok, done } = C;
 const nm = (e) => e.notes.map((n) => n.step + (n.alter > 0 ? '#' : n.alter < 0 ? 'b' : '') + n.octave).join('+');
 {
@@ -59,25 +59,25 @@ const nm = (e) => e.notes.map((n) => n.step + (n.alter > 0 ? '#' : n.alter < 0 ?
   const o = { octave: 4, fifths: 0 };
   const P = { voice: [], rh: partEvents('C', o), lh: [] };
   padParts(P, 96, 24, 2);
-  ok(partText(P.voice, o, 96) === 'r r r r | r r r r' && partText(P.rh, o, 96) === 'C r r r | r r r r', 'empty parts: bars of a rest a beat, every part as long');
+  ok(partText(P.voice, o, 96) === 'x x x x | x x x x' && partText(P.rh, o, 96) === 'C x x x | x x x x', 'empty parts: bars of a rest a beat, every part as long');
   const v = partEvents('C D E F | G', o);
   setLength(v, 0, 12, 24);
-  ok(partText(v, o, 96) === 'Ce r Dq E F | G', 'shorter: a rest fills the rest of it');
+  ok(partText(v, o, 96) === 'Ce x Dq E F | G', 'shorter: a rest fills the rest of it');
   setLength(v, 0, 48, 24);
   ok(partText(v, o, 96) === 'Ch Eq F | G', 'longer: it takes what follows');
   const w = partEvents('C D E F', o); setLength(w, 0, 36, 24);
   ok(partText(w, o, 96) === 'Cq. De Eq F', 'longer by half a note: the next one shortened from its start');
-  const pr = partEvents('C D r r | G', o); setLength(pr, 0, 48, 24, 96);
-  ok(partText(pr, o, 96) === 'Ch Dq r | G', 'longer over a note with rests after it: the note moves right');
-  const pr2 = partEvents('C D E r | G', o); setLength(pr2, 0, 48, 24, 96);
+  const pr = partEvents('C D x x | G', o); setLength(pr, 0, 48, 24, 96);
+  ok(partText(pr, o, 96) === 'Ch Dq x | G', 'longer over a note with rests after it: the note moves right');
+  const pr2 = partEvents('C D E x | G', o); setLength(pr2, 0, 48, 24, 96);
   ok(partText(pr2, o, 96) === 'Ch Dq E | G', 'one rest at the end of the bar: both notes move right');
   const pr4 = partEvents('C D E F | G', o); setLength(pr4, 0, 48, 24, 96);
   ok(partText(pr4, o, 96) === 'Ch Eq F | G', 'no rests to take: it takes what follows');
-  const pr3 = partEvents('Ce re Dq r r', o); setLength(pr3, 0, 48, 24, 96);
-  ok(partText(pr3, o, 96) === 'Ch Dq r', 'the rest after it first, then the note moves');
+  const pr3 = partEvents('Ce xe Dq x x', o); setLength(pr3, 0, 48, 24, 96);
+  ok(partText(pr3, o, 96) === 'Ch Dq x', 'the rest after it first, then the note moves');
   ok(restsBetween(12, 60, 24).map((e) => e.dur).join(',') === '12,24,12', 'rests on the beats');
   const six = partEvents('[C E G]h.', o); padParts({ a: six }, 72, 36, 2);
-  ok(partText(six, o, 72) === '[C E G]h. | rq. r', 'a chord, and 6/8 rests a dotted quarter');
+  ok(partText(six, o, 72) === '[C E G]h. | xq. x', 'a chord, and 6/8 rests a dotted quarter');
   const Q = { a: partEvents('C D E F | G A B C', o) }; dropBar(Q, 96);
   ok(partText(Q.a, o, 96) === 'C D E F', 'the last bar dropped');
   const t = partEvents('C~ C D r E', o);
@@ -90,14 +90,39 @@ const nm = (e) => e.notes.map((n) => n.step + (n.alter > 0 ? '#' : n.alter < 0 ?
   const o = { octave: 4, fifths: 0 }, E = (t) => partEvents(t, o), T = (e) => partText(e, o, 96);
   const G = (d) => ({ kind: 'note', notes: E('G')[0].notes, dur: d, tie: false });
   let e = E('C D E F');
-  ok(placeEvent(e, G(48), 12, 24) === 1 && T(e) === 'Ce G4h re Fq', 'a half over the middle: the note it cuts keeps its start, the one it runs into leaves a rest');
-  e = E('C rh rq');
-  ok(placeEvent(e, G(24), 48, 24, 0) === 2 && T(e) === 'r r G r', 'moved: a rest where it was, it lands on the rest');
+  ok(placeEvent(e, G(48), 12, 24) === 1 && T(e) === 'Ce G4h xe Fq', 'a half over the middle: the note it cuts keeps its start, the one it runs into leaves a rest');
+  e = E('C xh xq');
+  ok(placeEvent(e, G(24), 48, 24, 0) === 2 && T(e) === 'x x G x', 'moved: a rest where it was, it lands on the rest');
   e = E('Cw');
-  ok(placeEvent(e, G(12), 36, 24) === 1 && T(e) === 'Cq. G4e rq r', 'into a whole note: cut, the rest after by the beat');
+  ok(placeEvent(e, G(12), 36, 24) === 1 && T(e) === 'Cq. G4e xq x', 'into a whole note: cut, the rest after by the beat');
   e = E('C~ C D E');
   placeEvent(e, G(24), 24, 24);
   ok(T(e) === 'C G4 D E' && !e[0].tie, 'a tie into what was replaced goes');
   ok(eventAt(E('Ch D E'), 30) === 0 && eventAt(E('Ch D E'), 48) === 1, 'eventAt: the event covering a time');
+}
+{
+  // v166: notes as objects — the background's rests (x) written over, everything else moved
+  const o = { octave: 4, fifths: 0 }, E = (t) => partEvents(t, o), T = (e) => partText(e, o, 96);
+  ok(isFill(E('x')[0]) && !isFill(E('r')[0]) && T(E('C r x')) === 'C r x', 'x: a filler rest, kept apart from a rest put there');
+  let e = E('C D E x');
+  ok(insertAt(e, E('G'), 24, 24) === 1 && T(e) === 'C G4 D E', 'put in among notes: they move right into the filler');
+  e = E('C x x x');
+  insertAt(e, E('Gh'), 48, 24);
+  ok(T(e) === 'C x G4h', 'on the background: written over');
+  e = E('C D E F | x x x x');
+  insertAt(e, E('G'), 24, 24);
+  ok(T(e) === 'C G4 D E | F x x x', 'the notes after it cross the bar line');
+  e = E('C D r x');
+  insertAt(e, E('G'), 30, 24);
+  ok(T(e) === 'C G4 D r', 'inside a note: before it when in its first half; a rest put there moves too');
+  e = E('C D E x');
+  const r = removeRange(e, 0, 0, 24);
+  ok(T(e) === 'D E x x' && r.map(72) === 48 && r.map(96) === 96, 'taken out: the run after closes up behind it');
+  e = E('C D x x');
+  resize(e, 0, 48, 24);
+  ok(T(e) === 'Ch Dq x', 'longer: what follows moves right');
+  resize(e, 0, 12, 24);
+  ok(T(e) === 'Ce Dq xe xq x', 'shorter: what follows moves left');
+  ok(fillersOf('C r rh r.~ | r Cr') === 'C x xh x.~ | x Cr', 'a song from before: its rests become the background');
 }
 done();

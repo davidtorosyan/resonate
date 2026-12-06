@@ -41,7 +41,8 @@ async function run(dev, phone) {
   ok(lay.after && lay.text, `${dev}: the editor under the music, the text hidden`);
   ok(lay.view === 'score' && lay.v && lay.r && lay.l, `${dev}: the Full score: the voice and both hands, bars of rests (${lay.view})`);
   const s0 = await ed(page);
-  ok(/^r r r r \| r r r r/.test(s0.src.voice), `${dev}: four bars of quarter rests (${s0.src.voice.slice(0, 20)})`);
+  ok(/^x x x x \| x x x x/.test(s0.src.voice), `${dev}: four bars of the background's rests (${s0.src.voice.slice(0, 20)})`);
+  ok(await page.$$eval('#stage .se-fill', (n) => n.length >= 8), `${dev}: the background's rests drawn faint`);
 
   let p = await at(page, 'cv0x0x0');
   await page.mouse.click(p.x, p.y); await page.waitForTimeout(200);
@@ -49,10 +50,9 @@ async function run(dev, phone) {
   ok(e.sel?.part === 'voice' && e.sel.i === 0 && (await page.$eval('.se button[aria-label="Octave up"]', (c) => c.disabled)), `${dev}: a rest tapped is selected (${JSON.stringify(e.sel)})`);
   for (const m of [67, 72, 76]) { const k = await SH.kbKey(page, m); await page.mouse.click(k.x, k.y); await page.waitForTimeout(150); }
   e = await ed(page);
-  ok(e.src.voice.startsWith('G C E r |') && e.sel.i === 3, `${dev}: keys write G4 C5 E5 and move on (${e.src.voice.slice(0, 16)})`);
+  ok(e.src.voice.startsWith('G C E x |') && e.sel.i === 3, `${dev}: keys write G4 C5 E5 and move on (${e.src.voice.slice(0, 16)})`);
   await settle(page);
-  // a length from the bank (a floating panel: the music keeps its size): the second note made a half —
-  // the third moves right into the bar's last rest; then the first an eighth
+  // a length from the bank (a floating panel: the music keeps its size)
   const stageH = async () => page.$eval('#stage', (s) => s.getBoundingClientRect().height);
   const h0 = await stageH();
   await page.click('.se .bankb'); await page.waitForTimeout(200);
@@ -61,101 +61,143 @@ async function run(dev, phone) {
   p = await at(page, 'cv1x0x0'); await page.mouse.click(p.x, p.y); await page.waitForTimeout(200);
   await tapLen(48);
   e = await ed(page);
-  ok(e.src.voice.startsWith('G Ch Eq |'), `${dev}: longer moves the next note right into the rest (${e.src.voice.slice(0, 14)})`);
+  ok(e.src.voice.startsWith('G Ch Eq |'), `${dev}: longer: the next note moves right (${e.src.voice.slice(0, 14)})`);
   await settle(page);
   p = await at(page, 'cv0x0x0'); await page.mouse.click(p.x, p.y); await page.waitForTimeout(200);
   await tapLen(12);
   e = await ed(page);
-  ok(e.src.voice.startsWith('Ge r Ch Eq |'), `${dev}: shorter leaves a rest (${e.src.voice.slice(0, 16)})`);
+  ok(e.src.voice.startsWith('Ge Ch Eq xe |'), `${dev}: shorter: the notes after it close up (${e.src.voice.slice(0, 16)})`);
   await page.click('.se .bankb'); await page.waitForTimeout(100);
-  // the octave buttons
   await page.click('.se button[aria-label="Octave up"]'); await page.waitForTimeout(100);
   e = await ed(page);
   ok(/^G5e/.test(e.src.voice), `${dev}: an octave up (${e.src.voice.slice(0, 12)})`);
   await page.click('.se button[aria-label="Octave down"]'); await page.waitForTimeout(100);
   e = await ed(page);
-  ok(/^Ge r/.test(e.src.voice), `${dev}: and down again (${e.src.voice.slice(0, 12)})`);
+  ok(/^Ge Ch/.test(e.src.voice), `${dev}: and down again (${e.src.voice.slice(0, 12)})`);
   await settle(page);
-  // drag and drop (v162): the paddle under the selected note — up a step, then a beat later
+  // the beats under the names
+  ok(await page.evaluate(() => { const t = [...document.querySelectorAll('#stage .nd')].map((n) => n.textContent); return t.includes('½') && t.includes('2'); }), `${dev}: each note's length in beats beside its name`);
+  // drag and drop: the paddle under the selected note — up a step, then later (in among the notes)
   {
     const sp = await page.evaluate(() => { const st = document.querySelector('#stage g.staff'); const ys = [...st.children].filter((c) => c.tagName === 'path').map((c) => { const r = c.getBoundingClientRect(); return r.top + r.height / 2; }); return (Math.max(...ys) - Math.min(...ys)) / 4; });
     const P = await page.$eval('.se-paddle', (d) => { const r = d.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, shown: !d.hidden }; });
     ok(P.shown, `${dev}: a paddle under the selected note`);
-    const n0 = await at(page, 'cv0x0x0'), n1 = await at(page, 'cv1x0x0');
+    const n0 = await at(page, 'cv0x0x0'), n2 = await at(page, 'cv2x0x0');
     await page.mouse.move(P.x, P.y); await page.mouse.down();
-    // (up past the axis lock, a sideways wobble that changes nothing, back down to a step)
     for (const [dx, dy] of [[0, 4], [1, 9], [14, 12], [10, sp * 1.5], [0, sp / 2]]) { await page.mouse.move(P.x + dx, P.y - dy); await page.waitForTimeout(16); }
     await page.waitForTimeout(500);
-    const mid = { drawn: await drawn(page), lab: await page.evaluate(() => document.querySelector('.se-ov .lab')?.textContent), saved: (await ed(page)).src.voice.slice(0, 6) };
-    ok(mid.drawn[0] === 'a4' && mid.lab === 'A4' && !mid.saved.startsWith('A'), `${dev}: while dragging — the music drawn as it would be, nothing kept yet (${JSON.stringify(mid)})`);
+    const mid = { drawn: await drawn(page), lab: await page.evaluate(() => document.querySelector('.se-ov .lab')?.textContent), saved: (await ed(page)).src.voice.slice(0, 6), bin: await page.$eval('.se-bin', (b) => !b.hidden) };
+    ok(mid.drawn[0] === 'a4' && mid.lab === 'A4' && !mid.saved.startsWith('A') && mid.bin, `${dev}: while dragging — the music drawn as it would be, nothing kept yet, the bin shown (${JSON.stringify(mid)})`);
     await page.mouse.up(); await page.waitForTimeout(150);
     e = await ed(page);
-    ok(e.src.voice.startsWith('Ae r C'), `${dev}: dropped a step higher (${e.src.voice.slice(0, 12)})`);
+    ok(e.src.voice.startsWith('Ae Ch'), `${dev}: dropped a step higher (${e.src.voice.slice(0, 12)})`);
     await settle(page);
-    // now later in the bar: onto the second note's beat — it cuts the half note to its first part
+    // later, onto the third note: put in before it — the second slides left into its place
     const P2 = await page.$eval('.se-paddle', (d) => { const r = d.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+    await page.evaluate(() => { window.__anims = 0; const a = Element.prototype.animate; Element.prototype.animate = function (...x) { if (this.closest?.('#stage')) window.__anims++; return a.apply(this, x); }; });
     await page.mouse.move(P2.x, P2.y); await page.mouse.down();
-    const tx = n1.x - n0.x;
+    const tx = n2.x - n0.x;
     for (let k = 1; k <= 8; k++) { await page.mouse.move(P2.x + tx * k / 8, P2.y + (k > 5 ? 30 : 0)); await page.waitForTimeout(16); }
     await page.waitForTimeout(500);
-    const cut = { drawn: await drawn(page), lab: await page.evaluate(() => document.querySelector('.se-ov .lab')?.textContent) };
-    ok(cut.drawn[0] === 'r' && cut.drawn.includes('a4') && cut.lab === 'A4', `${dev}: the result drawn before letting go (${JSON.stringify(cut)})`);
+    const cut = { drawn: await drawn(page) };
+    ok(cut.drawn.slice(0, 3).join() === 'c5,a4,e5', `${dev}: the result drawn before letting go (${JSON.stringify(cut)})`);
+    ok(await page.evaluate(() => window.__anims > 0), `${dev}: the notes slide to make room as it's dragged`);
     await page.mouse.up(); await page.waitForTimeout(150);
     e = await ed(page);
-    ok(/^r/.test(e.src.voice) && /A/.test(e.src.voice.split('|')[0]), `${dev}: moved later: what it lands on gives way (${e.src.voice.slice(0, 16)})`);
+    ok(/^C5?h Ae E5?q/.test(e.src.voice), `${dev}: moved in among the notes: the others make room (${e.src.voice.slice(0, 16)})`);
     if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/compose-drag-${phone ? 'phone' : 'ipad'}.png` });
     await page.click('.se button[aria-label="Undo"]'); await page.click('.se button[aria-label="Undo"]');
     await settle(page);
     e = await ed(page);
-    ok(e.src.voice.startsWith('Ge r Ch E'), `${dev}: undone (${e.src.voice.slice(0, 12)})`);
+    ok(e.src.voice.startsWith('Ge Ch Eq'), `${dev}: undone (${e.src.voice.slice(0, 12)})`);
     await page.click('.se button[aria-label="Redo"]'); await settle(page);
     const re = (await ed(page)).src.voice;
-    ok(re.startsWith('Ae r C'), `${dev}: redone (${re.slice(0, 12)})`);
+    ok(re.startsWith('Ae Ch'), `${dev}: redone (${re.slice(0, 12)})`);
     await page.click('.se button[aria-label="Undo"]'); await settle(page);
     ok(!(await page.$$eval('.se button', (bs) => bs.some((b) => /^\+ (Voice|R\.H\.|L\.H\.)/.test(b.textContent)))), `${dev}: no + Voice / + R.H. / + L.H.`);
-    // the bank: a half dragged over the eighth G (a note): its length; a quarter onto the last rest of bar 2: a note
+    // the bank: a half dropped on the first note — put in before it; a quarter on the background — written over it
     await page.click('.se .bankb');
     const bi = async (d) => page.$eval(`.se-float.bank .bi[data-d="${d}"]`, (b) => { const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
-    const dragFrom = async (from, to, lift) => { await page.mouse.move(from.x, from.y); await page.mouse.down(); for (let k = 1; k <= 10; k++) { await page.mouse.move(from.x + (to.x - from.x) * k / 10, from.y + (to.y - from.y) * k / 10); await page.waitForTimeout(16); } await page.mouse.up(); await page.waitForTimeout(150); void lift; };
+    const dragFrom = async (from, to) => { await page.mouse.move(from.x, from.y); await page.mouse.down(); for (let k = 1; k <= 10; k++) { await page.mouse.move(from.x + (to.x - from.x) * k / 10, from.y + (to.y - from.y) * k / 10); await page.waitForTimeout(16); } await page.mouse.up(); await page.waitForTimeout(150); };
     const g0 = await at(page, 'cv0x0x0');
-    await dragFrom(await bi(48), { x: g0.x, y: g0.y + 10 });
+    await dragFrom(await bi(48), { x: g0.x - 2, y: g0.y + 10 });
     e = await ed(page);
-    ok(e.src.voice.startsWith('Gh Cq') || e.src.voice.startsWith('Gh C'), `${dev}: a half dropped on a note: its length (${e.src.voice.slice(0, 14)})`);
+    ok(/^Gh Ge Ch Eq/.test(e.src.voice), `${dev}: a half dropped on a note: put in before it, the rest moved right (${e.src.voice.slice(0, 18)})`);
+    await page.click('.se button[aria-label="Undo"]');
     await settle(page);
-    const r7 = await at(page, 'cv7x0x0') || await at(page, 'cv6x0x0');
-    const nn = (e.src.voice.match(/[A-G]/g) || []).length;
-    await dragFrom(await bi(24), { x: r7.x, y: r7.y + 10 });
-    e = await ed(page);
-    ok((e.src.voice.match(/[A-G]/g) || []).length === nn + 1, `${dev}: a quarter dropped on a rest: a note (${e.src.voice.slice(0, 30)})`);
-    await page.click('.se button[aria-label="Undo"]'); await page.click('.se button[aria-label="Undo"]');
+    const r5 = await at(page, 'cv5x0x0');
+    await dragFrom(await bi(24), { x: r5.x, y: r5.y + 10 });
+    ok(/^[A-G]q? x x x/.test((await ed(page)).src.voice.split('|')[1].trim()) && (await ed(page)).src.voice.startsWith('Ge Ch Eq xe |'), `${dev}: a quarter on the background: written over it, nothing moved (${(await ed(page)).src.voice.split('|')[1]})`);
+    await page.click('.se button[aria-label="Undo"]');
     await page.click('.se .bankb');
     await settle(page);
   }
-  // a word on the first note, Enter → the next note
-  await page.fill('.se .word', 'A-');
-  await page.press('.se .word', 'Enter');
+  const bar2 = async () => (await ed(page)).src.voice.split('|')[1].trim();
+  // a long press: Copy · Cut · Delete · Paste
+  const longPress = async (pt) => { await page.mouse.move(pt.x, pt.y); await page.mouse.down(); await page.waitForTimeout(650); await page.mouse.up(); await page.waitForTimeout(150); };
+  const menuItems = () => page.$$eval('.se-menu:not([hidden]) button', (bs) => bs.map((b) => b.textContent));
+  await longPress(await at(page, 'cv1x0x0'));
+  ok((await menuItems()).join() === 'Copy,Cut,Delete', `${dev}: a long press on a note: Copy, Cut, Delete (${await menuItems()})`);
+  await page.click('.se-menu button.del'); await page.waitForTimeout(150);
+  ok((await ed(page)).src.voice.match(/^Ge E5?q x/), `${dev}: deleted: the notes after it close up (${(await ed(page)).src.voice.slice(0, 14)})`);
+  await page.click('.se button[aria-label="Undo"]'); await settle(page);
+  await longPress(await at(page, 'cv0x0x0'));
+  await page.click('.se-menu button:text("Copy")'); await page.waitForTimeout(100);
+  await longPress(await at(page, 'cv5x0x0'));
+  const pm = await menuItems();
+  ok(pm.join() === 'Paste', `${dev}: a long press on the background: Paste (${pm})`);
+  if (pm.includes('Paste')) await page.click('.se-menu button:text("Paste")');
+  await page.waitForTimeout(150);
+  ok(/^G4?e?\s/.test(await bar2()), `${dev}: pasted where it was held (${await bar2()})`);
+  await page.click('.se button[aria-label="Undo"]'); await settle(page);
+  // a stretch: dragged across the notes from the paper beside them, then dragged into the bin
+  {
+    const a = await at(page, 'cv0x0x0'), c = await at(page, 'cv2x0x0');
+    const top = await page.evaluate(() => { const st = document.querySelector('#stage g.staff'); const ys = [...st.children].filter((c) => c.tagName === 'path').map((c) => c.getBoundingClientRect().top); return { y: Math.min(...ys), sp: (Math.max(...ys) - Math.min(...ys)) / 4 }; });
+    const y0 = top.y - top.sp * 3.5;
+    await page.mouse.move(a.x - 4, y0); await page.mouse.down();
+    for (let k = 1; k <= 8; k++) { await page.mouse.move(a.x - 4 + (c.x + 4 - a.x + 4) * k / 8, y0); await page.waitForTimeout(16); }
+    await page.mouse.up(); await page.waitForTimeout(200);
+    const s1 = (await ed(page)).sel;
+    ok(s1 && s1.i === 0 && s1.j === 2, `${dev}: a stretch picked by dragging across it (${JSON.stringify(s1)})`);
+    const m = await at(page, 'cv1x0x0');
+    await page.mouse.move(m.x, m.y); await page.mouse.down();
+    await page.mouse.move(m.x + 20, m.y); await page.waitForTimeout(50);
+    const binAt = await page.$eval('.se-bin', (b) => { const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, shown: !b.hidden }; });
+    for (let k = 1; k <= 10; k++) { await page.mouse.move(m.x + 20 + (binAt.x - m.x - 20) * k / 10, m.y + (binAt.y - m.y) * k / 10); await page.waitForTimeout(16); }
+    const over = await page.$eval('.se-bin', (b) => b.hasAttribute('data-over'));
+    await page.mouse.up(); await page.waitForTimeout(150);
+    ok(binAt.shown && over && (await ed(page)).src.voice.startsWith('x x x x |'), `${dev}: dragged into the bin: gone (${(await ed(page)).src.voice.slice(0, 14)})`);
+    await page.click('.se button[aria-label="Undo"]'); await settle(page);
+  }
+  // a word on the first note, typed on the score; Enter → the next sung note
+  p = await at(page, 'cv0x0x0'); await page.mouse.click(p.x, p.y); await page.waitForTimeout(200);
+  const wf = await page.$eval('.se-word', (w) => { const r = w.getBoundingClientRect(); return { shown: !w.hidden, y: r.top }; });
+  ok(wf.shown && wf.y > p.y, `${dev}: the word's field on the score, under its note`);
+  await page.fill('.se-word', 'A-');
+  await page.press('.se-word', 'Enter');
   await page.keyboard.type('men');
   e = await ed(page);
-  ok(e.src.lyrics === 'A-men' && e.sel.i === 2, `${dev}: words typed note by note (${e.src.lyrics})`);
+  ok(e.src.lyrics === 'A-men' && e.sel.i === 1, `${dev}: words typed note by note (${e.src.lyrics})`);
   await settle(page);
   // a drag up on the selected note: a step
-  p = await at(page, 'cv2x0x0');
+  p = await at(page, 'cv1x0x0');
   await page.mouse.move(p.x, p.y); await page.mouse.down(); await page.waitForTimeout(80);
   { const sp2 = await page.evaluate(() => { const st = document.querySelector('#stage g.staff'); const ys = [...st.children].filter((c) => c.tagName === 'path').map((c) => { const r = c.getBoundingClientRect(); return r.top + r.height / 2; }); return (Math.max(...ys) - Math.min(...ys)) / 8; });
     for (const dy of [8, 16, 24, 16, sp2]) { await page.mouse.move(p.x, p.y - dy); await page.waitForTimeout(16); } }
   await page.mouse.up(); await page.waitForTimeout(150);
   e = await ed(page);
-  ok(/^Ge r D5h/.test(e.src.voice) && e.sel?.i === 2, `${dev}: a drag up moves it a step (${e.src.voice.slice(0, 12)})`);
+  ok(/^Ge D5h/.test(e.src.voice) && e.sel?.i === 1 && e.src.lyrics === 'A-men', `${dev}: a drag up moves it a step, its word kept (${e.src.voice.slice(0, 12)})`);
   await settle(page);
   // the selected one tapped again: let go; the paper too
-  p = await at(page, 'cv2x0x0'); await page.mouse.click(p.x, p.y); await page.waitForTimeout(200);
+  p = await at(page, 'cv1x0x0'); await page.mouse.click(p.x, p.y); await page.waitForTimeout(200);
   { const q = await ed(page); ok(q.sel === null, `${dev}: the selected note tapped again lets it go (${JSON.stringify(q.sel)} ${q.src.voice.slice(0, 14)})`); }
   p = await at(page, 'cv0x0x0'); await page.mouse.click(p.x, p.y); await page.waitForTimeout(150);
   const paper = await page.evaluate(() => { const r = document.getElementById('stage').getBoundingClientRect(); return { x: r.left + 12, y: r.bottom - 12 }; });
   await page.mouse.click(paper.x, paper.y); await page.waitForTimeout(150);
   ok((await ed(page)).sel === null, `${dev}: a tap on the paper lets it go`);
   const k = await SH.kbKey(page, 60); await page.mouse.click(k.x, k.y); await page.waitForTimeout(100);
-  ok((await ed(page)).src.voice.startsWith('Ge r D5h'), `${dev}: a key with nothing selected only plays`);
+  ok((await ed(page)).src.voice.startsWith('Ge D5h'), `${dev}: a key with nothing selected only plays`);
   // the song's name, and a chord in the right hand
   await page.click('.se button[aria-label^="Song"]');
   await page.fill('.se-float .title', 'Little tune');
@@ -180,7 +222,7 @@ async function run(dev, phone) {
     const sc = s && M.parseMusicXml(s.xml, 'x');
     return { e, src: s && Cm.readSource(s.xml), sing: sc && { n: sc.notes.length, words: sc.notes.filter((n) => Object.values(n.verses || {}).length).length } };
   });
-  ok(saved.e?.c === 1 && saved.src?.voice?.startsWith('Ge r D5h'), `${dev}: saved into the song, its text kept`);
+  ok(saved.e?.c === 1 && saved.src?.voice?.startsWith('Ge D5h'), `${dev}: saved into the song, its text kept`);
   ok(saved.sing?.n >= 2 && saved.sing.words >= 2, `${dev}: Sing reads its melody and words (${JSON.stringify(saved.sing)})`);
   const h = await page.evaluate(() => document.querySelector('.se').getBoundingClientRect().height / innerHeight);
   ok(h < (phone ? 0.2 : 0.12), `${dev}: the editor takes ${Math.round(h * 100)}% of the height`);

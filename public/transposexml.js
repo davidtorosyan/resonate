@@ -13,7 +13,7 @@
 //   keyFor(old, s) → Sing's key after the Score picked s: the singer's octave kept (−12 then +2 → −10),
 //     a split stays a split in that key
 
-import { transposeKey } from "./music.js?v=165";
+import { transposeKey } from "./music.js?v=166";
 
 const LETTERS = "CDEFGAB";
 const PC = [0, 2, 4, 5, 7, 9, 11];
