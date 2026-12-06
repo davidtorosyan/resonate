@@ -194,6 +194,58 @@ async function run(dev, phone) {
     { const paper = await page.evaluate(() => { const r = document.getElementById('stage').getBoundingClientRect(); return { x: r.left + 12, y: r.bottom - 12 }; }); await page.mouse.click(paper.x, paper.y); await page.waitForTimeout(150); }
     ok((await ed(page)).src.voice === v0 && !(await ed(page)).sel, `${dev}: back as it was`);
   }
+  // (v169) the bin takes a note being brought in (not added); Rest a toggle; a half between two quarters
+  {
+    const v0 = (await ed(page)).src.voice;
+    const paperClick = async () => { const paper = await page.evaluate(() => { const r = document.getElementById('stage').getBoundingClientRect(); return { x: r.left + 12, y: r.bottom - 12 }; }); await page.mouse.click(paper.x, paper.y); await page.waitForTimeout(150); };
+    const center = (sel) => page.$eval(sel, (b) => { const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+    const drag = async (from, to) => { await page.mouse.move(from.x, from.y); await page.mouse.down(); for (let k = 1; k <= 12; k++) { await page.mouse.move(from.x + (to.x - from.x) * k / 12, from.y + (to.y - from.y) * k / 12); await page.waitForTimeout(20); } await page.waitForTimeout(150); const binOver = await page.$eval('.se-bin', (b) => !b.hidden && b.hasAttribute('data-over')); await page.mouse.up(); await page.waitForTimeout(300); return binOver; };
+    await paperClick();
+    await page.click('.se .bankb'); await page.waitForTimeout(150);
+    // (the bin is drawn only while dragging: find it mid-drag)
+    const q = await center('.se-float.bank .bi[data-d="24"]');
+    await page.mouse.move(q.x, q.y); await page.mouse.down(); await page.mouse.move(q.x + 20, q.y + 40); await page.waitForTimeout(100);
+    const binAt = await center('.se-bin');
+    for (let k = 1; k <= 10; k++) { await page.mouse.move(q.x + 20 + (binAt.x - q.x - 20) * k / 10, q.y + 40 + (binAt.y - q.y - 40) * k / 10); await page.waitForTimeout(20); }
+    await page.waitForTimeout(150);
+    const over = await page.$eval('.se-bin', (b) => b.hasAttribute('data-over'));
+    await page.mouse.up(); await page.waitForTimeout(300);
+    ok(over && (await ed(page)).src.voice === v0, `${dev}: a note dragged from the lengths into the bin isn't added`);
+    // Rest: on → the lengths show rests and the selected note becomes one; off → the note it was
+    const e3 = await at(page, 'cv2x0x0'); await page.mouse.click(e3.x, e3.y); await page.waitForTimeout(200);
+    const icon0 = await page.$eval('.se-float.bank .bi[data-d="24"]', (b) => b.innerHTML);
+    await page.click('.se-float.bank .rt'); await settle(page);
+    const icon1 = await page.$eval('.se-float.bank .bi[data-d="24"]', (b) => b.innerHTML);
+    const vr = (await ed(page)).src.voice;
+    ok(icon0 !== icon1 && /^Ge Ch rq?( |$)/.test(vr), `${dev}: Rest on: the lengths show rests, the note is a rest (${vr.slice(0, 12)})`);
+    await page.click('.se-float.bank .rt'); await settle(page);
+    ok((await ed(page)).src.voice === v0 && (await page.$eval('.se-float.bank .bi[data-d="24"]', (b) => b.innerHTML)) === icon0, `${dev}: Rest off: the note it was (${(await ed(page)).src.voice.slice(0, 12)})`);
+    // Rest on: a length dragged in is a rest that long
+    await paperClick();
+    await page.click('.se-float.bank .rt');
+    const r5 = await at(page, 'cv5x0x0');
+    await drag(await center('.se-float.bank .bi[data-d="48"]'), { x: r5.x, y: r5.y + 10 });
+    const b2 = (await ed(page)).src.voice.split('|')[1].trim();
+    ok(/^rh/.test(b2), `${dev}: Rest on: a half dragged in is a half rest (${b2})`);
+    await page.click('.se button[aria-label="Undo"]'); await settle(page);
+    await page.click('.se-float.bank .rt'); await page.waitForTimeout(150);
+    // a half dropped between two quarters goes between them
+    await paperClick();
+    const g = await at(page, 'cv0x0x0'); await page.mouse.click(g.x, g.y); await page.waitForTimeout(150);
+    await page.click('.se-float.bank .bi[data-d="24"]'); await settle(page);
+    await paperClick();
+    const c = await at(page, 'cv1x0x0'); await page.mouse.click(c.x, c.y); await page.waitForTimeout(150);
+    await page.click('.se-float.bank .bi[data-d="24"]'); await settle(page);
+    await paperClick();
+    const vq = (await ed(page)).src.voice;
+    const g1 = await at(page, 'cv0x0x0'), c1 = await at(page, 'cv1x0x0');
+    await drag(await center('.se-float.bank .bi[data-d="48"]'), { x: (g1.x + c1.x) / 2 + (c1.x - g1.x) * 0.15, y: g1.y + 10 });
+    const vs = (await ed(page)).src.voice;
+    ok(/^Gq? Cq? /.test(vq) && /^Gq? [A-G][0-9]?h Cq /.test(vs), `${dev}: a half dropped between two quarters goes between them (${vq.slice(0, 10)} → ${vs.slice(0, 14)})`);
+    await page.click('.se button[aria-label="Undo"]'); await page.click('.se button[aria-label="Undo"]'); await page.click('.se button[aria-label="Undo"]');
+    await page.click('.se .bankb'); await settle(page); await paperClick();
+    ok((await ed(page)).src.voice === v0, `${dev}: back as it was (${(await ed(page)).src.voice.slice(0, 12)})`);
+  }
   // a long press: Copy · Cut · Delete · Paste
   const longPress = async (pt) => { await page.mouse.move(pt.x, pt.y); await page.mouse.down(); await page.waitForTimeout(650); await page.mouse.up(); await page.waitForTimeout(150); };
   const menuItems = () => page.$$eval('.se-menu:not([hidden]) button', (bs) => bs.map((b) => b.textContent));

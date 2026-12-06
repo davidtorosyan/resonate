@@ -218,11 +218,11 @@ export function decorate(pageEl, facts = new Map(), opts = {}) {
       t.appendChild(s);
     }
     g.appendChild(t);
-    // (v166) how long it is, in beats of a quarter — under the pill, once a chord (its lowest head)
+    // (v166) how long it is, in beats of a quarter — centred under the pill (v169: to its right it read as the next note's), once a chord (its lowest head)
     const bt = beatsText(it.fact);
     if (bt && !it.chordLow) {
       const b = el("text", {
-        class: "nd", x: f1(R + ph * 0.04), y: f1(cy + ph * 1.05), "font-size": f1(ph * 0.8), "font-weight": "700",
+        class: "nd", x: f1((L + R) / 2), y: f1(cy + ph * 1.25), "text-anchor": "middle", "font-size": f1(ph * 0.75), "font-weight": "700",
         "font-family": FONT, fill: INK, stroke: PAPER, "stroke-width": f1(ph * 0.14), "paint-order": "stroke",
       });
       b.textContent = bt;
