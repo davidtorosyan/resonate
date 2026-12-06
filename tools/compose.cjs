@@ -19,6 +19,8 @@ const at = (page, id) => page.evaluate((id) => {
 const ed = (page) => page.evaluate(() => { const e = window.resonatePlay.editor(); return e && { sel: e.selected(), src: e.src() }; });
 const settle = (page) => page.waitForTimeout(1400);
 
+// the voice's first bar as drawn: note names (pname + oct) and r for rests
+const drawn = (page) => page.evaluate(() => { const st = document.querySelector('#stage g.measure g.staff'); return [...st.querySelectorAll('g.note, g.rest, g.mRest')].map((n) => n.classList.contains('note') ? (n.getAttribute('data-pname') || '?') + (n.getAttribute('data-oct') || '') : 'r'); });
 async function run(dev, phone) {
   const b = await chromium.launch();
   const ctx = await b.newContext({ ...devices[dev], deviceScaleFactor: 1 });
@@ -83,8 +85,9 @@ async function run(dev, phone) {
     await page.mouse.move(P.x, P.y); await page.mouse.down();
     // (up past the axis lock, a sideways wobble that changes nothing, back down to a step)
     for (const [dx, dy] of [[0, 4], [1, 9], [14, 12], [10, sp * 1.5], [0, sp / 2]]) { await page.mouse.move(P.x + dx, P.y - dy); await page.waitForTimeout(16); }
-    const mid = await page.evaluate(() => ({ ticks: document.querySelectorAll('.se-ov .tick').length, ghost: document.querySelectorAll('.se-ov .ghost').length, bands: document.querySelectorAll('.se-ov .band.new').length, strip: document.querySelectorAll('.se-ov .strip').length, lab: document.querySelector('.se-ov .lab')?.textContent }));
-    ok(mid.ticks >= 5 && mid.ghost === 1 && mid.bands === 1 && !mid.strip && mid.lab === 'A4', `${dev}: while dragging — the grid, the note where it lands, the bar as it would be (${JSON.stringify(mid)})`);
+    await page.waitForTimeout(500);
+    const mid = { drawn: await drawn(page), lab: await page.evaluate(() => document.querySelector('.se-ov .lab')?.textContent), saved: (await ed(page)).src.voice.slice(0, 6) };
+    ok(mid.drawn[0] === 'a4' && mid.lab === 'A4' && !mid.saved.startsWith('A'), `${dev}: while dragging — the music drawn as it would be, nothing kept yet (${JSON.stringify(mid)})`);
     await page.mouse.up(); await page.waitForTimeout(150);
     e = await ed(page);
     ok(e.src.voice.startsWith('Ae r C'), `${dev}: dropped a step higher (${e.src.voice.slice(0, 12)})`);
@@ -94,8 +97,9 @@ async function run(dev, phone) {
     await page.mouse.move(P2.x, P2.y); await page.mouse.down();
     const tx = n1.x - n0.x;
     for (let k = 1; k <= 8; k++) { await page.mouse.move(P2.x + tx * k / 8, P2.y + (k > 5 ? 30 : 0)); await page.waitForTimeout(16); }
-    const cut = await page.evaluate(() => ({ lab: document.querySelector('.se-ov .lab')?.textContent, newb: document.querySelectorAll('.se-ov .band.new').length, gone: document.querySelectorAll('#stage .se-gone').length }));
-    ok(cut.newb === 1 && cut.gone >= 1 && cut.lab === 'A4', `${dev}: the split shown before letting go (${JSON.stringify(cut)})`);
+    await page.waitForTimeout(500);
+    const cut = { drawn: await drawn(page), lab: await page.evaluate(() => document.querySelector('.se-ov .lab')?.textContent) };
+    ok(cut.drawn[0] === 'r' && cut.drawn.includes('a4') && cut.lab === 'A4', `${dev}: the result drawn before letting go (${JSON.stringify(cut)})`);
     await page.mouse.up(); await page.waitForTimeout(150);
     e = await ed(page);
     ok(/^r/.test(e.src.voice) && /A/.test(e.src.voice.split('|')[0]), `${dev}: moved later: what it lands on gives way (${e.src.voice.slice(0, 16)})`);
@@ -104,6 +108,11 @@ async function run(dev, phone) {
     await settle(page);
     e = await ed(page);
     ok(e.src.voice.startsWith('Ge r Ch E'), `${dev}: undone (${e.src.voice.slice(0, 12)})`);
+    await page.click('.se button[aria-label="Redo"]'); await settle(page);
+    const re = (await ed(page)).src.voice;
+    ok(re.startsWith('Ae r C'), `${dev}: redone (${re.slice(0, 12)})`);
+    await page.click('.se button[aria-label="Undo"]'); await settle(page);
+    ok(!(await page.$$eval('.se button', (bs) => bs.some((b) => /^\+ (Voice|R\.H\.|L\.H\.)/.test(b.textContent)))), `${dev}: no + Voice / + R.H. / + L.H.`);
     // the bank: a half dragged over the eighth G (a note): its length; a quarter onto the last rest of bar 2: a note
     await page.click('.se .bankb');
     const bi = async (d) => page.$eval(`.se-float.bank .bi[data-d="${d}"]`, (b) => { const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });

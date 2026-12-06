@@ -24,14 +24,15 @@
 import {
   parseLyrics, lyricsText, partEvents, partText, totalOf, setLength, padParts, dropBar, syllableIndex, timeOf,
   spell, stepTo, posOf, pitchOfStep, durLetter, START_OCTAVE, placeEvent, eventAt, onsetOf,
-} from "./composer.js?v=164";
+} from "./composer.js?v=165";
 
 const PARTS = [["voice", "Voice"], ["rh", "R.H."], ["lh", "L.H."]];
-const PART_LONG = { voice: "Voice", rh: "Right hand", lh: "Left hand" };
 // lengths offered, longest first (divisions: a quarter is 24)
 const LENS = [[96, "Whole"], [72, "Dotted half"], [48, "Half"], [36, "Dotted quarter"], [24, "Quarter"], [18, "Dotted 8th"], [12, "8th"], [6, "16th"]];
 const PLAIN = [96, 48, 24, 12, 6];
 // a length as the note's shape (SVG, currentColor)
+// a circular arrow, anticlockwise (undo); mirrored for redo
+const ARROW = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>';
 function noteIcon(d) {
   const dotted = d === 72 || d === 36 || d === 18, base = dotted ? (d * 2) / 3 : d;
   const hollow = base >= 48, stem = base < 96, flags = base === 12 ? 1 : base <= 6 ? 2 : 0;
@@ -116,23 +117,17 @@ select.chip { touch-action: manipulation; text-align: center; padding: 0 6px; }
 @media (max-width: 499px) {
   .se { gap: 5px; padding-top: 5px; padding-bottom: 5px; }
   .se .row, .se .panel { gap: 5px; }
-  .se button { min-width: 38px; padding: 0 6px; }
+  .se button { min-width: 36px; padding: 0 5px; }
+  .se .row { gap: 4px; }
+  .se button.round { width: 36px; height: 36px; min-height: 36px; }
+  .se .row > .word { min-width: 1.5rem; }
   .se .chip { min-width: 54px; }
   .se .part { display: none; }
 }
+.se button.round { border-radius: 50%; width: 40px; height: 40px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
+.se button.round svg { width: 22px; height: 22px; }
 .se .bankb { display: inline-flex; align-items: center; gap: 0; padding: 0 6px; }
 .se-ov { position: fixed; left: 0; top: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 70; overflow: visible; }
-.se-ov .tick { stroke: rgba(94,47,184,0.22); stroke-width: 1; }
-.se-ov .tick.beat { stroke: rgba(94,47,184,0.5); stroke-width: 1.5; }
-.se-ov .band { stroke-width: 1.4; }
-.se-ov .band.new { fill: rgba(255,122,26,0.22); stroke: #ff7a1a; }
-.se-ov .band.note { fill: rgba(107,75,176,0.18); stroke: #6b4bb0; }
-.se-ov .band.rest { fill: rgba(255,255,255,0.25); stroke: rgba(94,47,184,0.65); stroke-dasharray: 4 3; }
-.se-ov .ico { color: #5e2fb8; }
-.se-ov .ico.new { color: #e2600a; }
-.se-ov .ghost { fill: #ff7a1a; stroke: #ff7a1a; stroke-width: 1.5; opacity: 0.9; }
-.se-ov .ghost.hollow { fill: rgba(255,255,255,0.6); stroke-width: 2.2; }
-.se-ov .ledger { stroke: #ff7a1a; stroke-width: 1.4; }
 .se-ov .lab { fill: #e2600a; font: 600 13px system-ui, sans-serif; text-anchor: middle; paint-order: stroke; stroke: #fff; stroke-width: 3px; }
 .se-ov .stick { stroke: rgba(255,122,26,0.6); stroke-width: 2; stroke-dasharray: 4 3; }
 .se-ov .grip { fill: rgba(255,122,26,0.25); stroke: #ff7a1a; stroke-width: 2; }
@@ -151,10 +146,10 @@ select.chip { touch-action: manipulation; text-align: center; padding: 0 6px; }
 const el = (tag, props = {}, kids = []) => { const e = document.createElement(tag); Object.assign(e, props); for (const k of kids) e.append(k); return e; };
 const btn = (text, title, on) => { const b = el("button", { type: "button", textContent: text, title }); b.setAttribute("aria-label", title); if (on) b.addEventListener("click", on); return b; };
 
-export function mountEditor(after, { src: src0, onChange, onDone }) {
+export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
   if (!document.getElementById("se-style")) document.head.append(el("style", { id: "se-style", textContent: CSS }));
   const src = { title: "", tempo: 90, time: "4/4", fifths: 0, mode: "major", voice: "", lyrics: "", rh: "", lh: "", ...src0 };
-  const E = { sel: null, built: null, last: null, undo: [], panel: null, text: false, tab: "voice" };
+  const E = { sel: null, built: null, last: null, undo: [], redo: [], panel: null, text: false, tab: "voice" };
   const root = el("section", { className: "se" });
   root.setAttribute("aria-label", "Edit the song");
 
@@ -167,8 +162,12 @@ export function mountEditor(after, { src: src0, onChange, onDone }) {
   word.setAttribute("aria-label", "The word sung on this note");
   word.setAttribute("autocapitalize", "off");
   word.setAttribute("autocorrect", "off");
-  const starts = el("span", { className: "row" }, PARTS.map(([p, l]) => btn("+ " + l, `Write the ${PART_LONG[p].toLowerCase()}`, () => startIn(p))));
-  const undoB = btn("↶", "Undo", () => undo());
+  // undo / redo: round buttons with circular arrows
+  const undoB = btn("", "Undo", () => undo());
+  const redoB = btn("", "Redo", () => redo());
+  undoB.className = redoB.className = "round";
+  undoB.innerHTML = ARROW;
+  redoB.innerHTML = ARROW.replace("<svg", '<svg style="transform: scaleX(-1)"');
   // the bank: note lengths to drag onto the music (a tap: the selected one takes it)
   const bankB = btn("", "Note lengths", () => toggle("bank"));
   bankB.innerHTML = noteIcon(24) + noteIcon(12);
@@ -186,7 +185,7 @@ export function mountEditor(after, { src: src0, onChange, onDone }) {
   const done = btn("Done", "Done editing", () => onDone?.());
   done.className = "done";
   const selBits = [partL, octDn, octUp, tieB, word];
-  const row = el("div", { className: "row" }, [...selBits, starts, el("span", { className: "sp" }), bankB, undoB, moreB, done]);
+  const row = el("div", { className: "row" }, [...selBits, el("span", { className: "sp" }), bankB, undoB, redoB, moreB, done]);
   root.append(row);
 
   // --- panels -----------------------------------------------------------------------------------
@@ -244,10 +243,14 @@ export function mountEditor(after, { src: src0, onChange, onDone }) {
   const all = () => ({ voice: evsOf("voice"), rh: evsOf("rh"), lh: evsOf("lh") });
   const bars = (P) => Math.ceil(Math.max(...Object.values(P).map(totalOf)) / T().len);
   const cur = () => (E.sel ? evsOf(E.sel.part)[E.sel.i] || null : null);
-  function snap() { E.undo.push(JSON.stringify({ src, sel: E.sel })); if (E.undo.length > 100) E.undo.shift(); }
-  function undo() {
-    const s = E.undo.pop();
+  const state = () => JSON.stringify({ src, sel: E.sel });
+  function snap() { E.undo.push(state()); if (E.undo.length > 100) E.undo.shift(); E.redo = []; }
+  function undo() { back(E.undo, E.redo); }
+  function redo() { back(E.redo, E.undo); }
+  function back(from, to) {
+    const s = from.pop();
     if (!s) return;
+    to.push(state());
     const o = JSON.parse(s);
     Object.assign(src, o.src);
     E.sel = o.sel;
@@ -285,11 +288,6 @@ export function mountEditor(after, { src: src0, onChange, onDone }) {
     E.last = null;
     if (E.sel) E.tab = part;
     show();
-  }
-  function startIn(p) {
-    const at = () => evsOf(p).findLastIndex((e) => e.kind === "note") + 1;
-    if (at() >= evsOf(p).length) apply((P) => padParts(P, T().len, T().beat, bars(P) + 1));
-    select(p, at());
   }
   // the next / previous sung note of the voice (for its word)
   function nextSung(d) {
@@ -538,11 +536,30 @@ export function mountEditor(after, { src: src0, onChange, onDone }) {
     }
     D.plan = planAt(x, y);
     drawDrag();
+    preview();
+  }
+  // the music itself, drawn as it would be if let go now (not kept: the caller draws, nothing saved)
+  function preview() {
+    const P = D.plan;
+    const key = P.S && P.op && !P.same ? JSON.stringify([P.part, P.t, P.d, P.notes?.map(nameOf), P.rest, P.onNote]) : "";
+    if (key === D.pkey) return;
+    D.pkey = key;
+    if (!key) { if (D.shown) { D.shown = false; onPreview?.(null); } return; }
+    const A = all();
+    P.op(A[P.part]);
+    padParts(A, T().len, T().beat, 1);
+    const out = { ...src };
+    for (const p of ["voice", "rh", "lh"]) out[p] = partText(A[p], opts(p), T().len);
+    D.shown = true;
+    onPreview?.(out);
   }
   function endDrag(commit) {
     if (!D) return;
     const plan = D.plan, d = D;
     D = null;
+    const willCommit = commit && plan?.op && !plan.same;
+    // (a preview shown and nothing kept: the music as it is again)
+    if (d.shown && !willCommit) onPreview?.(null);
     delete root.dataset.drag;
     delete floats.dataset.drag;
     ov.replaceChildren();
@@ -581,52 +598,13 @@ export function mountEditor(after, { src: src0, onChange, onDone }) {
       ov.replaceChildren(...kids);
       return;
     }
-    const { S, B } = P, len = T().len, beat = T().beat, a = B.bar * len, b = a + len, sp = S.sp;
-    // the bar's grid of time through its staff (beats stronger)
-    const g = gridOf(P.d || beat);
-    for (let t = a; t <= b; t += g) {
-      const x = xAt(B, t), strong = (t - a) % beat === 0;
-      kids.push(svg("line", { x1: x, y1: S.top - sp * 0.6, x2: x, y2: S.bottom + sp * 0.6, class: strong ? "tick beat" : "tick" }));
-    }
-    // the bar as it would be, on the staff itself: the note placed (orange), what it cuts (purple),
-    // the rests it leaves (dashed) — each band with its length's shape under the staff (v163)
-    const evs = evsOf(P.part), cl = evs.map((e) => ({ ...e, notes: e.notes.map((n) => ({ ...n })) }));
-    const before = cl.slice();
-    let placed = -1;
-    if (P.op && !P.same) placed = P.op(cl);
-    else placed = P.onNote || D.kind === "move" ? eventAt(cl, P.t) : -1;
-    const y1 = S.top - sp * 0.9, y2 = S.bottom + sp * 0.9, ih = Math.max(14, sp * 2.2);
-    let t = 0;
-    cl.forEach((e, k) => {
-      const ea = t, eb = t + e.dur;
-      t = eb;
-      if (eb <= a || ea >= b) return;
-      const kept = before.includes(e);
-      if (kept && k !== placed) return; // (unchanged: drawn as it is)
-      const x1 = xAt(B, Math.max(ea, a)) - sp * 0.6, x2 = (eb >= b ? xAt(B, b) + sp * 0.3 : xAt(B, eb) - sp * 0.6);
-      const cls = k === placed ? "band new" : e.kind === "note" ? "band note" : "band rest";
-      kids.push(svg("rect", { x: x1, y: y1, width: Math.max(4, x2 - x1), height: y2 - y1, rx: 4, class: cls }));
-      const gi = svg("g", { class: k === placed ? "ico new" : "ico", transform: `translate(${x1 + 2} ${y2 + 2})` });
-      gi.innerHTML = (e.kind === "note" ? noteIcon(e.dur) : restIcon()).replace('class="ni"', `width="${ih * 20 / 28}" height="${ih}"`);
-      kids.push(gi);
-    });
-    // what the drop replaces: dimmed on the music
-    const gone = [];
-    evs.forEach((e, k) => { if (!cl.includes(before[k])) gone.push([P.part, k]); });
-    dim(P.same ? null : gone);
-    // the note where it lands
+    // (the music itself shows the result — drawn again by the caller, preview(); here only the name
+    // of what lands, at once, while that drawing comes)
+    dim(null);
+    const { S, B } = P, sp = S.sp;
     if (!P.rest && P.notes) {
-      const x = xAt(B, P.t), hollow = (P.d || 0) >= 48;
-      for (const n of P.notes) {
-        const y = yAt(S, posOf(n));
-        // (ledger lines it needs)
-        for (let q = posOf(n), top = clefTop(S.part), bot = top - 8; q > top + 1 || q < bot - 1; q += q > top ? -1 : 1) {
-          if ((top - q) % 2 === 0) { const ly = yAt(S, q); kids.push(svg("line", { x1: x - sp, y1: ly, x2: x + sp, y2: ly, class: "ledger" })); }
-        }
-        kids.push(svg("ellipse", { cx: x, cy: y, rx: sp * 0.62, ry: sp * 0.44, transform: `rotate(-20 ${x} ${y})`, class: hollow ? "ghost hollow" : "ghost" }));
-      }
-      const top = Math.min(...P.notes.map((n) => yAt(S, posOf(n))));
-      const lab = svg("text", { x, y: Math.min(top - sp * 1.2, y1 - 4), class: "lab" });
+      const x = xAt(B, P.t), top = Math.min(...P.notes.map((n) => yAt(S, posOf(n))));
+      const lab = svg("text", { x, y: Math.min(top - sp * 1.2, S.top - sp * 1.3), class: "lab" });
       lab.textContent = P.notes.map(nameOf).join(" ");
       kids.push(lab);
     }
@@ -711,7 +689,6 @@ export function mountEditor(after, { src: src0, onChange, onDone }) {
     if (E.sel && !e) E.sel = null;
     const on = !!E.sel;
     for (const b of selBits) b.hidden = !on;
-    starts.hidden = on;
     if (on) {
       const { part, i } = E.sel, evs = evsOf(part);
       partL.textContent = PARTS.find((p) => p[0] === part)[1];
@@ -732,6 +709,7 @@ export function mountEditor(after, { src: src0, onChange, onDone }) {
     bankB.setAttribute("aria-expanded", String(E.panel === "bank"));
     moreB.setAttribute("aria-expanded", String(E.panel === "more"));
     undoB.disabled = !E.undo.length;
+    redoB.disabled = !E.redo.length;
     showText();
     placeFloats();
     paintSel();
@@ -753,6 +731,7 @@ export function mountEditor(after, { src: src0, onChange, onDone }) {
   function paintSel(rootEl = document.getElementById("stage")) {
     for (const n of painted) n.classList.remove("se-sel");
     painted = [];
+    if (D) return; // (a drag's preview drawn: nothing there is the selection)
     if (!rootEl || !E.sel) { placePaddle(); return; }
     for (const id of idsOf(E.sel.part, E.sel.i)) {
       const n = byId(rootEl, id);
