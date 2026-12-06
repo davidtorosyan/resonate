@@ -25,7 +25,7 @@ import {
   parseLyrics, lyricsText, partEvents, partText, totalOf, setLength, padParts, dropBar, syllableIndex, timeOf,
   spell, stepTo, posOf, pitchOfStep, durLetter, START_OCTAVE, placeEvent, eventAt, onsetOf,
   insertAt, removeRange, resize, isFill, fillersOf,
-} from "./composer.js?v=176";
+} from "./composer.js?v=177";
 const PN = ["voice", "rh", "lh"];
 const CLIP = "resonate.compose.clip";
 const HOLD_MS = 500;
@@ -683,12 +683,34 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
   function geoOf(rootEl) {
     const len = T().len, on = {}, whole = {}, bars = new Map();
     for (const p of ["voice", "rh", "lh"]) { let t = 0; const ev = evsOf(p); whole[p] = ev.map((e) => e.kind === "rest" && e.dur >= len); on[p] = ev.map((e) => { const a = t; t += e.dur; return a; }); }
+    // (a staff with nothing of ours in it — a part's bar of padding drawn as a whole-bar rest: its bar from
+    // the measure's place among the measures drawn, its part from the staff's place in the measure — v177)
+    const meas = [...rootEl.querySelectorAll("g.measure")], known = { off: null, parts: [] };
+    for (const [mi, me] of meas.entries()) {
+      [...me.querySelectorAll(":scope > g.staff")].forEach((st, si) => {
+        for (const n of st.querySelectorAll("g.note[id], g.rest[id]")) {
+          const v = E.built?.ids.get(n.id);
+          if (!v || v.k < 0 || on[v.part][v.k] == null) continue;
+          known.off ??= Math.floor(on[v.part][v.k] / len) - mi;
+          known.parts[si] ??= v.part;
+          break;
+        }
+      });
+    }
     for (const st of rootEl.querySelectorAll("g.staff")) {
       let part = null, bar = null;
+      const me = st.closest("g.measure");
+      if (me && known.off != null) { bar = meas.indexOf(me) + known.off; part = known.parts[[...me.querySelectorAll(":scope > g.staff")].indexOf(st)] ?? null; }
       const pts = [];
       for (const n of st.querySelectorAll("g.note[id], g.rest[id], g.mRest[id]")) {
         const v = E.built?.ids.get(n.id);
-        if (!v || v.k < 0 || on[v.part][v.k] == null) continue;
+        if (!v || v.k < 0 || on[v.part][v.k] == null) {
+          // (a bar a part only has as padding — past its last note, another part going on: buildScore's
+          // "c<v|r|l>p<bar>x…" rests. Still a place a note can be dragged to — v177)
+          const m = /^c([vrl])p(\d+)x/.exec(n.id);
+          if (m) { part = { v: "voice", r: "rh", l: "lh" }[m[1]]; bar ??= +m[2]; }
+          continue;
+        }
         part = v.part;
         const t = on[v.part][v.k];
         bar ??= Math.floor(t / len);
@@ -827,7 +849,6 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
     if (D.kind === "move" && !free) {
       if (D.home === undefined) D.home = staffAt(D.geo, D.x0 + D.off.x, D.y0 + D.off.y, D.part);
       const there = staffAt(D.geo, x + D.off.x, y + D.off.y, D.part);
-      D.dbg = { y: y + D.off.y, x: x + D.off.x, there: there && { top: there.top, bar: there.bar, left: there.left }, staves: D.geo.all.filter((S) => S.part === D.part).map((S) => [S.bar, Math.round(S.top), Math.round(S.left), Math.round(S.right)]) };
       if (there && D.home && there.top !== D.home.top && (y + D.off.y < D.home.top - D.home.sp * 3 || y + D.off.y > D.home.bottom + D.home.sp * 3)) free = true;
     }
     if (D.kind === "move" && !free) { if (D.axis !== "x") x = D.x0; if (D.axis !== "y") y = D.y0; }
@@ -929,7 +950,7 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
   function endDrag(commit) {
     if (!D) return;
     const plan = D.plan, d = D;
-    lastDrag = { dbg: d.dbg, kind: d.kind, axis: d.axis, home: d.home ? { top: d.home.top, bar: d.home.B?.bar } : d.home, commit: !!commit, plan: plan ? { sig: plan.sig, same: !!plan.same, op: !!plan.op, bar: plan.B?.bar, top: plan.S?.top, bin: !!plan.bin } : null };
+    lastDrag = { kind: d.kind, axis: d.axis, home: d.home ? { top: d.home.top, bar: d.home.B?.bar } : d.home, commit: !!commit, plan: plan ? { sig: plan.sig, same: !!plan.same, op: !!plan.op, bar: plan.B?.bar, top: plan.S?.top, bin: !!plan.bin } : null };
     D = null;
     const willCommit = commit && plan?.op && !plan.same;
     // (a preview shown and nothing kept: the music as it is again)
@@ -1286,7 +1307,9 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
     const lines = st ? [...st.children].filter((c) => c.tagName === "path").map((c) => c.getBoundingClientRect()).filter((r) => r.width > 20) : [];
     const sp = lines.length >= 5 ? (Math.max(...lines.map((r) => r.top)) - Math.min(...lines.map((r) => r.top))) / 4 : 10;
     const bottom = Math.max(head.bottom, ...lines.map((r) => r.bottom));
-    const x = head.left + head.width / 2, y = v && v.height ? v.top + v.height / 2 : bottom + sp * 2.2;
+    // (never over the note itself or its staff: zoomed out, the words sit close under the staff and the
+    // field covered the head — a press there to drag the note went into the field, v177)
+    const x = head.left + head.width / 2, y = Math.max(v && v.height ? v.top + v.height / 2 : bottom + sp * 2.2, bottom + 4 + 15);
     if (!head.width || y < 0 || y > innerHeight - 40) { word.hidden = true; return; }
     word.hidden = false;
     word.style.transform = `translate(${Math.round(x)}px, ${Math.round(y - 15)}px)`;
