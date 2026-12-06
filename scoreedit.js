@@ -25,7 +25,7 @@ import {
   parseLyrics, lyricsText, partEvents, partText, totalOf, setLength, padParts, dropBar, syllableIndex, timeOf,
   spell, stepTo, posOf, pitchOfStep, durLetter, START_OCTAVE, placeEvent, eventAt, onsetOf,
   insertAt, removeRange, resize, isFill, fillersOf,
-} from "./composer.js?v=168";
+} from "./composer.js?v=169";
 const PN = ["voice", "rh", "lh"];
 const CLIP = "resonate.compose.clip";
 const HOLD_MS = 500;
@@ -46,7 +46,22 @@ function noteIcon(d) {
   if (dotted) g += `<circle cx="17.5" cy="22" r="1.7" fill="currentColor"/>`;
   return `<svg class="ni" viewBox="0 0 20 28" aria-hidden="true">${g}</svg>`;
 }
-const restIcon = () => `<svg class="ni" viewBox="0 0 20 28" aria-hidden="true"><path d="M8 4 l5 6 -4 4 5 6 c-3 -1 -6 0 -3 4 c-5 -2 -5 -6 0 -5 l-5 -6 4 -4z" fill="currentColor"/></svg>`;
+// a length as its rest (v169: the bank's Rest toggle shows these)
+function restIcon(d = 24) {
+  const dotted = d === 72 || d === 36 || d === 18, base = dotted ? (d * 2) / 3 : d;
+  const C = 'fill="currentColor"';
+  let g;
+  if (base >= 96) g = `<path d="M3 9h14" stroke="currentColor" stroke-width="1.4"/><rect x="5" y="9" width="10" height="5" ${C}/>`;
+  else if (base >= 48) g = `<path d="M3 16h14" stroke="currentColor" stroke-width="1.4"/><rect x="5" y="11" width="10" height="5" ${C}/>`;
+  else if (base >= 24) g = `<path d="M8 4 l5 6 -4 4 5 6 c-3 -1 -6 0 -3 4 c-5 -2 -5 -6 0 -5 l-5 -6 4 -4z" ${C}/>`;
+  else {
+    const n = base >= 12 ? 1 : 2;
+    g = `<path d="M14.5 ${n === 1 ? 8 : 5} L9 ${n === 1 ? 23 : 25}" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>`;
+    for (let k = 0; k < n; k++) { const y = (n === 1 ? 8 : 5) + k * 6, x = 14.5 - k * 2.2; g += `<circle cx="${x - 5}" cy="${y + 1}" r="2.3" ${C}/><path d="M${x - 5} ${y + 3} q3 0.6 ${5} -2.4" stroke="currentColor" stroke-width="1.3" fill="none"/>`; }
+  }
+  if (dotted) g += `<circle cx="18" cy="13" r="1.7" ${C}/>`;
+  return `<svg class="ni" viewBox="0 0 20 28" aria-hidden="true">${g}</svg>`;
+}
 const SVGNS = "http://www.w3.org/2000/svg";
 const KEYS = [];
 {
@@ -117,6 +132,7 @@ select.chip { touch-action: manipulation; text-align: center; padding: 0 6px; }
 .se-float.bank { display: grid; grid-template-columns: repeat(5, 48px); gap: 6px; }
 .se-float.bank .bi { min-width: 48px; min-height: 52px; display: inline-flex; align-items: center; justify-content: center; touch-action: none; cursor: grab; padding: 0; }
 .se-float.bank .ni { width: 20px; height: 30px; }
+.se-float.bank .rt[aria-pressed="true"] { background: #ff7a1a; color: #fff; border-color: #ff7a1a; }
 .se-floats[data-drag] .se-float { opacity: 0.2; pointer-events: none; }
 @media (max-width: 499px) {
   .se { gap: 5px; padding-top: 5px; padding-bottom: 5px; }
@@ -180,7 +196,7 @@ const btn = (text, title, on) => { const b = el("button", { type: "button", text
 export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
   if (!document.getElementById("se-style")) document.head.append(el("style", { id: "se-style", textContent: CSS }));
   const src = { title: "", tempo: 90, time: "4/4", fifths: 0, mode: "major", voice: "", lyrics: "", rh: "", lh: "", ...src0 };
-  const E = { sel: null, built: null, last: null, undo: [], redo: [], panel: null, text: false, tab: "voice" };
+  const E = { sel: null, built: null, last: null, undo: [], redo: [], panel: null, text: false, tab: "voice", restMode: false, restMem: {} };
   const root = el("section", { className: "se" });
   root.setAttribute("aria-label", "Edit the song");
 
@@ -208,12 +224,27 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
   bankB.className = "bankb";
   bankB.setAttribute("aria-haspopup", "true");
   const bankP = el("div", { className: "se-float bank" });
-  for (const [d, t] of [...LENS, [0, "Rest"]]) {
+  for (const [d, t] of LENS) {
     const b = btn("", t);
     b.className = "bi";
     b.dataset.d = d;
-    b.innerHTML = d ? noteIcon(d) : restIcon();
+    b.innerHTML = noteIcon(d);
     bankP.append(b);
+  }
+  // (v169) Rest: a toggle — on, every length is its rest (dragged in: a rest that long), and the
+  // selected notes become rests; off again, they're the notes they were (E.restMem, by uid)
+  const restT = btn("", "Rest", () => setRestMode(!E.restMode));
+  restT.className = "bi rt";
+  restT.setAttribute("aria-pressed", "false");
+  restT.innerHTML = restIcon(24);
+  bankP.append(restT);
+  function paintBank() {
+    restT.setAttribute("aria-pressed", String(!!E.restMode));
+    for (const b of bankP.querySelectorAll(".bi[data-d]")) {
+      const d = Number(b.dataset.d), t = LENS.find((x) => x[0] === d)[1];
+      b.innerHTML = E.restMode ? restIcon(d) : noteIcon(d);
+      b.setAttribute("aria-label", E.restMode ? `${t} rest` : t);
+    }
   }
   const moreB = btn("⚙", "Song: name, tempo, time, key, bars, text", () => toggle("more"));
   const done = btn("Done", "Done editing", () => onDone?.());
@@ -418,7 +449,37 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
   function toRest() {
     if (!E.sel) return;
     const { part, i, j } = E.sel;
-    apply((P) => { for (let k = i; k <= j; k++) { const e = P[part][k]; if (i !== j && isFill(e)) continue; e.kind = "rest"; e.notes = []; e.tie = false; delete e.fill; } });
+    if (!evsOf(part).slice(i, j + 1).some((e) => e.kind === "note")) return;
+    apply((P) => {
+      for (let k = i; k <= j; k++) {
+        const e = P[part][k];
+        if (isFill(e) || e.kind !== "note") continue;
+        E.restMem[e._u] = { notes: e.notes, tie: e.tie, syl: e._syl };
+        e.kind = "rest"; e.notes = []; e.tie = false;
+        if ("_syl" in e) e._syl = null;
+      }
+    });
+  }
+  // rests the toggle made, the notes they were again
+  function fromRest() {
+    if (!E.sel) return;
+    const { part, i, j } = E.sel;
+    const us = (E.uids[part] || []).slice(i, j + 1);
+    if (!us.some((u) => E.restMem[u])) return;
+    apply((P) => {
+      for (const e of P[part]) {
+        const m = e.kind === "rest" && !isFill(e) && us.includes(e._u) && E.restMem[e._u];
+        if (!m) continue;
+        e.kind = "note"; e.notes = m.notes.map((n) => ({ ...n })); e.tie = m.tie;
+        if (m.syl !== undefined && "_syl" in e) e._syl = m.syl;
+        delete E.restMem[e._u];
+      }
+    });
+  }
+  function setRestMode(on) {
+    E.restMode = on;
+    paintBank();
+    if (on) toRest(); else fromRest();
   }
   function tie() {
     const e = cur();
@@ -431,7 +492,7 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
     const e = cur();
     if (!e) return;
     const { part, i, j } = E.sel;
-    if (single() && isFill(e)) { apply((P) => { const x = P[part][i]; x.kind = "note"; delete x.fill; x.notes = [stepTo(refPos(), src.fifths)]; resize(P[part], i, d, T().beat); }); return; }
+    if (single() && isFill(e)) { apply((P) => { const x = P[part][i]; delete x.fill; if (E.restMode) { x.kind = "rest"; x.notes = []; } else { x.kind = "note"; x.notes = [stepTo(refPos(), src.fifths)]; } resize(P[part], i, d, T().beat); }); return; }
     // (v168) every note and rest of the selection takes that length (from the last: the ones before keep their place)
     let us = [];
     apply((P) => {
@@ -640,13 +701,14 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
         D = { kind: "move", part, i, j, e, ref, t0, d: totalOf(evs.slice(i, j + 1)), off, geo, touch, x0: x, y0: y, axis: free ? "free" : null, free };
       }
     } else {
-      D = { kind: "bank", d: spec.d, rest: !spec.d, off: { x: 0, y: touch ? -64 : -10 }, geo, touch };
+      D = { kind: "bank", d: spec.d, rest: !!spec.rest, off: { x: 0, y: touch ? -64 : -10 }, geo, touch };
     }
     paddle.hidden = true;
     word.hidden = true;
     root.dataset.drag = "";
     floats.dataset.drag = "";
-    if (D.kind === "move") { bin.hidden = false; delete bin.dataset.idle; placeBin(); }
+    // (the bin: a note moved is deleted there, one brought in isn't added — v169)
+    bin.hidden = false; delete bin.dataset.idle; placeBin();
     moveDrag(x, y);
     return true;
   }
@@ -658,6 +720,7 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
   // what a drop at (x, y) would do → { part, B, S, t, pos, notes, sig, op(P) → { part, k, j } }
   function planAt(x, y) {
     const len = T().len, beat = T().beat;
+    if (D.kind !== "move" && overBin(x, y)) return { px: x, py: y, bin: true, sig: "bin", same: true };
     if (D.kind === "move" && overBin(x, y)) {
       const { part, i, j } = D;
       return { px: x, py: y, bin: true, sig: "bin", op: (P) => { const at = onsetOf(P[part], i); removeRange(P[part], i, j, beat); const k = eventAt(P[part], at); return { part, k: -1, j: -1, at: k }; } };
@@ -708,9 +771,11 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
       };
     }
     // from the bank: a note (or a rest a beat long) put in where it lands
-    const d = D.rest ? beat : D.d;
+    const d = D.d;
     const g = gridOf(d);
-    const t = Math.max(B.bar * len, Math.min((B.bar + 1) * len - g, B.bar * len + Math.round((raw - B.bar * len - g / 2 + 0.01) / g) * g));
+    // (the nearest grid point to the finger: dropped between two notes, it goes between them — v169;
+    // it was the point left of it, so a drop between two quarters went before both)
+    const t = Math.max(B.bar * len, Math.min((B.bar + 1) * len - g, B.bar * len + Math.round((raw - B.bar * len) / g) * g));
     const [lo, hi] = RANGE[part] || RANGE_ALL;
     const pos = Math.max(posOf(spell(lo)), Math.min(posOf(spell(hi)), posAt(S, py)));
     const notes = D.rest ? null : [stepTo(pos, src.fifths)];
@@ -865,7 +930,7 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
     if (!P.S) {
       // off the staves: the length, floating
       const g = svg("g", { class: "float", transform: `translate(${P.px - 10} ${P.py - 22})` });
-      g.innerHTML = D.d ? noteIcon(D.d).replace('class="ni"', 'width="20" height="28"') : restIcon().replace('class="ni"', 'width="20" height="28"');
+      g.innerHTML = (D.rest ? restIcon(D.d) : noteIcon(D.d)).replace('class="ni"', 'width="20" height="28"');
       kids.push(g);
       dim(null);
       ov.replaceChildren(...kids);
@@ -921,11 +986,12 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
       if (!b) return;
       e.preventDefault();
       try { b.setPointerCapture(e.pointerId); } catch {}
+      if (!b.dataset.d) return; // (the Rest toggle: a click)
       g = { id: e.pointerId, b, x: e.clientX, y: e.clientY, d: Number(b.dataset.d), on: false };
     });
     bankP.addEventListener("pointermove", (e) => {
       if (!g || e.pointerId !== g.id) return;
-      if (!g.on && Math.hypot(e.clientX - g.x, e.clientY - g.y) > 6) g.on = startDrag({ kind: "bank", d: g.d }, e.clientX, e.clientY, e.pointerType !== "mouse");
+      if (!g.on && Math.hypot(e.clientX - g.x, e.clientY - g.y) > 6) g.on = startDrag({ kind: "bank", d: g.d, rest: !!E.restMode }, e.clientX, e.clientY, e.pointerType !== "mouse");
       if (g.on) moveDrag(e.clientX, e.clientY);
     });
     const up = (e) => {
@@ -934,8 +1000,8 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
       g = null;
       if (was.on) { endDrag(e.type === "pointerup"); return; }
       if (e.type !== "pointerup") return;
-      if (!was.d) toRest();
-      else setLen(was.d);
+      if (E.restMode) toRest();
+      setLen(was.d);
     };
     bankP.addEventListener("pointerup", up);
     bankP.addEventListener("pointercancel", up);
