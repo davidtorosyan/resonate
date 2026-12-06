@@ -4,19 +4,19 @@
 // as soon as it's added, converted in the background (one song after another: the Reader tray); the
 // avatar (top right) opens the account menu. nav.js ran first, so whose data the device shows is
 // settled before anything here reads it.
-import { spaceChanged, handing } from "../nav.js?v=172";
-import { mountTuner, tunerHtml } from "./tuner.js?v=172";
-import { mountSongs, mountNextUp, openSong, setOpener } from "./songlist.js?v=172";
-import { mountSongView } from "./songview.js?v=172";
-import { mountTray } from "./tray.js?v=172";
-import { mountAccount } from "./account-menu.js?v=172";
-import { ic, fic, device, overlayOpen, setUnderWay } from "./chrome.js?v=172";
-import { fadeIn } from "./motion.js?v=172";
-import { mountPlaces } from "./places.js?v=172";
-import { mountRemote } from "./remote.js?v=172";
-import { songInfo } from "../catalog.js?v=172";
-import { readFlag } from "../omr/jobs.js?v=172";
-import { activeSpace, activeDb } from "../space.js?v=172";
+import { spaceChanged, handing } from "../nav.js?v=173";
+import { mountTuner, tunerHtml } from "./tuner.js?v=173";
+import { mountSongs, mountNextUp, openSong, setOpener } from "./songlist.js?v=173";
+import { mountSongView } from "./songview.js?v=173";
+import { mountTray } from "./tray.js?v=173";
+import { mountAccount } from "./account-menu.js?v=173";
+import { ic, fic, device, overlayOpen, setUnderWay } from "./chrome.js?v=173";
+import { fadeIn } from "./motion.js?v=173";
+import { mountPlaces } from "./places.js?v=173";
+import { mountRemote } from "./remote.js?v=173";
+import { songInfo } from "../catalog.js?v=173";
+import { readFlag } from "../omr/jobs.js?v=173";
+import { activeSpace, activeDb } from "../space.js?v=173";
 
 // An email link at the root, handed to account.html (nav.js): nothing here starts. (nav.js waits
 // forever then, which holds this module back in Chromium — not in WebKit, which runs a module whose

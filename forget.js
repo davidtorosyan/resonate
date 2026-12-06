@@ -9,13 +9,13 @@
 // hides a song whose sync tombstone is in.)
 // It doesn't stop a conversion running in this page — the shell's tray does that first (tray.forget).
 // Only for pages that load nav.js already (spaceChanged: its side effects belong to every such page).
-import { removeSong } from "./library.js?v=172";
-import { SAMPLES } from "./catalog.js?v=172";
-import { spaceChanged } from "./nav.js?v=172";
-import { dropFromQueue } from "./omr/queue.js?v=172";
-import { deleteJobsFor } from "./omr/jobs.js?v=172";
-import { dropFingering } from "./assist.js?v=172";
-import { dropCorr } from "./corrections.js?v=172";
+import { removeSong } from "./library.js?v=173";
+import { SAMPLES } from "./catalog.js?v=173";
+import { spaceChanged } from "./nav.js?v=173";
+import { dropFromQueue } from "./omr/queue.js?v=173";
+import { deleteJobsFor } from "./omr/jobs.js?v=173";
+import { dropFingering } from "./assist.js?v=173";
+import { dropCorr } from "./corrections.js?v=173";
 
 // Per song: { songId: … } maps in localStorage (DATA_KEYS).
 const PER_SONG = ["resonate.sing.keys", "resonate.sing.rates", "resonate.sing.timing", "resonate.sing.history", "resonate.sing.practice", "resonate.sing.eardata", "resonate.play", "resonate.corr"];
