@@ -25,7 +25,7 @@ import {
   parseLyrics, lyricsText, partEvents, partText, totalOf, setLength, padParts, dropBar, syllableIndex, timeOf,
   spell, stepTo, posOf, pitchOfStep, durLetter, START_OCTAVE, placeEvent, eventAt, onsetOf,
   insertAt, removeRange, resize, isFill, fillersOf,
-} from "./composer.js?v=174";
+} from "./composer.js?v=175";
 const PN = ["voice", "rh", "lh"];
 const CLIP = "resonate.compose.clip";
 const HOLD_MS = 500;
@@ -728,8 +728,11 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
     let best = null;
     for (const S of geo.all) {
       if (part && S.part !== part) continue;
-      if (x < S.left - 6 || x > S.right + 6) continue;
-      const dist = y < S.top ? S.top - y : y > S.bottom ? y - S.bottom : 0;
+      // (a little outside a bar's width still finds it: a line's first bar starts after its clef, so a
+      // finger straight below the line above's first note is left of it — v174)
+      const dx = x < S.left - 6 ? S.left - 6 - x : x > S.right + 6 ? x - S.right - 6 : 0;
+      if (dx > S.sp * 4) continue;
+      const dist = (y < S.top ? S.top - y : y > S.bottom ? y - S.bottom : 0) + dx;
       if (dist < S.sp * 9 && (!best || dist < best.dist)) best = { S, dist };
     }
     return best?.S || null;
@@ -917,9 +920,11 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
     const hot = D.kind === "move" ? (E.uids[D.part] || []).slice(D.i, D.j + 1) : ["hot"];
     onPreview?.(out, uids, hot);
   }
+  let lastDrag = null;
   function endDrag(commit) {
     if (!D) return;
     const plan = D.plan, d = D;
+    lastDrag = { kind: d.kind, axis: d.axis, home: d.home ? { top: d.home.top, bar: d.home.B?.bar } : d.home, commit: !!commit, plan: plan ? { sig: plan.sig, same: !!plan.same, op: !!plan.op, bar: plan.B?.bar, top: plan.S?.top, bin: !!plan.bin } : null };
     D = null;
     const willCommit = commit && plan?.op && !plan.same;
     // (a preview shown and nothing kept: the music as it is again)
@@ -1319,6 +1324,7 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
     dragMove: (x, y) => moveDrag(x, y),
     dragEnd: (commit) => endDrag(commit),
     dragging: () => !!D,
+    lastDrag: () => lastDrag,
     destroy() { endDrag(false); ov.remove(); paddle.remove(); floats.remove(); word.remove(); menu.remove(); bin.remove(); for (const n of greyed) n.classList.remove("se-fill"); removeEventListener("resize", repaddle); removeEventListener("scroll", repaddle, true); document.removeEventListener("pointerdown", outside, true); for (const n of painted) n.classList.remove("se-sel"); for (const n of heated) n.classList.remove("se-hot"); band.remove(); root.remove(); },
   };
 }
