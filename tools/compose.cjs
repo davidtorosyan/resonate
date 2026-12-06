@@ -160,6 +160,40 @@ async function run(dev, phone) {
     await settle(page);
   }
   const bar2 = async () => (await ed(page)).src.voice.split('|')[1].trim();
+  // (v168) Select mode: a drag across picks a stretch, banded; a length from the bank sets every one
+  {
+    const v0 = (await ed(page)).src.voice;
+    await page.click('.se .selm');
+    const a1 = await at(page, 'cv0x0x0'), a3 = await at(page, 'cv2x0x0');
+    await page.mouse.move(a1.x, a1.y); await page.mouse.down();
+    for (let k = 1; k <= 10; k++) { await page.mouse.move(a1.x + (a3.x - a1.x) * k / 10, a1.y); await page.waitForTimeout(25); }
+    await page.mouse.up(); await page.waitForTimeout(250);
+    const s3 = (await ed(page)).sel, bandN = await page.$$eval('.se-band rect', (n) => n.length);
+    ok(s3 && s3.i === 0 && s3.j === 2 && (await ed(page)).src.voice === v0 && bandN >= 3, `${dev}: Select: a drag across three notes picks them, banded, nothing moved (${JSON.stringify(s3)} ${bandN})`);
+    await page.click('.se .bankb'); await page.waitForTimeout(150);
+    await page.click('.se-float.bank .bi[data-d="6"]'); await page.waitForTimeout(300);
+    const e3 = await ed(page);
+    ok(/^[A-G][0-9]?s [A-G][0-9]? [A-G][0-9]? x/.test(e3.src.voice) && e3.sel?.j - e3.sel?.i === 2, `${dev}: a length from the bank sets all three (${e3.src.voice.slice(0, 20)})`);
+    await page.click('.se .bankb');
+    const bin = await page.$eval('.se-bin', (d) => !d.hidden && d.hasAttribute('data-idle'));
+    await page.click('.se-bin'); await page.waitForTimeout(300);
+    ok(bin && /^x/.test((await ed(page)).src.voice), `${dev}: the bin waits beside a selection; a tap deletes it (${(await ed(page)).src.voice.slice(0, 12)})`);
+    await page.click('.se button[aria-label="Undo"]'); await page.click('.se button[aria-label="Undo"]');
+    await page.click('.se .selm'); await settle(page);
+    ok((await ed(page)).src.voice === v0, `${dev}: undone`);
+    // a note held (the menu opens), then moved: picked up and moved
+    { const paper = await page.evaluate(() => { const r = document.getElementById('stage').getBoundingClientRect(); return { x: r.left + 12, y: r.bottom - 12 }; }); await page.mouse.click(paper.x, paper.y); await page.waitForTimeout(150); }
+    const h = await at(page, 'cv1x0x0');
+    await page.mouse.move(h.x, h.y); await page.mouse.down(); await page.waitForTimeout(650);
+    const menuOpen = await page.$eval('.se-menu', (m) => !m.hidden);
+    const hE = await at(page, 'cv2x0x0'), hd = hE.x - h.x + 30;
+    for (let k = 1; k <= 12; k++) { await page.mouse.move(h.x + hd * k / 12, h.y + 6 - k); await page.waitForTimeout(25); }
+    await page.mouse.up(); await page.waitForTimeout(300);
+    ok(menuOpen && (await ed(page)).src.voice !== v0 && !(await page.$eval('.se-menu', (m) => !m.hidden)), `${dev}: held then dragged sideways: the menu gives way, the note moves (${(await ed(page)).src.voice.slice(0, 16)})`);
+    await page.click('.se button[aria-label="Undo"]'); await settle(page);
+    { const paper = await page.evaluate(() => { const r = document.getElementById('stage').getBoundingClientRect(); return { x: r.left + 12, y: r.bottom - 12 }; }); await page.mouse.click(paper.x, paper.y); await page.waitForTimeout(150); }
+    ok((await ed(page)).src.voice === v0 && !(await ed(page)).sel, `${dev}: back as it was`);
+  }
   // a long press: Copy · Cut · Delete · Paste
   const longPress = async (pt) => { await page.mouse.move(pt.x, pt.y); await page.mouse.down(); await page.waitForTimeout(650); await page.mouse.up(); await page.waitForTimeout(150); };
   const menuItems = () => page.$$eval('.se-menu:not([hidden]) button', (bs) => bs.map((b) => b.textContent));
