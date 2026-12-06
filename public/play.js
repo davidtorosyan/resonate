@@ -14,28 +14,28 @@
 //
 // A PDF only (added, not converted yet: docs/LIBRARY.md) opens straight into its PDF (📄's view, no
 // Verovio): ‹ › and the pedals turn its pages, the keyboard stays under it, ⟳ reads Convert.
-import { spaceChanged } from "./nav.js?v=171";
-import { SAMPLES, loadSong, songChoices, songRev } from "./catalog.js?v=171";
-import { prepare, buildView, VIEW_LABELS, keeps } from "./playprep.js?v=171";
-import { decorate, fullName, labelOf } from "./playnames.js?v=171";
-import { loadPiano, pianoNow, holdPiano, primeHold, playPiano, keepAlive, pianoBus } from "./piano.js?v=171";
-import { parseMusicXml, DEFAULT_TEMPO } from "./musicxml.js?v=171";
-import { timeline, track, onsets, nextOnset, barAt } from "./playtime.js?v=171";
-import { listPdfIds, getPdf, persistent, dbGen } from "./library.js?v=171";
-import * as lib from "./library.js?v=171"; // (getSong; getPages where this library has it)
-import { readLayout, matchMeasures, sheetPages, focusRects, musicPages } from "./pdfmap.js?v=171";
-import { mountKeyboard } from "./keyboard.js?v=171";
-import { chordMoments } from "./chords.js?v=171";
-import { barsText, sliceMeasures, spanInfo, placeOf, textLegend } from "./scoretext.js?v=171";
-import { remote, hasAssistant, shareFocus, shareFingering } from "./assist.js?v=171";
-import { fingerText } from "./fingertext.js?v=171";
-import { fingeringFor, stats as fingStats } from "./fingering.js?v=171";
-import { sungXml } from "./unfoldxml.js?v=171";
-import { transposeXml, scoreShift, keyFor } from "./transposexml.js?v=171";
-import { transposeKey, keyName } from "./music.js?v=171";
-import { buildScore, readSource } from "./composer.js?v=171";
-import { mountEditor } from "./scoreedit.js?v=171";
-import { corrReport, setCorrHidden } from "./corrections.js?v=171";
+import { spaceChanged } from "./nav.js?v=172";
+import { SAMPLES, loadSong, songChoices, songRev } from "./catalog.js?v=172";
+import { prepare, buildView, VIEW_LABELS, keeps } from "./playprep.js?v=172";
+import { decorate, fullName, labelOf } from "./playnames.js?v=172";
+import { loadPiano, pianoNow, holdPiano, primeHold, playPiano, keepAlive, pianoBus } from "./piano.js?v=172";
+import { parseMusicXml, DEFAULT_TEMPO } from "./musicxml.js?v=172";
+import { timeline, track, onsets, nextOnset, barAt } from "./playtime.js?v=172";
+import { listPdfIds, getPdf, persistent, dbGen } from "./library.js?v=172";
+import * as lib from "./library.js?v=172"; // (getSong; getPages where this library has it)
+import { readLayout, matchMeasures, sheetPages, focusRects, musicPages } from "./pdfmap.js?v=172";
+import { mountKeyboard } from "./keyboard.js?v=172";
+import { chordMoments } from "./chords.js?v=172";
+import { barsText, sliceMeasures, spanInfo, placeOf, textLegend } from "./scoretext.js?v=172";
+import { remote, hasAssistant, shareFocus, shareFingering } from "./assist.js?v=172";
+import { fingerText } from "./fingertext.js?v=172";
+import { fingeringFor, stats as fingStats } from "./fingering.js?v=172";
+import { sungXml } from "./unfoldxml.js?v=172";
+import { transposeXml, scoreShift, keyFor } from "./transposexml.js?v=172";
+import { transposeKey, keyName } from "./music.js?v=172";
+import { buildScore, readSource } from "./composer.js?v=172";
+import { mountEditor } from "./scoreedit.js?v=172";
+import { corrReport, setCorrHidden } from "./corrections.js?v=172";
 
 const $ = (id) => document.getElementById(id);
 const stage = $("stage"), msgEl = $("msg"), pgEl = $("pg");
@@ -619,7 +619,8 @@ async function loadView(gen) {
   const score = S.P.views[S.view]?.kind === "score";
   const tr = /<transpose\b/.test(v.xml);
   // (the MEI below is already at sounding pitch: loaded without transposing again)
-  tk.setOptions({ transposeToSoundingPitch: tr && !v.mei, ...(score ? CONDENSE.score : CONDENSE.other) });
+  tk.setOptions({ transposeToSoundingPitch: tr && !v.mei, breaks: "auto", ...(score ? CONDENSE.score : CONDENSE.other) });
+  S.evenK = 0;
   S.from = null; // (loading data drops Verovio's selection: the whole song)
   try {
     ok = tk.loadData(v.mei || v.xml);
@@ -640,8 +641,32 @@ async function loadView(gen) {
   S.t.data = ms(t);
   S.loaded = ok ? v : null;
   if (!ok || !tk.getPageCount()) return viewFailed();
-  return placed(settle(L));
+  return placed(evenLines(settle(L)));
 }
+// (v172) A song written here: the same number of bars on every line. Verovio's own breaks are
+// cautious — the first line carries the clef and the time, so a phone showed bar 1 alone, full
+// width, then bars 2–3 half as wide: the same notes at two sizes. Laid out again with a line break
+// every k bars (Verovio's "line": the breaks given, the pages its own). Songs from a PDF keep
+// Verovio's breaks.
+function evenLines(L) {
+  S.evenK = 0;
+  if (!S.comp || !S.loaded || S.loaded.mei) return L;
+  const lines = () => { try { return tk.getMEI({ scoreBased: false }).split(/<system\b/).slice(1).map((x) => (x.match(/<measure\b/g) || []).length); } catch { return []; } };
+  const c = lines();
+  if (c.length < 2 || (c.slice(0, -1).every((n) => n === c[0]) && c[c.length - 1] <= c[0])) return L;
+  // (k: what the lines after the first held — the first carries the clef and the time; Verovio
+  // squeezes its bars to fit, never past the page)
+  const k = Math.max(...(c.length > 2 ? c.slice(1, -1) : c));
+  tk.setOptions({ breaks: "line" });
+  if (tk.loadData(withLines(S.loaded.xml, k))) { S.evenK = k; return L; }
+  tk.setOptions({ breaks: "auto" });
+  tk.loadData(S.loaded.xml);
+  return L;
+}
+const withLines = (xml, k) => xml.replace(/<part\b[\s\S]*?<\/part>/g, (part) => {
+  let i = 0;
+  return part.replace(/<measure\b[^>]*>/g, (m) => (i++ % k === 0 && i > 1 ? m + '<print new-system="yes"/>' : m));
+});
 // A view that doesn't draw: the song says so — unless it's the Full score a song opened at by
 // default (no view chosen for it), which gives way to Both, the view songs opened at before.
 function viewFailed(err) {
@@ -891,8 +916,10 @@ function relayout() {
   setPageSize(L);
   const t = performance.now();
   if (S.from != null) tk.select({}); // (the fit is judged on the whole song's pages)
+  // (lines evened for the old size: Verovio's own breaks again, then evened for this one)
+  if (S.evenK) { tk.setOptions({ breaks: "auto" }); tk.loadData(S.loaded.xml); S.evenK = 0; }
   tk.redoLayout();
-  const L2 = settle(L);
+  const L2 = evenLines(settle(L));
   if (S.from != null) { selectFrom(S.from); tk.redoLayout(); }
   S.t.layout = ms(t);
   placed(L2);
@@ -1054,14 +1081,20 @@ function turn(d) {
     // (back from a page started at a bar: the whole song, at the page holding the bar before it)
     const list = S.v?.measures || [], i = list.indexOf(S.from);
     const ok = startAt(null, list[Math.max(0, i - 1)] ?? 0);
-    if (ok) activity("turn");
+    if (ok) { activity("turn"); editAway(); }
     return ok;
   }
   const p = Math.max(1, Math.min(lastPage(), S.page + d * (S.spread ? 2 : 1)));
   if (p === S.page) return false;
   goPage(p);
   activity("turn");
+  editAway();
   return true;
+}
+// (v172) a turn by hand away from the editor's selection lets it go: kept off the page, it showed
+// nothing but the bin, and a key would have written into a note out of sight
+function editAway() {
+  if (ED && ED.ed.selected() && !ED.ed.selShown()) ED.ed.pick(null);
 }
 // Show page p (odd in a spread) and keep the place there.
 function goPage(p) {
@@ -1468,20 +1501,15 @@ stage.addEventListener("pointerdown", (e) => {
   // (edit mode: a note or a rest tapped is selected — the selected one again, or the paper, lets it
   // go at the lift; a drag from it moves it: up / down a step, sideways a length)
   // (v166: a press inside the selection keeps it — a drag moves all of it; a drag from the paper or
-  // the background's rests picks a stretch; a long press opens Copy · Cut · Delete · Paste)
+  // the background's rests picks a stretch)
   if (ED && e.isPrimary) {
     const ids = hit ? chordItems(hit).map((it) => it.id) : ED.ed.restAt(e.clientX, e.clientY, stage);
     const kind = ED.ed.kindAt(ids);
     const multi = ED.ed.multi();
     const again = !multi && !!ids && ED.ed.isSel(ids);
     if (!again && !multi) ED.ed.pick(ids);
+    // (v172: no long press — Copy, Cut, Paste, Delete are in the editor's Select menu)
     g.edit = { again, ids, kind, multi, on: false, range: false, held: false };
-    const ed = ED.ed;
-    g.edit.hold = setTimeout(() => {
-      if (gests.get(g.id) !== g || g.drag || ED?.ed !== ed) return;
-      g.edit.held = ed.menuAt(g.x, g.y, ids);
-      if (g.edit.held && g.peek) { peekCancel(g.peek); g.peek = null; }
-    }, 500);
   }
   if (hit && e.isPrimary && tap0 && tap0.gen === S.showGen && e.timeStamp - tap0.t <= DOUBLE) g.second = tap0;
   letGoMenu();
@@ -4563,7 +4591,7 @@ async function songMap(doc) {
     const kept = S.st.pdfMusic;
     if (kept && kept.n === n && Array.isArray(kept.music) && kept.music.length >= last) music = kept.music;
     else {
-      const { findStaves } = await import("./omr/pdfprep.js?v=171");
+      const { findStaves } = await import("./omr/pdfprep.js?v=172");
       const t0 = performance.now();
       music = await musicPages(doc, findStaves, { need: last });
       S.t.pdfMusic = ms(t0);
@@ -5468,10 +5496,13 @@ function startEdit() {
   stopPlay();
   ED = { id: S.song, src: { ...S.comp, title: S.comp.title || S.title }, drawT: 0, saveT: 0, xml: S.written };
   ED.ed = mountEditor(stage, { src: ED.src, onChange: editChanged, onPreview: previewEdit, onDone: () => endEdit() });
+  // (v172: a view kept for this song — Melody, say — stays across a reload; only a song with none
+  // opens on the full score)
+  ED.viewPicked = !!S.st?.view && S.st.view !== "score";
   ED.ed.built(buildScore(ED.src));
   // (a new song's bars of rests, or text typed by hand made whole bars: drawn, kept)
   if (ED.ed.filled) { ED.src = ED.ed.src(); redrawEdit(ED); }
-  else if ("score" in (S.P?.views || {}) && S.view !== "score") { S.view = "score"; viewMenu(); loadView(++S.gen); }
+  else if (!ED.viewPicked && "score" in (S.P?.views || {}) && S.view !== "score") { S.view = "score"; viewMenu(); loadView(++S.gen); }
   editBtn.setAttribute("aria-pressed", "true");
   document.documentElement.toggleAttribute("data-editing", true);
   sized(true);
