@@ -10,7 +10,7 @@
 // (`resonate.corr.off` = { songId: 1 }: the song as converted). Signed out / sync off: none.
 
 // (assist.js and space.js only when the cloud is asked: the pure part runs in node — tools/corrcases.mjs)
-const cloud = () => Promise.all([import("./assist.js?v=173"), import("./space.js?v=173")]).then(([a, s]) => ({ ready: a.ready, activeSpace: s.activeSpace }));
+const cloud = () => Promise.all([import("./assist.js?v=174"), import("./space.js?v=174")]).then(([a, s]) => ({ ready: a.ready, activeSpace: s.activeSpace }));
 
 const KEY = "resonate.corr";      // { songId: { items, at } } — this space's, as the cloud last said
 const OFF = "resonate.corr.off";  // { songId: 1 } — device pref: shown as converted

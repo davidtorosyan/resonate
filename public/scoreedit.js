@@ -25,7 +25,7 @@ import {
   parseLyrics, lyricsText, partEvents, partText, totalOf, setLength, padParts, dropBar, syllableIndex, timeOf,
   spell, stepTo, posOf, pitchOfStep, durLetter, START_OCTAVE, placeEvent, eventAt, onsetOf,
   insertAt, removeRange, resize, isFill, fillersOf,
-} from "./composer.js?v=173";
+} from "./composer.js?v=174";
 const PN = ["voice", "rh", "lh"];
 const CLIP = "resonate.compose.clip";
 const HOLD_MS = 500;
@@ -814,7 +814,15 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
       return { px: x, py: y, bin: true, sig: "bin", op: (P) => { const at = onsetOf(P[part], i); removeRange(P[part], i, j, beat); const k = eventAt(P[part], at); return { part, k: -1, j: -1, at: k }; } };
     }
     // (a note moved: in time or in pitch, not both — the first movement decides, v163)
-    if (D.kind === "move" && !D.free) { if (D.axis !== "x") x = D.x0; if (D.axis !== "y") y = D.y0; }
+    // (v174) dragged onto another line's staff (a bar below or above on screen): a move there, in time
+    // and pitch as the finger says — the axis lock would only read it as a pitch change
+    let free = D.free;
+    if (D.kind === "move" && !free) {
+      if (D.home === undefined) D.home = staffAt(D.geo, D.x0 + D.off.x, D.y0 + D.off.y, D.part);
+      const there = staffAt(D.geo, x + D.off.x, y + D.off.y, D.part);
+      if (there && D.home && there.top !== D.home.top && (y + D.off.y < D.home.top - D.home.sp * 3 || y + D.off.y > D.home.bottom + D.home.sp * 3)) free = true;
+    }
+    if (D.kind === "move" && !free) { if (D.axis !== "x") x = D.x0; if (D.axis !== "y") y = D.y0; }
     const px = x + D.off.x, py = y + D.off.y;
     const S = staffAt(D.geo, px, py, D.kind === "move" ? D.part : null);
     if (!S) return { px, py };
@@ -822,7 +830,7 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
     const raw = Math.max(B.bar * len, Math.min((B.bar + 1) * len - 1, tAt(B, px)));
     if (D.kind === "move") {
       const { i, j } = D;
-      if (D.axis === "y") {
+      if (D.axis === "y" && !free) {
         // in pitch: every note of it moved by staff steps (a rest alone: a note there)
         const pos = Math.max(posOf(spell(RANGE_ALL[0])), Math.min(posOf(spell(RANGE_ALL[1])), posAt(S, py)));
         const delta = pos - (D.ref ? posOf(D.ref.notes[0]) : 0);
@@ -842,10 +850,10 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
         };
       }
       // in time: taken out, put in where it lands (what's there moves right)
-      const g = gridOf(Math.min(D.d, D.e.dur), D.free ? 0 : D.t0 % len);
-      const t = slotAt(part, B.bar, raw, g, D.free ? 0 : D.t0 % g, 0.5, [i, j], D.t0);
+      const g = gridOf(Math.min(D.d, D.e.dur), free ? 0 : D.t0 % len);
+      const t = slotAt(part, B.bar, raw, g, free ? 0 : D.t0 % g, 0.5, [i, j], D.t0);
       // (free: its pitch follows the finger too)
-      const delta = D.free && D.ref ? Math.max(posOf(spell(RANGE_ALL[0])), Math.min(posOf(spell(RANGE_ALL[1])), posAt(S, py))) - posOf(D.ref.notes[0]) : 0;
+      const delta = free && D.ref ? Math.max(posOf(spell(RANGE_ALL[0])), Math.min(posOf(spell(RANGE_ALL[1])), posAt(S, py))) - posOf(D.ref.notes[0]) : 0;
       const notes = D.ref ? D.ref.notes.map((n) => (delta ? stepTo(posOf(n) + delta, src.fifths) : n)) : undefined;
       return {
         px, py, S, B, part, t, pos: D.ref ? posOf(notes[0]) : null, notes, sig: `x${t}y${delta}`, same: t === D.t0 && !delta,
