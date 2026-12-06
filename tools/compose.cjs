@@ -334,6 +334,7 @@ async function run(dev, phone) {
   const k = await SH.kbKey(page, 60); await page.mouse.click(k.x, k.y); await page.waitForTimeout(100);
   ok((await ed(page)).src.voice.startsWith('Ge D5h'), `${dev}: a key with nothing selected only plays`);
   // (v174) a note dragged straight down onto the next line's staff (a later bar below it): moved there, not a pitch change
+  for (let z = 0; z < 4 && (await page.evaluate(() => document.querySelectorAll('#stage g.system').length)) < 2; z++) { await page.click('#smaller'); await settle(page); }
   { const tgt = await page.evaluate(() => { const sys = [...document.querySelectorAll('#stage g.system')]; if (sys.length < 2) return null; const st = sys[1].querySelector('g.measure g.staff'); const r = st.getBoundingClientRect(); const ys = [...st.children].filter((c) => c.tagName === 'path').map((c) => c.getBoundingClientRect().top); return { y: (Math.min(...ys) + Math.max(...ys)) / 2, bar: [...document.querySelectorAll('#stage g.measure')].indexOf(sys[1].querySelector('g.measure')) }; });
     if (tgt) {
       const v0 = (await ed(page)).src.voice;
