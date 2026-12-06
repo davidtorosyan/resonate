@@ -6,11 +6,11 @@
 // then does the same going up. The lowest and highest notes held are your limits; the
 // comfortable range starts a few notes inside them and can be adjusted by hand.
 
-import { openMic, createReader, gateDb, micGate, soundGone, FFT_SIZE, GATE_DB, MIN_RMS } from "./pitch.js?v=169";
-import { loadPiano, holdPiano, ownContext, sleepAudio } from "./piano.js?v=169";
-import { noteName, median } from "./music.js?v=169";
-import { loadProfiles, createProfile, updateProfile, deleteProfile, setActiveProfile } from "./profiles.js?v=169";
-import { device, renameDevice, ready } from "./assist.js?v=169";
+import { openMic, createReader, gateDb, micGate, soundGone, FFT_SIZE, GATE_DB, MIN_RMS } from "./pitch.js?v=170";
+import { loadPiano, holdPiano, ownContext, sleepAudio } from "./piano.js?v=170";
+import { noteName, median } from "./music.js?v=170";
+import { loadProfiles, createProfile, updateProfile, deleteProfile, setActiveProfile } from "./profiles.js?v=170";
+import { device, renameDevice, ready } from "./assist.js?v=170";
 
 // (In the one-page shell this page is mounted in a sheet: its own elements first — the Score has a
 // #strip too. On voice.html resonateVoice isn't set: the document.)

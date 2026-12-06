@@ -11,7 +11,7 @@
 // at the start (the song's own tempo, as Sing plays it at 100%), the score's later tempo marks as
 // ratios of its first.
 
-import { metricAccent } from "./music.js?v=169";
+import { metricAccent } from "./music.js?v=170";
 
 const kids = (el, name) => { const out = []; for (const c of el.children) if (c.nodeName === name) out.push(c); return out; };
 const kid = (el, name) => { for (const c of el.children) if (c.nodeName === name) return c; return null; };
