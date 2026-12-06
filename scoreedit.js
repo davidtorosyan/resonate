@@ -25,7 +25,7 @@ import {
   parseLyrics, lyricsText, partEvents, partText, totalOf, setLength, padParts, dropBar, syllableIndex, timeOf,
   spell, stepTo, posOf, pitchOfStep, durLetter, START_OCTAVE, placeEvent, eventAt, onsetOf,
   insertAt, removeRange, resize, isFill, fillersOf,
-} from "./composer.js?v=175";
+} from "./composer.js?v=176";
 const PN = ["voice", "rh", "lh"];
 const CLIP = "resonate.compose.clip";
 const HOLD_MS = 500;
@@ -208,6 +208,9 @@ select.chip { touch-action: manipulation; text-align: center; padding: 0 6px; }
 .se-bin[hidden] { display: none; }
 /* (v168) with a selection the bin waits, faint: a tap deletes, a note dragged there too */
 .se-bin[data-idle] { pointer-events: auto; cursor: pointer; opacity: 0.75; transform: scale(0.85); }
+@keyframes se-pulse { 50% { opacity: 0.45; } }
+#stage .se-anchor { animation: se-pulse 1s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { #stage .se-anchor { animation: none; } }
 .se-band { position: fixed; left: 0; top: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 5; overflow: visible; }
 .se-band .b { fill: rgba(255,122,26,0.10); stroke: rgba(255,122,26,0.55); stroke-width: 1.5; }
 .se-band .e { fill: #ff7a1a; }
@@ -306,7 +309,7 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
   const delB = item(IC.del, "Delete", () => del());
   const clearB = item(IC.clear, "Clear selection", () => select(null));
   clearB.querySelector("span").textContent = "Clear";
-  const selP = el("div", { className: "se-float menu" }, [multiT, el("span", { className: "sep" }), copyB, cutB, pasteB, delB, clearB]);
+  const selP = el("div", { className: "se-float menu" }, [copyB, cutB, pasteB, delB, clearB]);
   // (v172) the finer tools: octave, tie — off the bar, in a menu
   const toolsB = btn("", "Tools: octave, tie", () => toggle("tools"));
   toolsB.className = "icb";
@@ -459,6 +462,7 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
   // the selection: { part, i, j } — events i…j of one part (one: i = j)
   function select(part, i, j = i) {
     E.sel = part && i != null && i >= 0 ? { part, i: Math.min(i, j), j: Math.max(i, j) } : null;
+    if (!E.sel) E.multi = false;
     E.last = null;
     E.wordOn = false;
     E.anchor = E.sel ? (E.sel.i === E.sel.j ? E.sel.i : E.anchor) : null;
@@ -823,6 +827,7 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
     if (D.kind === "move" && !free) {
       if (D.home === undefined) D.home = staffAt(D.geo, D.x0 + D.off.x, D.y0 + D.off.y, D.part);
       const there = staffAt(D.geo, x + D.off.x, y + D.off.y, D.part);
+      D.dbg = { y: y + D.off.y, x: x + D.off.x, there: there && { top: there.top, bar: there.bar, left: there.left }, staves: D.geo.all.filter((S) => S.part === D.part).map((S) => [S.bar, Math.round(S.top), Math.round(S.left), Math.round(S.right)]) };
       if (there && D.home && there.top !== D.home.top && (y + D.off.y < D.home.top - D.home.sp * 3 || y + D.off.y > D.home.bottom + D.home.sp * 3)) free = true;
     }
     if (D.kind === "move" && !free) { if (D.axis !== "x") x = D.x0; if (D.axis !== "y") y = D.y0; }
@@ -924,7 +929,7 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
   function endDrag(commit) {
     if (!D) return;
     const plan = D.plan, d = D;
-    lastDrag = { kind: d.kind, axis: d.axis, home: d.home ? { top: d.home.top, bar: d.home.B?.bar } : d.home, commit: !!commit, plan: plan ? { sig: plan.sig, same: !!plan.same, op: !!plan.op, bar: plan.B?.bar, top: plan.S?.top, bin: !!plan.bin } : null };
+    lastDrag = { dbg: d.dbg, kind: d.kind, axis: d.axis, home: d.home ? { top: d.home.top, bar: d.home.B?.bar } : d.home, commit: !!commit, plan: plan ? { sig: plan.sig, same: !!plan.same, op: !!plan.op, bar: plan.B?.bar, top: plan.S?.top, bin: !!plan.bin } : null };
     D = null;
     const willCommit = commit && plan?.op && !plan.same;
     // (a preview shown and nothing kept: the music as it is again)
@@ -1185,7 +1190,7 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
   let painted = [], greyed = [], heated = [], drawn = null;
   function paintSel(rootEl = document.getElementById("stage"), ids, uids, hot) {
     if (ids) drawn = ids;
-    for (const n of painted) n.classList.remove("se-sel");
+    for (const n of painted) n.classList.remove("se-sel", "se-anchor");
     for (const n of greyed) n.classList.remove("se-fill");
     for (const n of heated) n.classList.remove("se-hot");
     painted = []; greyed = []; heated = [];
@@ -1204,9 +1209,14 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
     if (rootEl && map) for (const [id, v] of map) if (v.fill) { const n = byId(rootEl, id); if (n) { n.classList.add("se-fill"); greyed.push(n); } }
     if (D) { word.hidden = true; return; } // (a drag's preview drawn: nothing there is the selection)
     if (!rootEl || !E.sel) { placePaddle(); placeWord(); return; }
-    for (let k = E.sel.i; k <= E.sel.j; k++) for (const id of idsOf(E.sel.part, k)) {
+    const evs = evsOf(E.sel.part);
+    for (let k = E.sel.i; k <= E.sel.j; k++) {
+      // (v176: a stretch lights its notes and rests, not the background between them)
+      if (E.sel.j > E.sel.i && isFill(evs[k])) continue;
+      for (const id of idsOf(E.sel.part, k)) {
       const n = byId(rootEl, id);
-      if (n) { n.classList.add("se-sel"); painted.push(n); }
+      if (n) { n.classList.add("se-sel"); painted.push(n); if (E.multi && k === E.anchor) n.classList.add("se-anchor"); }
+      }
     }
     placePaddle();
     placeWord();
@@ -1216,6 +1226,7 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
   }
   function placeBand() {
     band.replaceChildren();
+    return; // (v176: no band — the stretch's notes are lit, nothing else)
     if (D || !E.sel || E.sel.j === E.sel.i && !E.multi) return;
     // one band a staff (a stretch may run on into the next system), the start and the end marked
     const groups = new Map();
@@ -1241,15 +1252,27 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
       if (k === list.length - 1) band.append(svg("rect", { class: "e", x: x1 - 2, y: y0 - 4, width: 4, height: y1 - y0 + 8, rx: 2 }), svg("circle", { class: "e", cx: x1, cy: y1 + 6, r: 5 }));
     });
   }
-  // (Select mode: a tap reaches the selection out to that note, from where it began)
+  // (v176) a note held: a stretch begins there — the next note tapped ends it (anything else: let go)
+  function holdStart(ids) {
+    let v = null;
+    if (ids && E.built) for (const id of ids) { const w = E.built.ids.get(id); if (w && w.k >= 0) { v = w; break; } }
+    if (!v || isFill(evsOf(v.part)[v.k])) return false;
+    select(v.part, v.k);
+    E.multi = true;
+    E.anchor = v.k;
+    show();
+    return true;
+  }
+  // (a tap while a stretch waits for its end: that note ends it; the background or the paper lets it go)
   function extend(ids) {
     let v = null;
     if (ids && E.built) for (const id of ids) { const w = E.built.ids.get(id); if (w && w.k >= 0) { v = w; break; } }
     // (v172: the background or the paper lets the selection go — it used to reach out to it, so a tap
     // away never cleared)
-    if (!v || isFill(evsOf(v.part)[v.k])) { select(null); return; }
-    if (!E.sel || E.sel.part !== v.part || E.anchor == null) { select(v.part, v.k); return; }
+    if (!v || isFill(evsOf(v.part)[v.k])) { E.multi = false; select(null); show(); return; }
+    if (!E.sel || E.sel.part !== v.part || E.anchor == null) { E.multi = false; select(v.part, v.k); show(); return; }
     const a = E.anchor;
+    E.multi = false;
     E.sel = { part: v.part, i: Math.min(a, v.k), j: Math.max(a, v.k) };
     show();
   }
@@ -1318,6 +1341,8 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
     selShown: () => painted.some((n) => n.isConnected),
     multi: () => !!E.multi,
     extend: (ids) => extend(ids),
+    holdStart: (ids) => holdStart(ids),
+    endStretch: () => { if (E.multi) { E.multi = false; show(); } },
     decorate: (rootEl, ids, uids, hot) => paintSel(rootEl, ids, uids, hot),
     src: () => ({ ...src }),
     dragStart: (spec, x, y, pointerType) => startDrag(spec, x, y, pointerType !== "mouse"),
