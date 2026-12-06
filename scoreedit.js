@@ -25,7 +25,7 @@ import {
   parseLyrics, lyricsText, partEvents, partText, totalOf, setLength, padParts, dropBar, syllableIndex, timeOf,
   spell, stepTo, posOf, pitchOfStep, durLetter, START_OCTAVE, placeEvent, eventAt, onsetOf,
   insertAt, removeRange, resize, isFill, fillersOf,
-} from "./composer.js?v=180";
+} from "./composer.js?v=181";
 const PN = ["voice", "rh", "lh"];
 const CLIP = "resonate.compose.clip";
 const HOLD_MS = 500;
@@ -192,6 +192,7 @@ select.chip { touch-action: manipulation; text-align: center; padding: 0 6px; }
 .se-ov .stick { stroke: rgba(255,122,26,0.6); stroke-width: 2; stroke-dasharray: 4 3; }
 .se-ov .grip { fill: rgba(255,122,26,0.25); stroke: #ff7a1a; stroke-width: 2; }
 .se-ov .float { color: #ff7a1a; }
+.se-ov .mag { fill: rgba(255,122,26,0.18); stroke: #ff7a1a; stroke-width: 2.5; }
 .se-paddle { position: fixed; left: 0; top: 0; z-index: 60; width: 40px; height: 40px; margin: -20px 0 0 -20px; border-radius: 50%; background: #ff7a1a; box-shadow: 0 2px 8px rgba(0,0,0,0.35); touch-action: none; cursor: grab; }
 .se-paddle::before { content: ""; position: absolute; left: 19px; bottom: 100%; width: 2px; height: var(--stick, 0px); background: rgba(255,122,26,0.55); pointer-events: none; }
 .se-paddle::after { content: ""; position: absolute; inset: 12px; border-radius: 50%; border: 2px solid rgba(255,255,255,0.85); pointer-events: none; }
@@ -865,6 +866,9 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
       const { part, i, j } = D;
       return { px: x, py: y, bin: true, sig: "bin", op: (P) => { const at = onsetOf(P[part], i); removeRange(P[part], i, j, beat); const k = eventAt(P[part], at); return { part, k: -1, j: -1, at: k }; } };
     }
+    const fx = x + D.off.x, fy = y + D.off.y; // (where the finger really is: the magnet ignores the axis lock)
+    const mg = mergeAt(fx, fy);
+    if (mg) return mg;
     // (a note moved: in time or in pitch, not both — the first movement decides, v163)
     // (v174) dragged onto another line's staff (a bar below or above on screen): a move there, in time
     // and pitch as the finger says — the axis lock would only read it as a pitch change
@@ -953,6 +957,59 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
       },
     };
   }
+  // (v181) Chords: a note dragged onto another note's head in the right or left hand — its centre
+  // within MAG staff spaces, MAG_OUT once caught (the magnet holds) — joins it: one chord, the
+  // note there keeping its length; the note dragged leaves a gap where it was (what follows stays
+  // put). Its pitch is the finger's. A pitch the chord already has: no magnet (dropped beside it).
+  const MAG = 0.6, MAG_OUT = 0.95;
+  function mergeAt(px, py) {
+    if (D.kind !== "bank" && D.kind !== "move") return null;
+    if (D.kind === "bank" && D.rest) return null;
+    if (D.kind === "move" && (!D.ref || D.i !== D.j)) return null;
+    const S = staffAt(D.geo, px, py, D.kind === "move" ? D.part : null);
+    if (!S || (S.part !== "rh" && S.part !== "lh")) return null;
+    const B = S.B, part = S.part, len = T().len, sp = S.sp;
+    const evs = evsOf(part);
+    const was = D.plan?.merge;
+    let best = null, t = 0;
+    evs.forEach((e, k) => {
+      const a = t;
+      t += e.dur;
+      if (e.kind !== "note" || a < B.bar * len || a >= (B.bar + 1) * len) return;
+      if (D.kind === "move" && part === D.part && k === D.i) return;
+      const dx = Math.abs(xAt(B, a) - px);
+      const lim = (was && was.part === part && was.k === k ? MAG_OUT : MAG) * sp;
+      if (dx <= lim && (!best || dx < best.dx)) best = { k, a, dx, e };
+    });
+    if (!best) return null;
+    const [lo, hi] = RANGE[part] || RANGE_ALL;
+    const pos = Math.max(posOf(spell(lo)), Math.min(posOf(spell(hi)), posAt(S, py)));
+    // the pitches it brings: from the bank, the finger's; a note moved, its own — moved by as many steps
+    // as the finger went up or down since it was picked up (a little wobble doesn't count; held
+    // sideways, none)
+    const ref = D.kind === "move" ? D.ref.notes : null;
+    let add;
+    if (ref) {
+      const v = (D.y0 + D.off.y - py) / (sp / 2), steps = D.axis === "x" ? 0 : Math.sign(v) * Math.floor(Math.abs(v) + 0.3);
+      add = ref.map((n) => stepTo(posOf(n) + steps, src.fifths));
+    } else add = [stepTo(pos, src.fifths)];
+    const have = new Set(best.e.notes.map((n) => stepTo(posOf(n), src.fifths).midi));
+    const fresh = add.filter((n) => !have.has(n.midi));
+    if (!fresh.length) return null;
+    const notes = [...best.e.notes.map((n) => ({ ...n })), ...fresh.map((n) => ({ ...n }))].sort((a, b) => posOf(a) - posOf(b));
+    const { k } = best, i = D.i, D0 = { kind: D.kind, part: D.part };
+    return {
+      px, py, S, B, part, t: best.a, pos: posOf(add[0]), notes, merge: { part, k }, sig: `m${part}${k}${fresh.map(nameOf).join("")}`,
+      op: (P) => {
+        if (D0.kind === "move") {
+          const e = P[D0.part][i];
+          e.kind = "rest"; e.notes = []; e.tie = false; e.fill = true; delete e._syl;
+        }
+        P[part][k].notes = notes.map((n) => ({ ...n }));
+        return { part, k, j: k };
+      },
+    };
+  }
   const GRACE = 0.2; // staff spaces (0.4 of a pitch step)
   function moveDrag(x, y) {
     if (!D) return;
@@ -994,7 +1051,7 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
     const out = { ...src };
     const uids = written(t, out, false);
     D.shown = true;
-    const hot = D.kind === "move" ? (E.uids[D.part] || []).slice(D.i, D.j + 1) : ["hot"];
+    const hot = P.merge ? [(E.uids[P.merge.part] || [])[P.merge.k]] : D.kind === "move" ? (E.uids[D.part] || []).slice(D.i, D.j + 1) : ["hot"];
     onPreview?.(out, uids, hot);
   }
   let lastDrag = null;
@@ -1020,7 +1077,7 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
       if (r && r.k >= 0) select(r.part, r.k, r.j);
       else select(null);
       // (v167) a note brought in stays free to place until something else changes
-      if (r && r.k >= 0 && r.k === r.j && ((d.kind === "bank" && !d.rest) || d.free)) E.fresh = E.uids[r.part]?.[r.k] ?? null;
+      if (r && r.k >= 0 && r.k === r.j && !plan.merge && ((d.kind === "bank" && !d.rest) || d.free)) E.fresh = E.uids[r.part]?.[r.k] ?? null;
     } else show();
   }
   // --- a stretch picked: a drag from the paper or a filler across the notes of one staff (v166) ---
@@ -1120,10 +1177,15 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
     // of what lands, at once, while that drawing comes)
     dim(null);
     const { S, B } = P, sp = S.sp;
+    if (P.merge) {
+      // the magnet: a ring where the note joins the chord
+      const x = xAt(B, P.t), y = yAt(S, P.pos);
+      kids.push(svg("ellipse", { cx: x, cy: y, rx: sp * 1.05, ry: sp * 0.8, class: "mag" }));
+    }
     if (!P.rest && P.notes) {
       const x = xAt(B, P.t), top = Math.min(...P.notes.map((n) => yAt(S, posOf(n))));
       const lab = svg("text", { x, y: Math.min(top - sp * 1.2, S.top - sp * 1.3), class: "lab" });
-      lab.textContent = P.notes.map(nameOf).join(" ");
+      lab.textContent = (P.merge ? "⊕ " : "") + P.notes.map(nameOf).join(" ");
       kids.push(lab);
     }
     ov.replaceChildren(...kids);
