@@ -14,28 +14,28 @@
 //
 // A PDF only (added, not converted yet: docs/LIBRARY.md) opens straight into its PDF (📄's view, no
 // Verovio): ‹ › and the pedals turn its pages, the keyboard stays under it, ⟳ reads Convert.
-import { spaceChanged } from "./nav.js?v=164";
-import { SAMPLES, loadSong, songChoices, songRev } from "./catalog.js?v=164";
-import { prepare, buildView, VIEW_LABELS, keeps } from "./playprep.js?v=164";
-import { decorate, fullName, labelOf } from "./playnames.js?v=164";
-import { loadPiano, pianoNow, holdPiano, primeHold, playPiano, keepAlive, pianoBus } from "./piano.js?v=164";
-import { parseMusicXml, DEFAULT_TEMPO } from "./musicxml.js?v=164";
-import { timeline, track, onsets, nextOnset, barAt } from "./playtime.js?v=164";
-import { listPdfIds, getPdf, persistent, dbGen } from "./library.js?v=164";
-import * as lib from "./library.js?v=164"; // (getSong; getPages where this library has it)
-import { readLayout, matchMeasures, sheetPages, focusRects, musicPages } from "./pdfmap.js?v=164";
-import { mountKeyboard } from "./keyboard.js?v=164";
-import { chordMoments } from "./chords.js?v=164";
-import { barsText, sliceMeasures, spanInfo, placeOf, textLegend } from "./scoretext.js?v=164";
-import { remote, hasAssistant, shareFocus, shareFingering } from "./assist.js?v=164";
-import { fingerText } from "./fingertext.js?v=164";
-import { fingeringFor, stats as fingStats } from "./fingering.js?v=164";
-import { sungXml } from "./unfoldxml.js?v=164";
-import { transposeXml, scoreShift, keyFor } from "./transposexml.js?v=164";
-import { transposeKey, keyName } from "./music.js?v=164";
-import { buildScore, readSource } from "./composer.js?v=164";
-import { mountEditor } from "./scoreedit.js?v=164";
-import { corrReport, setCorrHidden } from "./corrections.js?v=164";
+import { spaceChanged } from "./nav.js?v=165";
+import { SAMPLES, loadSong, songChoices, songRev } from "./catalog.js?v=165";
+import { prepare, buildView, VIEW_LABELS, keeps } from "./playprep.js?v=165";
+import { decorate, fullName, labelOf } from "./playnames.js?v=165";
+import { loadPiano, pianoNow, holdPiano, primeHold, playPiano, keepAlive, pianoBus } from "./piano.js?v=165";
+import { parseMusicXml, DEFAULT_TEMPO } from "./musicxml.js?v=165";
+import { timeline, track, onsets, nextOnset, barAt } from "./playtime.js?v=165";
+import { listPdfIds, getPdf, persistent, dbGen } from "./library.js?v=165";
+import * as lib from "./library.js?v=165"; // (getSong; getPages where this library has it)
+import { readLayout, matchMeasures, sheetPages, focusRects, musicPages } from "./pdfmap.js?v=165";
+import { mountKeyboard } from "./keyboard.js?v=165";
+import { chordMoments } from "./chords.js?v=165";
+import { barsText, sliceMeasures, spanInfo, placeOf, textLegend } from "./scoretext.js?v=165";
+import { remote, hasAssistant, shareFocus, shareFingering } from "./assist.js?v=165";
+import { fingerText } from "./fingertext.js?v=165";
+import { fingeringFor, stats as fingStats } from "./fingering.js?v=165";
+import { sungXml } from "./unfoldxml.js?v=165";
+import { transposeXml, scoreShift, keyFor } from "./transposexml.js?v=165";
+import { transposeKey, keyName } from "./music.js?v=165";
+import { buildScore, readSource } from "./composer.js?v=165";
+import { mountEditor } from "./scoreedit.js?v=165";
+import { corrReport, setCorrHidden } from "./corrections.js?v=165";
 
 const $ = (id) => document.getElementById(id);
 const stage = $("stage"), msgEl = $("msg"), pgEl = $("pg");
@@ -4536,7 +4536,7 @@ async function songMap(doc) {
     const kept = S.st.pdfMusic;
     if (kept && kept.n === n && Array.isArray(kept.music) && kept.music.length >= last) music = kept.music;
     else {
-      const { findStaves } = await import("./omr/pdfprep.js?v=164");
+      const { findStaves } = await import("./omr/pdfprep.js?v=165");
       const t0 = performance.now();
       music = await musicPages(doc, findStaves, { need: last });
       S.t.pdfMusic = ms(t0);
@@ -5440,7 +5440,7 @@ function startEdit() {
   if (ED || !S.comp || !S.song) return;
   stopPlay();
   ED = { id: S.song, src: { ...S.comp, title: S.comp.title || S.title }, drawT: 0, saveT: 0, xml: S.written };
-  ED.ed = mountEditor(stage, { src: ED.src, onChange: editChanged, onDone: () => endEdit() });
+  ED.ed = mountEditor(stage, { src: ED.src, onChange: editChanged, onPreview: previewEdit, onDone: () => endEdit() });
   ED.ed.built(buildScore(ED.src));
   // (a new song's bars of rests, or text typed by hand made whole bars: drawn, kept)
   if (ED.ed.filled) { ED.src = ED.ed.src(); redrawEdit(ED); }
@@ -5468,32 +5468,51 @@ function editChanged(src, draw = true) {
   clearTimeout(E.drawT);
   E.drawT = setTimeout(() => { if (ED === E) redrawEdit(E); }, draw ? 200 : 600);
 }
+// A drag in the editor: the music drawn as it would be if let go now (src), or as it is (null) —
+// nothing saved, the editor's ids left as they are. One drawing at a time, the newest next.
+function previewEdit(src) {
+  const E = ED;
+  if (!E) return;
+  E.prev = src ? buildScore(src).xml : E.xml;
+  if (E.prevBusy) return;
+  E.prevBusy = true;
+  (async () => {
+    try {
+      while (E.prev && ED === E) { const xml = E.prev; E.prev = null; await showEdit(E, xml); }
+    } finally { E.prevBusy = false; }
+  })();
+}
 async function redrawEdit(E) {
   const r = buildScore(E.src);
   E.ed.built(r);
   E.xml = r.xml;
+  E.prev = null;
   clearTimeout(E.saveT);
   E.saveT = setTimeout(() => saveEdit(E), 1200);
+  if (S.song !== E.id) return;
+  S.comp = E.src;
+  S.title = E.src.title || S.title;
+  return showEdit(E, r.xml, true);
+}
+async function showEdit(E, xml, pickView = false) {
   if (S.song !== E.id) return;
   const gen = ++S.gen;
   clearPeek();
   stopPlay();
-  S.title = E.src.title || S.title;
-  S.comp = E.src;
-  S.written = r.xml;
+  S.written = xml;
   S.unf = null;
-  S.wkey = writtenKey(r.xml);
+  S.wkey = writtenKey(xml);
   S.shift = S.st.keyAll ? scoreShift(singKeys()[S.song]) : 0;
-  S.xml = transposeXml(r.xml, S.shift);
+  S.xml = transposeXml(xml, S.shift);
   S.T = S.Tid = S.qs = S.sel = null;
   S.sing = undefined;
   try { S.P = prepare(S.xml); } catch (err) { console.warn("edit prepare", err); return; }
   S.built = new Map();
   const views = S.P.views;
   // (the full score once it has one — the voice came — unless a view was chosen by hand)
-  if (!(S.view in views) || (!ED?.viewPicked && "score" in views)) S.view = "score" in views ? "score" : "both" in views ? "both" : Object.keys(views)[0];
+  if (!(S.view in views) || (pickView && !ED?.viewPicked && "score" in views)) S.view = "score" in views ? "score" : "both" in views ? "both" : Object.keys(views)[0];
   viewMenu();
-  fingReset(S.song);
+  if (pickView) fingReset(S.song); // (a preview: the fingering stays the song's as kept)
   await loadView(gen);
 }
 async function saveEdit(E) {
