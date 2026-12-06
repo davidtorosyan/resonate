@@ -140,7 +140,7 @@ async function run(dev, phone) {
       const Pd = await page.$eval('.se-paddle', (d) => { const r = d.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, shown: !d.hidden }; });
       await page.mouse.move(Pd.x, Pd.y); await page.mouse.down();
       let hot = 0;
-      for (let k = 1; k <= 12; k++) { await page.mouse.move(Pd.x + 60 * k / 12, Pd.y - spS * 1.5 * k / 12); await page.waitForTimeout(40); if (k === 12) { await page.waitForTimeout(300); hot = await page.$$eval('#stage .se-hot', (n) => n.length); } }
+      for (let k = 1; k <= 12; k++) { await page.mouse.move(Pd.x + 72 * k / 12, Pd.y - spS * 1.5 * k / 12); await page.waitForTimeout(40); if (k === 12) { await page.waitForTimeout(300); hot = await page.$$eval('#stage .se-hot', (n) => n.length); } }
       await page.mouse.up(); await page.waitForTimeout(200);
       const after = (await ed(page)).src.voice.split('|')[1].trim().split(/\s+/);
       ok(Pd.shown && hot > 0, `${dev}: the note in hand glows while dragged (${hot})`);
@@ -271,9 +271,13 @@ async function run(dev, phone) {
   await page.click('.se button[aria-label="Undo"]'); await settle(page);
   { const r = await at(page, 'cv0x0x0'); await page.mouse.click(r.x, r.y); await page.waitForTimeout(150); }
   await selMenu('Copy'); await closeMenus();
-  { const r = await at(page, 'cv5x0x0'); await page.mouse.click(r.x, r.y); await page.waitForTimeout(150); }
   await selMenu('Paste');
-  ok(/^G4?e?\s/.test(await bar2()), `${dev}: Paste: where the selection is (${await bar2()})`);
+  ok(await page.$eval('.se-float.clipp', (c) => !c.hidden && c.querySelectorAll('.ics svg').length > 0), `${dev}: Paste: the clip floats, the menu closed (${await page.$$eval('.se-float.menu:not([hidden])', (m) => m.length)} open)`);
+  { const r = await at(page, 'cv5x0x0'), k = await page.$eval('.se-float.clipp .knob', (b) => { const q = b.getBoundingClientRect(); return { x: q.left + q.width / 2, y: q.top + q.height / 2 }; });
+    await page.mouse.move(k.x, k.y); await page.mouse.down();
+    for (let i = 1; i <= 12; i++) { await page.mouse.move(k.x + (r.x - 2 - k.x) * i / 12, k.y + (r.y + 10 - k.y) * i / 12); await page.waitForTimeout(20); }
+    await page.waitForTimeout(150); await page.mouse.up(); await page.waitForTimeout(300); await settle(page); }
+  ok(/^G4?e?\s/.test(await bar2()) && await page.$eval('.se-float.clipp', (c) => c.hidden), `${dev}: the clip dragged onto bar 2: put in there, the clip gone (${await bar2()})`);
   ok((await perLines()) === per0, `${dev}: the lines keep their bars after a paste (${per0} → ${await perLines()})`);
   await selMenu('Clear selection');
   ok(!(await ed(page)).sel, `${dev}: Clear selection`);

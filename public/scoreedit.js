@@ -25,7 +25,7 @@ import {
   parseLyrics, lyricsText, partEvents, partText, totalOf, setLength, padParts, dropBar, syllableIndex, timeOf,
   spell, stepTo, posOf, pitchOfStep, durLetter, START_OCTAVE, placeEvent, eventAt, onsetOf,
   insertAt, removeRange, resize, isFill, fillersOf,
-} from "./composer.js?v=177";
+} from "./composer.js?v=178";
 const PN = ["voice", "rh", "lh"];
 const CLIP = "resonate.compose.clip";
 const HOLD_MS = 500;
@@ -129,6 +129,13 @@ select.chip { touch-action: manipulation; text-align: center; padding: 0 6px; }
 .se-floats { position: fixed; left: 0; right: 0; bottom: 120px; z-index: 65; display: flex; justify-content: center; pointer-events: none; padding: 0 8px; }
 .se-float { pointer-events: auto; box-sizing: border-box; max-width: min(36rem, calc(100vw - 16px)); padding: 8px; background: rgba(35,34,74,0.97); border: 1px solid rgba(255,255,255,0.2); border-radius: 14px; box-shadow: 0 10px 30px rgba(0,0,0,0.5); color: #e8e8f0; font: 14px system-ui, -apple-system, "Segoe UI", sans-serif; transition: opacity .15s; }
 .se-float[hidden] { display: none !important; }
+.se-float.clipp { display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 8px; touch-action: none; cursor: grab; border-color: #ff7a1a; }
+.se-float.clipp .knob { flex: none; width: 34px; height: 34px; border-radius: 50%; background: #ff7a1a; box-shadow: inset 0 0 0 9px #ff7a1a, inset 0 0 0 11px rgba(255,255,255,0.85); }
+.se-float.clipp .ics { display: flex; align-items: center; gap: 2px; color: #ffb27a; pointer-events: none; }
+.se-float.clipp .ics svg { width: 18px; height: 26px; }
+.se-float.clipp .more { font-size: 12px; margin-left: 4px; }
+.se-float.clipp .x { min-width: 40px; }
+.se-floats[data-drag] .clipp { opacity: 0.25; }
 .se-float.panel { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .se-float.textp { flex-direction: column; align-items: stretch; width: min(36rem, calc(100vw - 16px)); }
 .se-float input, .se-float select, .se-float button, .se-float textarea { font: inherit; color: inherit; background: rgba(255,255,255,0.07); border: 1px solid rgba(255,255,255,0.18); border-radius: 10px; }
@@ -303,10 +310,14 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
   multiT.className = "rt";
   multiT.setAttribute("role", "switch");
   multiT.innerHTML = `<span class="sw" aria-hidden="true"></span>${IC.select}<span>Drag select</span>`;
-  const copyB = item(IC.copy, "Copy", () => { copy(); show(); });
-  const cutB = item(IC.cut, "Cut", () => { if (copy()) del(); });
-  const pasteB = item(IC.paste, "Paste", () => { if (E.sel) paste(E.sel.part, onsetOf(evsOf(E.sel.part), E.sel.i)); });
-  const delB = item(IC.del, "Delete", () => del());
+  // (v178: the menu closes once it's done something — open, it covered the music's lower lines)
+  const copyB = item(IC.copy, "Copy", () => { copy(); E.panel = null; show(); });
+  const cutB = item(IC.cut, "Cut", () => { if (copy()) { E.panel = null; del(); } });
+  // (v178) Paste: the clipboard floats above the bar as a clip with its own knob — dragged onto the
+  // music it shows where it lands, let go it's put in there (the owner: "floating notes … I can move
+  // around with my paddle and place where I want"; pasting at the selection gave no choice of place)
+  const pasteB = item(IC.paste, "Paste", () => { if (clip()?.evs?.length) { E.clipOut = true; E.panel = null; fillClip(); show(); } });
+  const delB = item(IC.del, "Delete", () => { E.panel = null; del(); });
   const clearB = item(IC.clear, "Clear selection", () => select(null));
   clearB.querySelector("span").textContent = "Clear";
   const selP = el("div", { className: "se-float menu" }, [copyB, cutB, pasteB, delB, clearB]);
@@ -357,7 +368,15 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
   help.innerHTML = `<code>C D E</code> notes (octave nearest the one before; <code>C4</code> = middle C) · <code>#</code> <code>b</code> <code>n</code> · lengths after a note <code>w h q e s</code>, a dot <code>.</code> · <code>r</code> rest · <code>[C E G]h</code> chord · <code>~</code> tie · <code>|</code> bar line. Words: <code>Twin-kle twin-kle</code>, <code>_</code> holds a note.`;
   const textP = el("div", { className: "se-float panel textp" }, [tabs, ta, err, help]);
   // (the bank, the song and the text float over the music: the bar never changes height — v163)
-  const floats = el("div", { className: "se-floats" }, [bankP, selP, toolsP, moreP, textP]);
+  const clipP = el("div", { className: "se-float clipp", hidden: true });
+  const floats = el("div", { className: "se-floats" }, [bankP, selP, toolsP, moreP, textP, clipP]);
+  // the clip: its knob, what it holds (up to 6 icons and how many more), ✕
+  function fillClip() {
+    const c = clip(), evs = (c?.evs || []).filter((e) => !e.fill);
+    const icons = evs.slice(0, 6).map((e) => (e.kind === "rest" ? restIcon(e.dur) : noteIcon(e.dur))).join("");
+    clipP.innerHTML = `<span class="knob" aria-hidden="true"></span><span class="ics">${icons}${evs.length > 6 ? `<span class="more">+${evs.length - 6}</span>` : ""}</span><button type="button" class="x" aria-label="Put the clip away">✕</button>`;
+    clipP.setAttribute("aria-label", "Pasted notes: drag them onto the music");
+  }
   after.after(root);
   // the long press's menu, the bin a drag can drop into
   const menu = el("div", { className: "se-menu", hidden: true });
@@ -815,6 +834,10 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
         const free = i === j && E.fresh != null && E.uids[part]?.[i] === E.fresh;
         D = { kind: "move", part, i, j, e, ref, t0, d: totalOf(evs.slice(i, j + 1)), off, geo, touch, x0: x, y0: y, axis: free ? "free" : null, free };
       }
+    } else if (spec.kind === "paste") {
+      const c = clip(), evs = c?.evs || [];
+      if (!evs.length) return false;
+      D = { kind: "paste", group: evs, d: evs[0].dur, rest: evs[0].kind === "rest", off: { x: 0, y: touch ? -64 : -10 }, geo, touch };
     } else {
       D = { kind: "bank", d: spec.d, rest: !!spec.rest, off: { x: 0, y: touch ? -64 : -10 }, geo, touch };
     }
@@ -895,6 +918,21 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
         },
       };
     }
+    // the clip: put in where it lands, as copied (its pitches kept), before what's there
+    if (D.kind === "paste") {
+      const t = slotAt(part, B.bar, raw, gridOf(Math.min(D.d, beat)), 0, 0.25);
+      const src0 = D.group, first = src0.find((e) => e.kind === "note");
+      return {
+        px, py, S, B, part, t, pos: first ? posOf(first.notes[0]) : null, notes: first ? first.notes : null, d: D.d, rest: !first, sig: `p${part}${t}`,
+        op: (P) => {
+          const group = src0.map((e) => ({ kind: e.kind, notes: (e.notes || []).map((x) => ({ ...x })), dur: e.dur, tie: !!e.tie, ...(e.fill ? { fill: true } : {}), ...(part === "voice" ? { _syl: e.syl ?? null } : {}), _u: "hot" }));
+          const k = insertAt(P[part], group, t, beat);
+          let last = k;
+          for (let x = k; x < P[part].length && x < k + group.length; x++) if (!isFill(P[part][x])) last = x;
+          return { part, k, j: last };
+        },
+      };
+    }
     // from the bank: a note (or a rest a beat long) put in where it lands
     const d = D.d;
     const g = gridOf(d);
@@ -915,6 +953,7 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
       },
     };
   }
+  const GRACE = 0.2; // staff spaces (0.4 of a pitch step)
   function moveDrag(x, y) {
     if (!D) return;
     D.x = x; D.y = y;
@@ -926,7 +965,19 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
       else if (D.axis === "y" && dx > 1.5 * dy + 12) D.axis = "x";
       else if (D.axis === "x" && dy > 1.5 * dx + 12) D.axis = "y";
     }
-    D.plan = planAt(x, y);
+    // (v178) a grace zone: a new place is taken only once the finger is a fifth of a staff space into it, along the way it
+    // moves — on the border between two places the music flickered from one to the other and back.
+    // A quick drag is past it at once; the bin and leaving the staves aren't held back.
+    const next = planAt(x, y), cur = D.plan;
+    if (D.lx != null) { const mx = x - D.lx, my = y - D.ly, m = Math.hypot(mx, my); if (m > 0.5) { D.ux = mx / m; D.uy = my / m; } }
+    D.lx = x; D.ly = y;
+    let hold = false;
+    if (cur && cur.S && next.S && !cur.bin && !next.bin && cur.sig !== next.sig && D.ux != null) {
+      const gr = cur.S.sp * GRACE;
+      const back = planAt(x - D.ux * gr, y - D.uy * gr);
+      if (back.sig !== next.sig) hold = true;
+    }
+    if (!hold) D.plan = next;
     if (D.plan.bin) bin.dataset.over = ""; else delete bin.dataset.over;
     drawDrag();
     preview();
@@ -953,6 +1004,7 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
     lastDrag = { kind: d.kind, axis: d.axis, home: d.home ? { top: d.home.top, bar: d.home.B?.bar } : d.home, commit: !!commit, plan: plan ? { sig: plan.sig, same: !!plan.same, op: !!plan.op, bar: plan.B?.bar, top: plan.S?.top, bin: !!plan.bin } : null };
     D = null;
     const willCommit = commit && plan?.op && !plan.same;
+    if (d.kind === "paste" && commit && (willCommit || plan?.bin)) E.clipOut = false;
     // (a preview shown and nothing kept: the music as it is again)
     if (d.shown && !willCommit) onPreview?.(null);
     delete root.dataset.drag;
@@ -1135,6 +1187,25 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
     bankP.addEventListener("pointercancel", up);
     bankP.addEventListener("click", (e) => e.preventDefault());
   }
+  // the clip: dragged onto the music (from anywhere on it but its ✕); let go there, it's put in
+  {
+    let g = null;
+    clipP.addEventListener("pointerdown", (e) => {
+      if (e.target.closest(".x")) return;
+      e.preventDefault();
+      try { clipP.setPointerCapture(e.pointerId); } catch {}
+      g = { id: e.pointerId, x: e.clientX, y: e.clientY, on: false };
+    });
+    clipP.addEventListener("pointermove", (e) => {
+      if (!g || e.pointerId !== g.id) return;
+      if (!g.on && Math.hypot(e.clientX - g.x, e.clientY - g.y) > 6) g.on = startDrag({ kind: "paste" }, e.clientX, e.clientY, e.pointerType !== "mouse");
+      if (g.on) moveDrag(e.clientX, e.clientY);
+    });
+    const up = (e) => { if (!g || e.pointerId !== g.id) return; const was = g; g = null; if (was.on) endDrag(e.type === "pointerup"); };
+    clipP.addEventListener("pointerup", up);
+    clipP.addEventListener("pointercancel", up);
+    clipP.addEventListener("click", (e) => { if (e.target.closest(".x")) { E.clipOut = false; show(); } });
+  }
   const repaddle = () => { placePaddle(); placeWord(); placeBand(); };
   addEventListener("resize", repaddle);
   addEventListener("resize", () => placeFloats());
@@ -1169,6 +1240,7 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
     } else E.wordK = null;
     for (const b of bankP.children) b.setAttribute("aria-pressed", String(!!(on && Number(b.dataset.d) === (cur()?.kind === "rest" ? 0 : cur()?.dur))));
     moreP.hidden = E.panel !== "more";
+    clipP.hidden = !E.clipOut;
     selP.hidden = E.panel !== "sel";
     toolsP.hidden = E.panel !== "tools";
     selB.setAttribute("aria-expanded", String(E.panel === "sel"));
@@ -1178,7 +1250,7 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
       const objs = on ? evsOf(E.sel.part).slice(E.sel.i, E.sel.j + 1).filter((x) => !isFill(x)) : [];
       const notes = objs.some((x) => x.kind === "note");
       copyB.disabled = cutB.disabled = delB.disabled = !objs.length;
-      pasteB.disabled = !on || !clip()?.evs?.length;
+      pasteB.disabled = !clip()?.evs?.length;
       clearB.disabled = !on;
       octDn.disabled = octUp.disabled = tieB.disabled = !notes;
       tieB.setAttribute("aria-pressed", String(notes && !!objs.find((x) => x.kind === "note")?.tie));
