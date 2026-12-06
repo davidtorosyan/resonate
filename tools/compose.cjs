@@ -128,7 +128,34 @@ async function run(dev, phone) {
     const r5 = await at(page, 'cv5x0x0');
     await dragFrom(await bi(24), { x: r5.x, y: r5.y + 10 });
     ok(/^[A-G]q? x x x/.test((await ed(page)).src.voice.split('|')[1].trim()) && (await ed(page)).src.voice.startsWith('Ge Ch Eq xe |'), `${dev}: a quarter on the background: written over it, nothing moved (${(await ed(page)).src.voice.split('|')[1]})`);
+    // (v167) the note just brought in moves freely: later and higher in one drag, no axis lock
+    await settle(page);
+    const spS = await page.evaluate(() => { const st = document.querySelector('#stage g.staff'); const ys = [...st.children].filter((c) => c.tagName === 'path').map((c) => { const r = c.getBoundingClientRect(); return r.top + r.height / 2; }); return (Math.max(...ys) - Math.min(...ys)) / 4; });
+    {
+      const before = (await ed(page)).src.voice.split('|')[1].trim().split(/\s+/)[0];
+      const Pd = await page.$eval('.se-paddle', (d) => { const r = d.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, shown: !d.hidden }; });
+      await page.mouse.move(Pd.x, Pd.y); await page.mouse.down();
+      let hot = 0;
+      for (let k = 1; k <= 12; k++) { await page.mouse.move(Pd.x + 60 * k / 12, Pd.y - spS * 1.5 * k / 12); await page.waitForTimeout(40); if (k === 12) { await page.waitForTimeout(300); hot = await page.$$eval('#stage .se-hot', (n) => n.length); } }
+      await page.mouse.up(); await page.waitForTimeout(200);
+      const after = (await ed(page)).src.voice.split('|')[1].trim().split(/\s+/);
+      ok(Pd.shown && hot > 0, `${dev}: the note in hand glows while dragged (${hot})`);
+      ok(/^x/.test(after[0]) && after.some((t) => /^[A-G]/.test(t) && t.replace(/[0-9q]/g, '') !== before.replace(/[0-9q]/g, '')), `${dev}: the note brought in moved later and higher in one drag (${before} → ${after.join(' ')})`);
+      await page.click('.se button[aria-label="Undo"]'); await settle(page);
+    }
     await page.click('.se button[aria-label="Undo"]');
+    await settle(page);
+    // (v167) a filler's paddle brings a note in from the background, anywhere (no axis lock)
+    {
+      const f = await at(page, 'cv6x0x0'); await page.mouse.click(f.x, f.y); await page.waitForTimeout(200);
+      const Pd = await page.$eval('.se-paddle', (d) => { const r = d.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, shown: !d.hidden }; });
+      await page.mouse.move(Pd.x, Pd.y); await page.mouse.down();
+      for (let k = 1; k <= 12; k++) { await page.mouse.move(Pd.x + 40 * k / 12, Pd.y - spS * 2 * k / 12); await page.waitForTimeout(30); }
+      await page.mouse.up(); await page.waitForTimeout(200);
+      const b2 = (await ed(page)).src.voice.split('|')[1].trim();
+      ok(Pd.shown && /[A-G]/.test(b2), `${dev}: a filler's paddle brings a note in where it's dropped (${b2})`);
+      await page.click('.se button[aria-label="Undo"]'); await settle(page);
+    }
     await page.click('.se .bankb');
     await settle(page);
   }
@@ -172,8 +199,11 @@ async function run(dev, phone) {
   }
   // a word on the first note, typed on the score; Enter → the next sung note
   p = await at(page, 'cv0x0x0'); await page.mouse.click(p.x, p.y); await page.waitForTimeout(200);
-  const wf = await page.$eval('.se-word', (w) => { const r = w.getBoundingClientRect(); return { shown: !w.hidden, y: r.top }; });
-  ok(wf.shown && wf.y > p.y, `${dev}: the word's field on the score, under its note`);
+  { const w0 = await page.$eval('.se-word', (w) => !w.hidden); const wb = await page.$('.se button[aria-label="A word on this note"]:not([hidden])');
+    ok(!w0 && !!wb, `${dev}: a note with no word: no field, a Word button (field ${w0})`);
+    await wb.click(); await page.waitForTimeout(150); }
+  const wf = await page.$eval('.se-word', (w) => { const r = w.getBoundingClientRect(); return { shown: !w.hidden, y: r.top, focus: document.activeElement === w }; });
+  ok(wf.shown && wf.focus && wf.y > p.y, `${dev}: Word opens the field on the score, under its note`);
   await page.fill('.se-word', 'A-');
   await page.press('.se-word', 'Enter');
   await page.keyboard.type('men');

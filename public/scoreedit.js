@@ -25,7 +25,7 @@ import {
   parseLyrics, lyricsText, partEvents, partText, totalOf, setLength, padParts, dropBar, syllableIndex, timeOf,
   spell, stepTo, posOf, pitchOfStep, durLetter, START_OCTAVE, placeEvent, eventAt, onsetOf,
   insertAt, removeRange, resize, isFill, fillersOf,
-} from "./composer.js?v=166";
+} from "./composer.js?v=167";
 const PN = ["voice", "rh", "lh"];
 const CLIP = "resonate.compose.clip";
 const HOLD_MS = 500;
@@ -158,6 +158,11 @@ select.chip { touch-action: manipulation; text-align: center; padding: 0 6px; }
 .se-bin[data-over] .lid { transform: rotate(-25deg); }
 .se-bin[hidden] { display: none; }
 #stage .se-sel :not(.nn):not(.nn *):not(g.verse):not(g.verse *) { fill: #ff7a1a; stroke: #ff7a1a; }
+/* (v167) the note in your hand while it's dragged: orange with a glow, apart from the notes already there */
+#stage .se-hot :not(.nn):not(.nn *):not(g.verse):not(g.verse *) { fill: #ff6a00; stroke: #ff6a00; }
+#stage .se-hot { filter: drop-shadow(0 0 2px #ff8a2a) drop-shadow(0 0 5px rgba(255, 122, 26, 0.7)); }
+#stage .se-hot > .nn.nb-f rect { fill: #e2600a; stroke: none; }
+#stage .se-hot > .nn.nb-h rect { stroke: #e2600a; fill: #ffe3c7; }
 #stage .se-sel > .nn.nb-f rect { fill: #e2600a; stroke: none; }
 #stage .se-sel > .nn.nb-h rect { stroke: #e2600a; fill: #ffe3c7; }
 #stage .se-sel > .nn.nb-h text { fill: #e2600a; }
@@ -178,6 +183,8 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
   const octDn = btn("8↓", "Octave down", () => nudge(-7));
   const octUp = btn("8↑", "Octave up", () => nudge(7));
   const tieB = btn("Tie", "Tie to the next note", () => tie());
+  // (v167) a word is offered only when asked for (or the note has one): this button opens the field
+  const wordB = btn("Word", "A word on this note", () => { E.wordOn = true; show(); word.focus(); word.select(); });
   // (v166) the word: on the score, where it's sung — over the selected note's lyric
   const word = el("input", { className: "se-word", placeholder: "word", autocomplete: "off", spellcheck: false, hidden: true });
   word.setAttribute("aria-label", "The word sung on this note");
@@ -205,7 +212,7 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
   const moreB = btn("⚙", "Song: name, tempo, time, key, bars, text", () => toggle("more"));
   const done = btn("Done", "Done editing", () => onDone?.());
   done.className = "done";
-  const selBits = [partL, octDn, octUp, tieB];
+  const selBits = [partL, octDn, octUp, tieB, wordB];
   const row = el("div", { className: "row" }, [...selBits, el("span", { className: "sp" }), bankB, undoB, redoB, moreB, done]);
   root.append(row);
 
@@ -299,7 +306,7 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
     while (old.length && old[old.length - 1] == null) old.pop();
     if (JSON.stringify(words) !== JSON.stringify(old)) into.lyrics = lyricsText(words);
     const uids = {};
-    for (const p of PN) uids[p] = P[p].map((e) => e._u ?? (keepUids ? ++E.uidN : null));
+    for (const p of PN) uids[p] = P[p].map((e) => (e._u != null && (e._u !== "hot" || !keepUids) ? e._u : keepUids ? ++E.uidN : null));
     if (keepUids) E.uids = uids;
     return uids;
   }
@@ -325,6 +332,7 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
   function change(draw = true) { if (!quiet) onChange?.({ ...src }, draw, E.uids); }
   // A change to the parts' events: made, every part padded to whole bars, written back.
   function apply(fn) {
+    E.fresh = null;
     snap();
     const t = tagged();
     fn(t.P);
@@ -350,6 +358,7 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
   function select(part, i, j = i) {
     E.sel = part && i != null && i >= 0 ? { part, i: Math.min(i, j), j: Math.max(i, j) } : null;
     E.last = null;
+    E.wordOn = false;
     if (E.sel) E.tab = part;
     closeMenu();
     show();
@@ -359,7 +368,7 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
   function nextSung(d) {
     if (!E.sel) return;
     const evs = evsOf(E.sel.part);
-    for (let j = E.sel.i + d; j >= 0 && j < evs.length; j += d) if (syllableIndex(evs, j) != null) { select(E.sel.part, j); word.focus(); word.select(); return; }
+    for (let j = E.sel.i + d; j >= 0 && j < evs.length; j += d) if (syllableIndex(evs, j) != null) { select(E.sel.part, j); E.wordOn = true; show(); word.focus(); word.select(); return; }
   }
   function setNotes(notes, { advance = false } = {}) {
     if (!E.sel) return;
@@ -590,14 +599,22 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
     if (spec.kind === "move") {
       if (!E.sel) return false;
       const { part, i, j } = E.sel, evs = evsOf(part), e = evs[i];
-      if (!e || evs.slice(i, j + 1).every(isFill)) return false;
+      if (!e) return false;
       const t0 = onsetOf(evs, i);
+      const fill = evs.slice(i, j + 1).every(isFill);
       const B = geo.bars.get(Math.floor(t0 / T().len));
       const S = B?.staves.find((s) => s.part === part);
       if (!S) return false;
       const ref = evs.slice(i, j + 1).find((x) => x.kind === "note");
       const hx = xAt(B, t0), hy = ref ? yAt(S, posOf(ref.notes[0])) : (S.top + S.bottom) / 2;
-      D = { kind: "move", part, i, j, e, ref, t0, d: totalOf(evs.slice(i, j + 1)), off: { x: hx - (spec.ax ?? x), y: hy - (spec.ay ?? y) }, geo, touch, x0: x, y0: y, axis: null };
+      const off = { x: hx - (spec.ax ?? x), y: hy - (spec.ay ?? y) };
+      // (v167) from the background: a note brought in, as from the bank — anywhere, no axis lock
+      if (fill) D = { kind: "bank", d: totalOf(evs.slice(i, j + 1)), rest: false, off, geo, touch };
+      else {
+        // the note just brought in moves freely too (in time and pitch at once)
+        const free = i === j && E.fresh != null && E.uids[part]?.[i] === E.fresh;
+        D = { kind: "move", part, i, j, e, ref, t0, d: totalOf(evs.slice(i, j + 1)), off, geo, touch, x0: x, y0: y, axis: free ? "free" : null, free };
+      }
     } else {
       D = { kind: "bank", d: spec.d, rest: !spec.d, off: { x: 0, y: touch ? -64 : -10 }, geo, touch };
     }
@@ -622,7 +639,7 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
       return { px: x, py: y, bin: true, sig: "bin", op: (P) => { const at = onsetOf(P[part], i); removeRange(P[part], i, j, beat); const k = eventAt(P[part], at); return { part, k: -1, j: -1, at: k }; } };
     }
     // (a note moved: in time or in pitch, not both — the first movement decides, v163)
-    if (D.kind === "move") { if (D.axis !== "x") x = D.x0; if (D.axis !== "y") y = D.y0; }
+    if (D.kind === "move" && !D.free) { if (D.axis !== "x") x = D.x0; if (D.axis !== "y") y = D.y0; }
     const px = x + D.off.x, py = y + D.off.y;
     const S = staffAt(D.geo, px, py, D.kind === "move" ? D.part : null);
     if (!S) return { px, py };
@@ -650,11 +667,15 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
         };
       }
       // in time: taken out, put in where it lands (what's there moves right)
-      const g = gridOf(Math.min(D.d, D.e.dur), D.t0 % len);
+      const g = gridOf(Math.min(D.d, D.e.dur), D.free ? 0 : D.t0 % len);
       const t = Math.min((B.bar + 1) * len - g, B.bar * len + Math.round((raw - B.bar * len) / g) * g);
+      // (free: its pitch follows the finger too)
+      const delta = D.free && D.ref ? Math.max(posOf(spell(RANGE_ALL[0])), Math.min(posOf(spell(RANGE_ALL[1])), posAt(S, py))) - posOf(D.ref.notes[0]) : 0;
+      const notes = D.ref ? D.ref.notes.map((n) => (delta ? stepTo(posOf(n) + delta, src.fifths) : n)) : undefined;
       return {
-        px, py, S, B, part, t, pos: D.ref ? posOf(D.ref.notes[0]) : null, notes: D.ref?.notes, sig: `x${t}`, same: t === D.t0,
+        px, py, S, B, part, t, pos: D.ref ? posOf(notes[0]) : null, notes, sig: `x${t}y${delta}`, same: t === D.t0 && !delta,
         op: (P) => {
+          if (delta) for (let k = i; k <= j; k++) { const e = P[part][k]; if (e.kind === "note") e.notes = e.notes.map((n) => { const m = stepTo(posOf(n) + delta, src.fifths); return m.midi < 21 || m.midi > 108 ? n : m; }); }
           const { out, map } = removeRange(P[part], i, j, beat);
           const k = insertAt(P[part], out, map(t), beat);
           const objs = out.filter((e) => !isFill(e));
@@ -673,6 +694,7 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
       px, py, S, B, part, t, pos, notes, d, rest: D.rest, sig: `b${part}${t}${notes ? nameOf(notes[0]) : "r"}`,
       op: (P) => {
         const ev = notes ? { kind: "note", notes: notes.map((n) => ({ ...n })), dur: d, tie: false, ...(part === "voice" ? { _syl: null } : {}) } : { kind: "rest", notes: [], dur: d, tie: false };
+        ev._u = "hot";
         const k = insertAt(P[part], [ev], t, beat);
         return { part, k, j: k };
       },
@@ -702,7 +724,8 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
     const out = { ...src };
     const uids = written(t, out, false);
     D.shown = true;
-    onPreview?.(out, uids);
+    const hot = D.kind === "move" ? (E.uids[D.part] || []).slice(D.i, D.j + 1) : ["hot"];
+    onPreview?.(out, uids, hot);
   }
   function endDrag(commit) {
     if (!D) return;
@@ -722,6 +745,8 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
       apply((P) => { r = plan.op(P); });
       if (r && r.k >= 0) select(r.part, r.k, r.j);
       else select(null);
+      // (v167) a note brought in stays free to place until something else changes
+      if (r && r.k >= 0 && r.k === r.j && ((d.kind === "bank" && !d.rest) || d.free)) E.fresh = E.uids[r.part]?.[r.k] ?? null;
     } else show();
   }
   // --- a stretch picked: a drag from the paper or a filler across the notes of one staff (v166) ---
@@ -915,11 +940,12 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
       tieB.disabled = !note;
       tieB.setAttribute("aria-pressed", String(note && !!e.tie));
       const k = part === "voice" && single() ? syllableIndex(evs, i) : null;
-      E.wordK = k;
-      if (k != null && document.activeElement !== word) {
-        const s = parseLyrics(src.lyrics)[k];
-        word.value = s ? s.text + (s.syllabic === "begin" || s.syllabic === "middle" ? "-" : "") : "";
-      }
+      const s = k != null ? parseLyrics(src.lyrics)[k] : null;
+      const has = !!(s && s.text);
+      // the field: on a note that has a word, or once Word was tapped; else only the button
+      E.wordK = k != null && (has || E.wordOn || document.activeElement === word) ? k : null;
+      wordB.hidden = k == null || E.wordK != null;
+      if (E.wordK != null && document.activeElement !== word) word.value = s ? s.text + (s.syllabic === "begin" || s.syllabic === "middle" ? "-" : "") : "";
     } else E.wordK = null;
     for (const b of bankP.children) b.setAttribute("aria-pressed", String(!!(on && Number(b.dataset.d) === (cur()?.kind === "rest" ? 0 : cur()?.dur))));
     moreP.hidden = E.panel !== "more";
@@ -945,12 +971,23 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
     return out;
   };
   const byId = (rootEl, id) => rootEl.querySelector(`[id="${String(id).replace(/"/g, '\\"')}"]`);
-  let painted = [], greyed = [], drawn = null;
-  function paintSel(rootEl = document.getElementById("stage"), ids) {
+  let painted = [], greyed = [], heated = [], drawn = null;
+  function paintSel(rootEl = document.getElementById("stage"), ids, uids, hot) {
     if (ids) drawn = ids;
     for (const n of painted) n.classList.remove("se-sel");
     for (const n of greyed) n.classList.remove("se-fill");
-    painted = []; greyed = [];
+    for (const n of heated) n.classList.remove("se-hot");
+    painted = []; greyed = []; heated = [];
+    // the note being dragged in a preview: lit apart from the rest
+    if (D && rootEl && ids && uids && hot?.length) {
+      const H = new Set(hot);
+      for (const [id, v] of ids) {
+        if (v.k < 0 || !H.has(uids[v.part]?.[v.k])) continue;
+        const n = byId(rootEl, id);
+        const g = n && (n.closest("g.chord") || n);
+        if (g && !heated.includes(g)) { g.classList.add("se-hot"); heated.push(g); }
+      }
+    }
     // the background's rests, faint (in what's drawn — a drag's preview too)
     const map = drawn || E.built?.ids;
     if (rootEl && map) for (const [id, v] of map) if (v.fill) { const n = byId(rootEl, id); if (n) { n.classList.add("se-fill"); greyed.push(n); } }
@@ -1025,12 +1062,12 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
     uids: () => E.uids,
     filled, // (the bars were filled with rests on opening: the caller draws them)
     selected: () => (E.sel ? { ...E.sel } : null),
-    decorate: (rootEl, ids) => paintSel(rootEl, ids),
+    decorate: (rootEl, ids, uids, hot) => paintSel(rootEl, ids, uids, hot),
     src: () => ({ ...src }),
     dragStart: (spec, x, y, pointerType) => startDrag(spec, x, y, pointerType !== "mouse"),
     dragMove: (x, y) => moveDrag(x, y),
     dragEnd: (commit) => endDrag(commit),
     dragging: () => !!D,
-    destroy() { endDrag(false); ov.remove(); paddle.remove(); floats.remove(); word.remove(); menu.remove(); bin.remove(); for (const n of greyed) n.classList.remove("se-fill"); removeEventListener("resize", repaddle); removeEventListener("scroll", repaddle, true); document.removeEventListener("pointerdown", outside, true); for (const n of painted) n.classList.remove("se-sel"); root.remove(); },
+    destroy() { endDrag(false); ov.remove(); paddle.remove(); floats.remove(); word.remove(); menu.remove(); bin.remove(); for (const n of greyed) n.classList.remove("se-fill"); removeEventListener("resize", repaddle); removeEventListener("scroll", repaddle, true); document.removeEventListener("pointerdown", outside, true); for (const n of painted) n.classList.remove("se-sel"); for (const n of heated) n.classList.remove("se-hot"); root.remove(); },
   };
 }
