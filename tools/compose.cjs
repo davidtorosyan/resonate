@@ -239,7 +239,7 @@ async function run(dev, phone) {
     await paperClick();
     const vq = (await ed(page)).src.voice;
     const g1 = await at(page, 'cv0x0x0'), c1 = await at(page, 'cv1x0x0');
-    await drag(await center('.se-float.bank .bi[data-d="48"]'), { x: (g1.x + c1.x) / 2 + (c1.x - g1.x) * 0.15, y: g1.y + 10 });
+    await drag(await center('.se-float.bank .bi[data-d="48"]'), { x: g1.x + (c1.x - g1.x) * 0.3, y: g1.y + 10 });
     const vs = (await ed(page)).src.voice;
     ok(/^Gq? Cq? /.test(vq) && /^Gq? [A-G][0-9]?h Cq /.test(vs), `${dev}: a half dropped between two quarters goes between them (${vq.slice(0, 10)} → ${vs.slice(0, 14)})`);
     await page.click('.se button[aria-label="Undo"]'); await page.click('.se button[aria-label="Undo"]'); await page.click('.se button[aria-label="Undo"]');
