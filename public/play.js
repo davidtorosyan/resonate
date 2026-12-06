@@ -14,28 +14,28 @@
 //
 // A PDF only (added, not converted yet: docs/LIBRARY.md) opens straight into its PDF (📄's view, no
 // Verovio): ‹ › and the pedals turn its pages, the keyboard stays under it, ⟳ reads Convert.
-import { spaceChanged } from "./nav.js?v=178";
-import { SAMPLES, loadSong, songChoices, songRev } from "./catalog.js?v=178";
-import { prepare, buildView, VIEW_LABELS, keeps } from "./playprep.js?v=178";
-import { decorate, fullName, labelOf } from "./playnames.js?v=178";
-import { loadPiano, pianoNow, holdPiano, primeHold, playPiano, keepAlive, pianoBus } from "./piano.js?v=178";
-import { parseMusicXml, DEFAULT_TEMPO } from "./musicxml.js?v=178";
-import { timeline, track, onsets, nextOnset, barAt } from "./playtime.js?v=178";
-import { listPdfIds, getPdf, persistent, dbGen } from "./library.js?v=178";
-import * as lib from "./library.js?v=178"; // (getSong; getPages where this library has it)
-import { readLayout, matchMeasures, sheetPages, focusRects, musicPages } from "./pdfmap.js?v=178";
-import { mountKeyboard } from "./keyboard.js?v=178";
-import { chordMoments } from "./chords.js?v=178";
-import { barsText, sliceMeasures, spanInfo, placeOf, textLegend } from "./scoretext.js?v=178";
-import { remote, hasAssistant, shareFocus, shareFingering } from "./assist.js?v=178";
-import { fingerText } from "./fingertext.js?v=178";
-import { fingeringFor, stats as fingStats } from "./fingering.js?v=178";
-import { sungXml } from "./unfoldxml.js?v=178";
-import { transposeXml, scoreShift, keyFor } from "./transposexml.js?v=178";
-import { transposeKey, keyName } from "./music.js?v=178";
-import { buildScore, readSource } from "./composer.js?v=178";
-import { mountEditor } from "./scoreedit.js?v=178";
-import { corrReport, setCorrHidden } from "./corrections.js?v=178";
+import { spaceChanged } from "./nav.js?v=179";
+import { SAMPLES, loadSong, songChoices, songRev } from "./catalog.js?v=179";
+import { prepare, buildView, VIEW_LABELS, keeps } from "./playprep.js?v=179";
+import { decorate, fullName, labelOf } from "./playnames.js?v=179";
+import { loadPiano, pianoNow, holdPiano, primeHold, playPiano, keepAlive, pianoBus } from "./piano.js?v=179";
+import { parseMusicXml, DEFAULT_TEMPO } from "./musicxml.js?v=179";
+import { timeline, track, onsets, nextOnset, barAt } from "./playtime.js?v=179";
+import { listPdfIds, getPdf, persistent, dbGen } from "./library.js?v=179";
+import * as lib from "./library.js?v=179"; // (getSong; getPages where this library has it)
+import { readLayout, matchMeasures, sheetPages, focusRects, musicPages } from "./pdfmap.js?v=179";
+import { mountKeyboard } from "./keyboard.js?v=179";
+import { chordMoments } from "./chords.js?v=179";
+import { barsText, sliceMeasures, spanInfo, placeOf, textLegend } from "./scoretext.js?v=179";
+import { remote, hasAssistant, shareFocus, shareFingering } from "./assist.js?v=179";
+import { fingerText } from "./fingertext.js?v=179";
+import { fingeringFor, stats as fingStats } from "./fingering.js?v=179";
+import { sungXml } from "./unfoldxml.js?v=179";
+import { transposeXml, scoreShift, keyFor } from "./transposexml.js?v=179";
+import { transposeKey, keyName } from "./music.js?v=179";
+import { buildScore, readSource } from "./composer.js?v=179";
+import { mountEditor } from "./scoreedit.js?v=179";
+import { corrReport, setCorrHidden } from "./corrections.js?v=179";
 
 const $ = (id) => document.getElementById(id);
 const stage = $("stage"), msgEl = $("msg"), pgEl = $("pg");
@@ -44,7 +44,7 @@ const namesBtn = $("names"), smallerBtn = $("smaller"), biggerBtn = $("bigger"),
 const pdfBtn = $("pdf"), offerEl = $("offer"), stripEl = $("strip"), bubbleEl = $("bubble"), keysBtn = $("keys"), dockEl = $("dock");
 // (▶: the one-page shell hands its own over — Sing's page there has a #play of its own)
 const playBtn = window.resonatePlay?.playBtn || $("play"), selbar = $("selbar"), selLoopBtn = $("sel-loop"), speedSel = $("speed"), selClearBtn = $("sel-clear");
-const hearEl = $("hear"), chordsBtn = $("chords");
+const hearEl = $("hear"), chordsBtn = $("chords"), rhythmBtn = $("rhythm");
 const selMarkBtn = $("sel-mark"), marksBtn = $("marks"), markList = $("marklist");
 const pdfBar = $("pdfbar"), pdfOutBtn = $("pdf-out"), pdfInBtn = $("pdf-in"), pdfFocusBtn = $("pdf-focus"), pdfAgainBtn = $("pdf-again");
 
@@ -55,6 +55,7 @@ const K = {
                                 // doesn't change the score, nor the other way round — this device's
   names: "resonate.play.names", // the level a song opened for the first time starts at — this device's
   keys: "resonate.play.keys",   // the keyboard under the music (🎹): "on" | "off" (none: on a tablet or a desktop, off on a phone) — this device's
+  rhythm: "resonate.play.rhythm", // the beat grid (v179): "beats" | "lengths" (none: off) — this device's
   chords: "resonate.play.chords", // chord names under the piano: "on" | "off" (none: on) — this device's
   gen: "resonate.play.gen",     // the songs' database generation seen at the last visit — this device's
   song: "resonate.sing.song",   // the song open, shared with Sing
@@ -195,6 +196,7 @@ const S = {
   speed: 1,         // ▶'s speed (resonate.play[id].speed)
   showGen: 0,       // bumped by every drawing of the shown pages
   hear: null,       // { P, view, groups }: what ▶ can play in the view, a chip each (hearGroups)
+  rhythm: ["beats", "lengths"].includes(recall(K.rhythm)) ? recall(K.rhythm) : "off", // the beat grid (v179)
   chords: recall(K.chords) !== "off", // chord names under the piano (the 𝄢 chord button)
   cm: null,         // { P, view, list }: the view's chord moments (chordMoments) — built once a view
 };
@@ -1070,6 +1072,7 @@ function show() {
   }
   S.t.badges = ms(t1);
   drawChords();
+  drawRhythm();
   S.showGen++;
   PB.lit = new Map(); // (new elements: what sounds is lit again on the next frame)
   PB.litKey = "";
@@ -1347,6 +1350,138 @@ function setChords(on, byHand = false) {
 chordsBtn.addEventListener("click", () => { if (!pdf.on) setChords(!S.chords, true); });
 
 // ---------------------------------------------------------------------------
+// Rhythm (v179; the owner: "a hard time understanding where the beats are … vertical lines … the
+// beats, fainter lines the subdivisions … and from the start of each note how long it goes"). A
+// third overlay, cycled as ABC is: off → beats (a line at every beat of every bar, the downbeat
+// stronger, fainter lines at its halves — thirds of a dotted beat in 6/8, 9/8, 12/8) → lengths (the
+// grid, and from each head a band in its hand's colour as long as the note lasts; a rest's span
+// dashed). One SVG over each page, multiplied (the ink stays black), no pointer events. Where a beat
+// falls: between the bar's onsets as drawn (each onset at its heads' left edge), its barline the
+// bar's end — so the lines run through the notes that start on them, however Verovio spaced the bar.
+const RHY = ["off", "beats", "lengths"];
+// (takerhythm.js's feltBeat, here so Play doesn't load rhythm.js and practice.js for one line)
+const feltBeat = ([b, t]) => (b > 3 && b % 3 === 0 && t >= 8 ? { q: 12 / t, n: b / 3 } : { q: 4 / t, n: b });
+const RHY_LABEL = { off: "Beats: off", beats: "Beats", lengths: "Beats and note lengths" };
+function setRhythm(level, byHand = false) {
+  S.rhythm = level;
+  rhythmBtn.dataset.level = level;
+  rhythmBtn.setAttribute("aria-pressed", String(level !== "off"));
+  rhythmBtn.setAttribute("aria-label", RHY_LABEL[level]);
+  rhythmBtn.title = RHY_LABEL[level];
+  if (byHand) keep(K.rhythm, level === "off" ? null : level);
+  drawRhythm();
+}
+rhythmBtn.addEventListener("click", () => { if (!pdf.on) setRhythm(RHY[(RHY.indexOf(S.rhythm) + 1) % RHY.length], true); });
+function drawRhythm() {
+  for (const s of stage.querySelectorAll(".page > svg.rhy")) s.remove();
+  if (S.rhythm === "off" || !S.ready || !S.P) return;
+  const t0 = performance.now();
+  const T = songTime();
+  if (!T?.bars?.length) return;
+  const NS = "http://www.w3.org/2000/svg";
+  const sp = S.sp || 10;
+  const lengths = S.rhythm === "lengths";
+  let lines = 0, bands = 0;
+  for (const pg of stage.querySelectorAll(".page")) {
+    const pr = pg.getBoundingClientRect();
+    if (!pr.width) continue;
+    const sys = new Map(); // g.system → { bars: Map(mi → { m, at: Map(q key → x) }), heads: [] }
+    for (const el of pg.querySelectorAll("g.note, g.rest, g.mRest")) {
+      const e = S.Tid?.get(el.id);
+      if (!e || e.grace || e.cue || el.getAttribute("visibility") === "hidden") continue;
+      const sy = el.closest("g.system"), m = el.closest("g.measure");
+      if (!sy || !m) continue;
+      const note = el.matches("g.note");
+      const r = ((note && el.querySelector(":scope > g.notehead")) || el).getBoundingClientRect();
+      if (!r.width && !r.height) continue;
+      let o = sys.get(sy);
+      if (!o) sys.set(sy, (o = { bars: new Map(), heads: [] }));
+      let b = o.bars.get(e.mi);
+      if (!b) o.bars.set(e.mi, (b = { m, at: new Map() }));
+      const x = r.left - pr.left;
+      if (!e.mrest) { const k = Math.round(e.q * 1e4); b.at.set(k, Math.min(b.at.get(k) ?? Infinity, x)); }
+      if (lengths && !e.mrest) o.heads.push({ e, note, x, y: (r.top + r.bottom) / 2 - pr.top });
+    }
+    if (!sys.size) continue;
+    const geo = pageGeo(pg);
+    const svg = document.createElementNS(NS, "svg");
+    svg.setAttribute("class", "rhy");
+    svg.setAttribute("width", pr.width);
+    svg.setAttribute("height", pr.height);
+    svg.setAttribute("aria-hidden", "true");
+    const add = (tag, a) => { const n = document.createElementNS(NS, tag); for (const k in a) n.setAttribute(k, a[k]); svg.append(n); return n; };
+    for (const [sy, o] of sys) {
+      const G = geo.find((g) => g.el === sy);
+      if (!G) continue;
+      const y0 = G.top - 0.8 * sp, y1 = G.bottom + 0.8 * sp;
+      // each bar of the line: its left (the previous barline, or past the clef, key and time), its
+      // barline, its onsets — q → x by straight lines between them
+      const mis = [...o.bars.keys()].sort((a, b) => a - b);
+      const xOf = new Map(); // mi → q → x
+      let prevEnd = null;
+      for (const mi of mis) {
+        const bar = T.bars[mi], b = o.bars.get(mi);
+        if (!bar) continue;
+        let end = null, left = Infinity, attrs = -Infinity;
+        for (const st of b.m.querySelectorAll(":scope > g.staff")) {
+          const line = st.querySelector(":scope > path");
+          if (line) { const r = line.getBoundingClientRect(); if (r.width) { end = Math.max(end ?? -Infinity, r.right - pr.left); left = Math.min(left, r.left - pr.left); } }
+          for (const a of st.querySelectorAll(":scope > g.clef, :scope > g.keySig, :scope > g.meterSig")) {
+            const r = a.getBoundingClientRect();
+            if (r.width) attrs = Math.max(attrs, r.right - pr.left);
+          }
+        }
+        if (end == null) continue;
+        let start = attrs > -Infinity ? attrs + 0.6 * sp : prevEnd != null && prevEnd < end ? prevEnd + 0.6 * sp : left + 0.6 * sp;
+        const pts = [...b.at].map(([k, x]) => [k / 1e4, x]).sort((p, q) => p[0] - q[0]);
+        if (!pts.length || pts[0][0] > bar.q + 1e-3) pts.unshift([bar.q, Math.min(start, pts[0]?.[1] ?? start)]);
+        pts.push([bar.q + bar.len, end]);
+        // (a column drawn left of the one before — a cross-staff oddity — is skipped)
+        const P = pts.filter((p, i) => i === 0 || (p[0] > pts[i - 1][0] + 1e-4 && p[1] >= pts[i - 1][1] - 0.5));
+        const at = (q) => {
+          if (q <= P[0][0]) return P[0][1];
+          for (let i = 1; i < P.length; i++) if (q <= P[i][0] + 1e-6) { const [qa, xa] = P[i - 1], [qb, xb] = P[i]; return xa + (xb - xa) * (q - qa) / (qb - qa || 1); }
+          return P[P.length - 1][1];
+        };
+        xOf.set(mi, { at, end, bar });
+        prevEnd = end;
+        // the beats: the bar's felt beat (a dotted quarter in 6/8, 9/8, 12/8), from the downbeat —
+        // a pickup (a first bar short of its time) counted back from its barline
+        const sig = bar.sig || [4, 4];
+        const beat = feltBeat(sig).q, sub = beat / (sig[0] > 3 && sig[0] % 3 === 0 && sig[1] >= 8 ? 3 : 2);
+        const full = sig[0] * 4 / sig[1];
+        const from = mi === 0 && bar.len < full - 1e-3 ? bar.len - Math.floor(bar.len / sub + 1e-6) * sub : 0;
+        for (let o2 = from, k = 0; o2 < bar.len - 1e-4; o2 += sub, k++) {
+          const off = mi === 0 && bar.len < full - 1e-3 ? full - bar.len + o2 : o2; // (its place in a whole bar)
+          const onBeat = Math.abs(off / beat - Math.round(off / beat)) < 1e-4;
+          const down = Math.abs(off) < 1e-4;
+          const x = at(bar.q + o2);
+          add("line", { x1: x, x2: x, y1: y0, y2: y1, class: down ? "rd" : onBeat ? "rb" : "rs" });
+          lines++;
+        }
+      }
+      if (!lengths) continue;
+      const h = 0.52 * sp;
+      for (const hd of o.heads) {
+        const X = xOf.get(hd.e.mi);
+        if (!X) continue;
+        const endQ = Math.min(hd.e.q + hd.e.d, X.bar.q + X.bar.len);
+        const x1 = Math.min(X.at(endQ) - 0.15 * sp, X.end - 0.2 * sp, G.right);
+        const x0 = hd.x;
+        if (!(x1 > x0 + 0.3 * sp)) continue;
+        if (hd.note) {
+          const hand = handOf(S.P.facts.get(hd.e.id) || {}, hd.e.id);
+          add("rect", { x: x0, y: hd.y - h / 2, width: x1 - x0, height: h, rx: h / 2, fill: HAND[hand] || HAND.rh, class: "rl" });
+        } else add("line", { x1: x0, x2: x1, y1: hd.y, y2: hd.y, class: "rr" });
+        bands++;
+      }
+    }
+    pg.append(svg);
+  }
+  S.rhy = { level: S.rhythm, lines, bands, ms: ms(t0) };
+}
+
+// ---------------------------------------------------------------------------
 // Controls
 
 function setNames(level, byHand = false) {
@@ -1384,7 +1519,7 @@ function nextStep(dir) {
 function sizeButtons() {
   smallerBtn.disabled = !S.ready || pdf.on || nextStep(-1) == null;
   biggerBtn.disabled = !S.ready || pdf.on || nextStep(1) == null;
-  namesBtn.disabled = chordsBtn.disabled = pdf.on;
+  namesBtn.disabled = chordsBtn.disabled = rhythmBtn.disabled = pdf.on;
   marksBtn.disabled = !S.ready || pdf.on;
   keysBtn.disabled = (pdf.on && !S.pdfOnly) || !keysRoom();
   playButtons();
@@ -4625,7 +4760,7 @@ async function songMap(doc) {
     const kept = S.st.pdfMusic;
     if (kept && kept.n === n && Array.isArray(kept.music) && kept.music.length >= last) music = kept.music;
     else {
-      const { findStaves } = await import("./omr/pdfprep.js?v=178");
+      const { findStaves } = await import("./omr/pdfprep.js?v=179");
       const t0 = performance.now();
       music = await musicPages(doc, findStaves, { need: last });
       S.t.pdfMusic = ms(t0);
@@ -4929,6 +5064,7 @@ window.addEventListener("resonate:remote", async (e) => {
 if (!pdfHint(recall(K.song))) engine().catch(() => {}); // (a PDF only to open: none needed)
 setNames(S.names);
 chordsBtn.setAttribute("aria-pressed", String(S.chords));
+setRhythm(S.rhythm);
 { const k = recall(K.keys), sk = window.resonatePlay?.keysOn; setKeys(sk != null ? !!sk : k === "on" ? true : k === "off" ? false : keysDefault()); } // (the shell: its Piano toggle, never 🎹's own setting)
 (async () => {
   const listed = await fillSongs();
