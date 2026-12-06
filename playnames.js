@@ -188,6 +188,10 @@ export function decorate(pageEl, facts = new Map(), opts = {}) {
     }
   }
   placeMarks(live);
+  // (a chord's beat count goes under its lowest head only)
+  const chords = new Map();
+  for (const it of live) { const c = it.g.closest("g.chord"); if (c) (chords.get(c) || chords.set(c, []).get(c)).push(it); }
+  for (const list of chords.values()) { const low = list.reduce((a, b) => (b.cy > a.cy ? b : a)); for (const it of list) if (it !== low) it.chordLow = true; }
   // Writes.
   let heads = 0;
   for (const it of live) {
@@ -214,6 +218,16 @@ export function decorate(pageEl, facts = new Map(), opts = {}) {
       t.appendChild(s);
     }
     g.appendChild(t);
+    // (v166) how long it is, in beats of a quarter — under the pill, once a chord (its lowest head)
+    const bt = beatsText(it.fact);
+    if (bt && !it.chordLow) {
+      const b = el("text", {
+        class: "nd", x: f1(R + ph * 0.04), y: f1(cy + ph * 1.05), "font-size": f1(ph * 0.8), "font-weight": "700",
+        "font-family": FONT, fill: INK, stroke: PAPER, "stroke-width": f1(ph * 0.14), "paint-order": "stroke",
+      });
+      b.textContent = bt;
+      g.appendChild(b);
+    }
     if (it.some === "mark" && !it.km) g.setAttribute("data-km", "blocked");
     it.g.appendChild(g);
     it.badge = g;
@@ -229,6 +243,18 @@ export function decorate(pageEl, facts = new Map(), opts = {}) {
     heads++;
   }
   return { heads, ms: Math.round(performance.now() - t0), items };
+}
+
+// A written value as beats of a quarter: "2", "1½", "½", "¼"… (none in a tuplet or a grace note).
+const VAL = { whole: 4, half: 2, quarter: 1, eighth: 0.5, "16th": 0.25, "32nd": 0.125, breve: 8 };
+const FR = { 1: "⅛", 2: "¼", 3: "⅜", 4: "½", 5: "⅝", 6: "¾", 7: "⅞" };
+export function beatsText(f) {
+  if (!f || f.grace || f.tup || !(f.type in VAL)) return "";
+  let v = VAL[f.type], add = v;
+  for (let k = 0; k < (f.dots || 0); k++) { add /= 2; v += add; }
+  const e = Math.round(v * 8), w = Math.floor(e / 8), r = e % 8;
+  if (r && !FR[r]) return "";
+  return (w ? String(w) : "") + (r ? FR[r] : "");
 }
 
 // Small heads (a page zoomed out — the printed page's density on an iPad mini, or smaller): a

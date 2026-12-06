@@ -95,6 +95,9 @@ export function parsePart(text, { octave = 4, fifths = 0 } = {}) {
     }
     const r = new RegExp(`^[rR]${DUR_RE}$`).exec(tok);
     if (r) { events.push({ kind: "rest", notes: [], dur: lenOf(r[1], r[2]), tie: false, from, to }); continue; }
+    // (v166) "x": a rest that only fills — the editor's background, written over freely
+    const f = new RegExp(`^[xX]${DUR_RE}$`).exec(tok);
+    if (f) { events.push({ kind: "rest", fill: true, notes: [], dur: lenOf(f[1], f[2]), tie: false, from, to }); continue; }
     const n = new RegExp(`^([A-Ga-g](?:##|bb|#|b|n|x|♯|♭|♮)?-?\\d?)${DUR_RE}$`).exec(tok);
     const p = n && pitchOf(n[1]);
     if (!p) { errors.push({ from, to, text: tok }); continue; }
@@ -130,7 +133,7 @@ export function tokenize(text) {
 // A token split into its pitch (or "r", "[…]") and the rest (length, dots, tie).
 export function splitToken(tok) {
   if (tok[0] === "[") { const c = tok.indexOf("]"); return c < 0 ? null : { head: tok.slice(0, c + 1), tail: tok.slice(c + 1) }; }
-  const m = /^([A-Ga-g](?:##|bb|#|b|n|x|♯|♭|♮)?-?\d?|[rR])(.*)$/.exec(tok);
+  const m = /^([A-Ga-g](?:##|bb|#|b|n|x|♯|♭|♮)?-?\d?|[rRxX])(.*)$/.exec(tok);
   return m ? { head: m[1], tail: m[2] } : null;
 }
 // A pitch written for the key, its octave only where "nearest the note before" (ref: a staff
@@ -351,7 +354,7 @@ export function buildScore(src) {
   // (each id's event counted without bar lines: the editor's index)
   const kOf = {};
   for (const p of ["voice", "rh", "lh"]) { let k = 0; kOf[p] = parts[p].events.map((e) => (e.kind === "bar" ? -1 : k++)); }
-  for (const v of ids.values()) v.k = kOf[v.part][v.ev];
+  for (const v of ids.values()) { v.k = kOf[v.part][v.ev]; if (parts[v.part].events[v.ev]?.fill) v.fill = true; }
   return { xml, ids, notes, errors, bars: nBars, len: (nBars * T.len / DIV) * sec, empty: !parts.voice.has && !hasPiano && !lyrics.length };
 }
 
@@ -385,7 +388,7 @@ export function stepTo(pos, fifths) {
 }
 
 export const partEvents = (text, opts) => parsePart(text, opts).events.filter((e) => e.kind !== "bar")
-  .map((e) => ({ kind: e.kind, notes: e.notes.map((n) => ({ ...n })), dur: e.dur, tie: e.tie }));
+  .map((e) => ({ kind: e.kind, notes: e.notes.map((n) => ({ ...n })), dur: e.dur, tie: e.tie, ...(e.fill ? { fill: true } : {}) }));
 export const totalOf = (evs) => evs.reduce((a, e) => a + e.dur, 0);
 // (a length → written values, longest first: a note split this way is tied)
 export const pieces = (d) => written(d).map((w) => w[0]);
@@ -395,7 +398,7 @@ export function restsBetween(a, b, beat) {
   const out = [];
   for (let pos = a; pos < b;) {
     const next = Math.min(b, (Math.floor(pos / beat) + 1) * beat);
-    for (const d of pieces(next - pos)) out.push({ kind: "rest", notes: [], dur: d, tie: false });
+    for (const d of pieces(next - pos)) out.push({ kind: "rest", notes: [], dur: d, tie: false, fill: true });
     pos = next;
   }
   return out;
@@ -421,7 +424,7 @@ export function partText(events, { octave = 4, fifths = 0 } = {}, len = 96) {
       const lt = d === cur ? "" : durLetter(d) || "q";
       cur = d;
       const tie = e.kind === "note" && (k < ds.length - 1 || e.tie) ? "~" : "";
-      if (e.kind === "rest") out.push("r" + lt);
+      if (e.kind === "rest") out.push((e.fill ? "x" : "r") + lt);
       else if (e.notes.length > 1) {
         const first = ref;
         const names = e.notes.map(name);
@@ -493,7 +496,7 @@ function tidyRests(list, beat, keep = null) {
   const tidy = [];
   let run = null, at = 0;
   for (const e of list) {
-    if (e.kind === "rest" && e !== keep) { if (!run) run = { a: at }; }
+    if (e.kind === "rest" && e.fill && e !== keep) { if (!run) run = { a: at }; }
     else { if (run) { tidy.push(...restsBetween(run.a, at, beat)); run = null; } tidy.push(e); }
     at += e.dur;
   }
@@ -509,7 +512,7 @@ function tidyRests(list, beat, keep = null) {
 // by the beat again and a tie into anything but the same pitch dropped. from: the index of an event
 // being moved (a rest where it was, first). → the placed event's index. Mutates evs.
 export function placeEvent(evs, ev, t, beat, from = null) {
-  if (from != null && evs[from]) evs[from] = { kind: "rest", notes: [], dur: evs[from].dur, tie: false };
+  if (from != null && evs[from]) evs[from] = { kind: "rest", notes: [], dur: evs[from].dur, tie: false, fill: true };
   const end = t + ev.dur, out = [];
   let pos = 0, placed = false;
   for (const e of evs) {
@@ -526,6 +529,78 @@ export function placeEvent(evs, ev, t, beat, from = null) {
   evs.splice(0, evs.length, ...tidy);
   return tidy.indexOf(ev);
 }
+// --- v166: notes as objects ----------------------------------------------------------------------
+// Fillers ("x" rests) are the background: written over freely. Everything else — notes and the rests
+// put there on purpose — is an object: put in among others it moves them right (taking the first
+// filler after it), taken out it closes the gap behind it (a filler after the run it was in).
+export const isFill = (e) => !!(e && e.kind === "rest" && e.fill);
+const fillOf = (d) => ({ kind: "rest", notes: [], dur: d, tie: false, fill: true });
+// `amount` of filler taken from index `from` on (the first fillers there) → what couldn't be
+function absorb(evs, from, amount) {
+  for (let k = from; k < evs.length && amount > 0;) {
+    const e = evs[k];
+    if (isFill(e)) { const take = Math.min(amount, e.dur); amount -= take; if (take === e.dur) { evs.splice(k, 1); continue; } e.dur -= take; }
+    k++;
+  }
+  return amount;
+}
+// a filler of `amount` after the run of objects from index `from` on
+function release(evs, from, amount) {
+  let k = from;
+  while (k < evs.length && !isFill(evs[k])) k++;
+  evs.splice(k, 0, fillOf(amount));
+}
+// Objects put at t (a group, in order): in a filler it writes over it; inside an object, before or
+// after it (whichever half t is in); what follows moves right as far as the next filler takes it.
+// → the group's first index. Mutates evs.
+export function insertAt(evs, group, t, beat) {
+  const G = group.reduce((a, e) => a + e.dur, 0);
+  let pos = 0, at = evs.length;
+  for (let k = 0; k < evs.length; k++) {
+    const e = evs[k], a = pos, b = pos + e.dur;
+    pos = b;
+    if (t <= a) { at = k; break; }
+    if (t < b) {
+      if (isFill(e)) { evs.splice(k, 1, fillOf(t - a), fillOf(b - t)); at = k + 1; }
+      else at = t - a < (b - a) / 2 ? k : k + 1;
+      break;
+    }
+  }
+  if (at === evs.length && pos < t) { evs.push(fillOf(t - pos)); at = evs.length; }
+  evs.splice(at, 0, ...group);
+  absorb(evs, at + group.length, G);
+  const tidy = tidyRests(evs, beat);
+  evs.splice(0, evs.length, ...tidy);
+  return evs.indexOf(group[0]);
+}
+// Events i…j taken out, the gap closed behind them. → map(t): where a time before it is after it.
+export function removeRange(evs, i, j, beat) {
+  let a = 0, G = 0, r = 0;
+  for (let k = 0; k < evs.length; k++) { if (k < i) a += evs[k].dur; else if (k <= j) G += evs[k].dur; }
+  r = a + G;
+  for (let k = j + 1; k < evs.length && !isFill(evs[k]); k++) r += evs[k].dur;
+  const out = evs.splice(i, j - i + 1);
+  release(evs, i, G);
+  const tidy = tidyRests(evs, beat);
+  evs.splice(0, evs.length, ...tidy);
+  return { out, map: (t) => (t < a ? t : t < a + G ? a : t <= r ? t - G : t) };
+}
+// An object's new length: what follows moves with it (right into the next filler; left, a filler
+// behind the run).
+export function resize(evs, i, d, beat) {
+  const e = evs[i];
+  if (!e || d <= 0 || d === e.dur) return evs;
+  const delta = d - e.dur;
+  e.dur = d;
+  if (delta > 0) absorb(evs, i + 1, delta);
+  else release(evs, i + 1, -delta);
+  const tidy = tidyRests(evs, beat);
+  evs.splice(0, evs.length, ...tidy);
+  return evs;
+}
+// A text from before v166 (every rest an "r"): its rests become fillers.
+export const fillersOf = (text) => String(text || "").replace(/(^|\s)[rR](?=[whqest.~]*(\s|$))/g, "$1x");
+
 // The index of the event starting at t, or covering it.
 export function eventAt(evs, t) {
   let pos = 0;

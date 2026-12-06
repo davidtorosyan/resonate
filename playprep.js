@@ -7,7 +7,7 @@
 //
 // Note ids ("n<i>", document order over the whole score) are set once on the parsed score, so
 // every view shares them and the facts map (built from the whole score) serves them all.
-import { pickMelody } from "./musicxml.js?v=165";
+import { pickMelody } from "./musicxml.js?v=166";
 
 const STEP_PC = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
 const PIANO = /piano|pno|keyboard|klavier|clavier|organ/i;
@@ -363,6 +363,8 @@ export function noteFacts(doc) {
         facts.set(el.getAttribute("id"), {
           step, alter, oct, midi: (oct + 1) * 12 + STEP_PC[step] + Math.round(alter),
           part: pid, staff, voice, mi, acc, nat, onset: q, grace: !!kid(el, "grace"), ...(tr ? { tr: true } : {}),
+          // (v166: the written value, for the names' beat count — none in a tuplet)
+          type: txt(kid(el, "type")), dots: [...el.children].filter((c) => c.tagName === "dot").length, tup: !!kid(el, "time-modification"),
         });
       }
     });

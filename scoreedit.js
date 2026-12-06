@@ -24,7 +24,11 @@
 import {
   parseLyrics, lyricsText, partEvents, partText, totalOf, setLength, padParts, dropBar, syllableIndex, timeOf,
   spell, stepTo, posOf, pitchOfStep, durLetter, START_OCTAVE, placeEvent, eventAt, onsetOf,
-} from "./composer.js?v=165";
+  insertAt, removeRange, resize, isFill, fillersOf,
+} from "./composer.js?v=166";
+const PN = ["voice", "rh", "lh"];
+const CLIP = "resonate.compose.clip";
+const HOLD_MS = 500;
 
 const PARTS = [["voice", "Voice"], ["rh", "R.H."], ["lh", "L.H."]];
 // lengths offered, longest first (divisions: a quarter is 24)
@@ -137,6 +141,22 @@ select.chip { touch-action: manipulation; text-align: center; padding: 0 6px; }
 .se-paddle::after { content: ""; position: absolute; inset: 12px; border-radius: 50%; border: 2px solid rgba(255,255,255,0.85); pointer-events: none; }
 .se-paddle[hidden] { display: none; }
 #stage .se-gone { opacity: 0.22; }
+#stage .se-fill { opacity: 0.28; }
+#stage .se-fill.se-sel { opacity: 0.7; }
+.se-word { position: fixed; left: 0; top: 0; z-index: 61; width: 6.5em; min-height: 30px; margin-left: -3.25em; padding: 0 6px; box-sizing: border-box; text-align: center; font: 600 15px system-ui, -apple-system, "Segoe UI", sans-serif; color: #1d1b3a; background: #fff; border: 2px solid #a64fff; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,0.25); outline: none; }
+.se-word::placeholder { color: rgba(29,27,58,0.4); font-weight: 400; }
+.se-word[hidden] { display: none; }
+.se-menu { position: fixed; z-index: 75; display: flex; gap: 4px; padding: 4px; background: #23224a; border: 1px solid rgba(255,255,255,0.22); border-radius: 12px; box-shadow: 0 8px 24px rgba(0,0,0,0.45); font: 14px system-ui, -apple-system, "Segoe UI", sans-serif; transform: translate(-50%, calc(-100% - 14px)); }
+.se-menu button { min-height: 40px; padding: 0 12px; color: #e8e8f0; background: none; border: 0; border-radius: 8px; font: inherit; font-weight: 600; touch-action: manipulation; -webkit-user-select: none; user-select: none; }
+.se-menu button:active { background: rgba(166,79,255,0.35); }
+.se-menu button.del { color: #ff9a8a; }
+.se-menu[hidden] { display: none; }
+.se-bin { position: fixed; z-index: 71; right: max(16px, env(safe-area-inset-right)); width: 64px; height: 64px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: rgba(35,34,74,0.92); border: 2px solid rgba(255,255,255,0.25); color: #e8e8f0; box-shadow: 0 6px 18px rgba(0,0,0,0.4); pointer-events: none; transition: transform .12s, background .12s, border-color .12s; }
+.se-bin svg { width: 30px; height: 30px; }
+.se-bin .lid { transition: transform .12s; transform-origin: 4px 6px; }
+.se-bin[data-over] { transform: scale(1.2); background: #c0392b; border-color: #ff9a8a; }
+.se-bin[data-over] .lid { transform: rotate(-25deg); }
+.se-bin[hidden] { display: none; }
 #stage .se-sel :not(.nn):not(.nn *):not(g.verse):not(g.verse *) { fill: #ff7a1a; stroke: #ff7a1a; }
 #stage .se-sel > .nn.nb-f rect { fill: #e2600a; stroke: none; }
 #stage .se-sel > .nn.nb-h rect { stroke: #e2600a; fill: #ffe3c7; }
@@ -158,7 +178,8 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
   const octDn = btn("8↓", "Octave down", () => nudge(-7));
   const octUp = btn("8↑", "Octave up", () => nudge(7));
   const tieB = btn("Tie", "Tie to the next note", () => tie());
-  const word = el("input", { className: "word", placeholder: "word", autocomplete: "off", spellcheck: false });
+  // (v166) the word: on the score, where it's sung — over the selected note's lyric
+  const word = el("input", { className: "se-word", placeholder: "word", autocomplete: "off", spellcheck: false, hidden: true });
   word.setAttribute("aria-label", "The word sung on this note");
   word.setAttribute("autocapitalize", "off");
   word.setAttribute("autocorrect", "off");
@@ -184,7 +205,7 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
   const moreB = btn("⚙", "Song: name, tempo, time, key, bars, text", () => toggle("more"));
   const done = btn("Done", "Done editing", () => onDone?.());
   done.className = "done";
-  const selBits = [partL, octDn, octUp, tieB, word];
+  const selBits = [partL, octDn, octUp, tieB];
   const row = el("div", { className: "row" }, [...selBits, el("span", { className: "sp" }), bankB, undoB, redoB, moreB, done]);
   root.append(row);
 
@@ -228,7 +249,13 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
   // (the bank, the song and the text float over the music: the bar never changes height — v163)
   const floats = el("div", { className: "se-floats" }, [bankP, moreP, textP]);
   after.after(root);
-  document.body.append(floats);
+  // the long press's menu, the bin a drag can drop into
+  const menu = el("div", { className: "se-menu", hidden: true });
+  menu.setAttribute("role", "menu");
+  const bin = el("div", { className: "se-bin", hidden: true });
+  bin.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g class="lid"><path d="M3 6h18"/><path d="M8 6V4h8v2"/></g><path d="M5 6l1 14h12l1-14"/><path d="M10 10v7M14 10v7"/></svg>';
+  bin.setAttribute("aria-hidden", "true");
+  document.body.append(floats, word, menu, bin);
 
   word.addEventListener("input", () => setWord(word.value));
   word.addEventListener("keydown", (e) => {
@@ -237,13 +264,47 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
   });
 
   // --- the model --------------------------------------------------------------------------------
+  // (v166) Notes are objects: each event of each part has a uid that follows it through every change
+  // (the page animates a note from where it was); the voice's words follow their notes.
   const T = () => timeOf(src.time);
   const opts = (p) => ({ octave: START_OCTAVE[p] ?? 4, fifths: src.fifths });
   const evsOf = (p) => partEvents(src[p], opts(p));
   const all = () => ({ voice: evsOf("voice"), rh: evsOf("rh"), lh: evsOf("lh") });
   const bars = (P) => Math.ceil(Math.max(...Object.values(P).map(totalOf)) / T().len);
+  E.uids = {}; E.uidN = 0;
+  const uidsOf = (p, evs) => {
+    let u = E.uids[p];
+    if (!u || u.length !== evs.length) u = E.uids[p] = evs.map(() => ++E.uidN);
+    return u;
+  };
+  // the parts' events, each with its uid (_u) and, in the voice, its syllable (_syl)
+  function tagged() {
+    const P = all();
+    for (const p of PN) { const u = uidsOf(p, P[p]); P[p].forEach((e, k) => { e._u = u[k]; }); }
+    const list = parseLyrics(src.lyrics);
+    let n = 0;
+    P.voice.forEach((e, k) => { const s = syllableIndex(P.voice, k); if (s != null) { e._syl = list[s] ?? null; n = s + 1; } });
+    return { P, extra: list.slice(n), list };
+  }
+  // the parts back into a text (src, or a copy): whole bars, the words in their notes' new order
+  function written(T0, into, keepUids) {
+    const { P, extra, list } = T0;
+    padParts(P, T().len, T().beat, 1);
+    for (const p of PN) into[p] = partText(P[p], opts(p), T().len);
+    const words = [];
+    P.voice.forEach((e, k) => { if (syllableIndex(P.voice, k) != null) words.push(e._syl ?? null); });
+    words.push(...extra);
+    while (words.length && words[words.length - 1] == null) words.pop();
+    const old = list.slice();
+    while (old.length && old[old.length - 1] == null) old.pop();
+    if (JSON.stringify(words) !== JSON.stringify(old)) into.lyrics = lyricsText(words);
+    const uids = {};
+    for (const p of PN) uids[p] = P[p].map((e) => e._u ?? (keepUids ? ++E.uidN : null));
+    if (keepUids) E.uids = uids;
+    return uids;
+  }
   const cur = () => (E.sel ? evsOf(E.sel.part)[E.sel.i] || null : null);
-  const state = () => JSON.stringify({ src, sel: E.sel });
+  const state = () => JSON.stringify({ src, sel: E.sel, uids: E.uids });
   function snap() { E.undo.push(state()); if (E.undo.length > 100) E.undo.shift(); E.redo = []; }
   function undo() { back(E.undo, E.redo); }
   function redo() { back(E.redo, E.undo); }
@@ -254,41 +315,46 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
     const o = JSON.parse(s);
     Object.assign(src, o.src);
     E.sel = o.sel;
+    E.uids = o.uids || {};
     title.value = src.title; tempo.value = src.tempo; time.value = src.time; keySel.value = `${src.fifths}:${src.mode}`;
     E.last = null;
     change();
     show();
   }
   let quiet = 0;
-  function change(draw = true) { if (!quiet) onChange?.({ ...src }, draw); }
+  function change(draw = true) { if (!quiet) onChange?.({ ...src }, draw, E.uids); }
   // A change to the parts' events: made, every part padded to whole bars, written back.
   function apply(fn) {
     snap();
-    const P = all();
-    fn(P);
-    padParts(P, T().len, T().beat, 1);
-    for (const p of ["voice", "rh", "lh"]) src[p] = partText(P[p], opts(p), T().len);
+    const t = tagged();
+    fn(t.P);
+    written(t, src, true);
     change();
     show();
-    return P;
+    return t.P;
   }
-  // a new song, or text typed by hand: whole bars of rests (four, at first)
+  // a new song, or text typed by hand: whole bars of rests (four, at first); a song from before v166
+  // (every rest an "r"): its rests are the background
   function fill() {
+    const before = PN.map((p) => src[p]).join("\n");
+    if (!/(^|\s)[xX]/.test(before)) for (const p of PN) src[p] = fillersOf(src[p]);
     const P = all();
     const empty = !Object.values(P).some((e) => e.length);
-    const before = ["voice", "rh", "lh"].map((p) => src[p]).join("\n");
     padParts(P, T().len, T().beat, empty ? 4 : 1);
-    for (const p of ["voice", "rh", "lh"]) src[p] = partText(P[p], opts(p), T().len);
-    return ["voice", "rh", "lh"].map((p) => src[p]).join("\n") !== before;
+    for (const p of PN) src[p] = partText(P[p], opts(p), T().len);
+    return PN.map((p) => src[p]).join("\n") !== before;
   }
 
   // --- actions ----------------------------------------------------------------------------------
-  function select(part, i) {
-    E.sel = part && i != null && i >= 0 ? { part, i } : null;
+  // the selection: { part, i, j } — events i…j of one part (one: i = j)
+  function select(part, i, j = i) {
+    E.sel = part && i != null && i >= 0 ? { part, i: Math.min(i, j), j: Math.max(i, j) } : null;
     E.last = null;
     if (E.sel) E.tab = part;
+    closeMenu();
     show();
   }
+  const single = () => E.sel && E.sel.i === E.sel.j;
   // the next / previous sung note of the voice (for its word)
   function nextSung(d) {
     if (!E.sel) return;
@@ -301,11 +367,12 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
     const P = apply((P) => {
       const e = P[part][i];
       if (!e) return;
+      delete e.fill;
       if (!notes) { e.kind = "rest"; e.notes = []; e.tie = false; return; }
       e.kind = "note"; e.notes = notes;
       if (advance && i + 1 >= P[part].length) padParts(P, T().len, T().beat, bars(P) + 1);
     });
-    if (advance && P[part][i + 1]) { E.sel = { part, i: i + 1 }; show(); }
+    if (advance && P[part][i + 1]) { E.sel = { part, i: i + 1, j: i + 1 }; show(); }
   }
   // the note the selection is, else the one before it, else the middle of the part's staff
   function refPos() {
@@ -313,33 +380,81 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
     for (let j = i; j >= 0; j--) if (evs[j].kind === "note") return posOf(evs[j].notes[0]);
     return part === "lh" ? 7 * 3 + 1 : 7 * 4 + 4; // (D3 / G4)
   }
+  // every note of the selection moved by staff steps (one rest alone pushed up / down: a note)
   function nudge(steps) {
-    const e = cur();
-    if (!e || !steps) return;
-    if (e.kind !== "note") { setNotes([stepTo(refPos() + steps, src.fifths)]); return; } // (a rest pushed up / down: a note)
-    setNotes(e.notes.map((n) => {
-      const m = stepTo(posOf(n) + steps, src.fifths);
-      return m.midi < 21 || m.midi > 108 ? n : m;
-    }));
+    if (!E.sel || !steps) return;
+    const { part, i, j } = E.sel, evs = evsOf(part);
+    if (i === j && evs[i] && evs[i].kind !== "note") { setNotes([stepTo(refPos() + steps, src.fifths)]); return; }
+    if (!evs.slice(i, j + 1).some((e) => e.kind === "note")) return;
+    apply((P) => {
+      for (let k = i; k <= j; k++) {
+        const e = P[part][k];
+        if (e.kind === "note") e.notes = e.notes.map((n) => { const m = stepTo(posOf(n) + steps, src.fifths); return m.midi < 21 || m.midi > 108 ? n : m; });
+      }
+    });
   }
-  function toRest() { const e = cur(); if (e && e.kind === "note") setNotes(null); }
+  function toRest() {
+    if (!E.sel) return;
+    const { part, i, j } = E.sel;
+    apply((P) => { for (let k = i; k <= j; k++) { const e = P[part][k]; e.kind = "rest"; e.notes = []; e.tie = false; delete e.fill; } });
+  }
   function tie() {
     const e = cur();
     if (!e || e.kind !== "note") return;
-    const { part, i } = E.sel;
-    apply((P) => { P[part][i].tie = !P[part][i].tie; });
+    const { part, i, j } = E.sel;
+    const to = !e.tie;
+    apply((P) => { for (let k = i; k <= j; k++) if (P[part][k].kind === "note") P[part][k].tie = to; });
   }
   function setLen(d) {
     const e = cur();
-    if (!e || d === e.dur) return;
+    if (!e || d === e.dur || !single()) return;
     const { part, i } = E.sel;
-    apply((P) => setLength(P[part], i, d, T().beat, T().len));
+    if (isFill(e)) { apply((P) => { const x = P[part][i]; x.kind = "note"; delete x.fill; x.notes = [stepTo(refPos(), src.fifths)]; resize(P[part], i, d, T().beat); }); return; }
+    apply((P) => resize(P[part], i, d, T().beat));
   }
   function stepLength(dir) {
     const e = cur();
     if (!e) return;
     const to = dir > 0 ? PLAIN.filter((d) => d > e.dur).at(-1) : PLAIN.find((d) => d < e.dur);
     if (to) setLen(to);
+  }
+  // the selection taken out (the notes after it close up behind)
+  function del() {
+    if (!E.sel) return;
+    const { part, i, j } = E.sel;
+    const evs = evsOf(part);
+    if (evs.slice(i, j + 1).every(isFill)) return;
+    let at = 0;
+    apply((P) => { at = onsetOf(P[part], i); removeRange(P[part], i, j, T().beat); });
+    const k = eventAt(evsOf(part), at);
+    select(part, k >= 0 ? k : null);
+  }
+  // copy: the selection's objects (fillers inside it as fillers), with their words
+  function copy() {
+    if (!E.sel) return false;
+    const { part, i, j } = E.sel;
+    const t = tagged();
+    const evs = t.P[part].slice(i, j + 1).map((e) => ({ kind: e.kind, notes: e.notes, dur: e.dur, tie: e.tie, ...(e.fill ? { fill: true } : {}), ...(part === "voice" && e._syl !== undefined ? { syl: e._syl } : {}) }));
+    if (!evs.some((e) => !e.fill)) return false;
+    try { localStorage.setItem(CLIP, JSON.stringify({ part, evs })); } catch { E.clip = { part, evs }; }
+    return true;
+  }
+  const clip = () => { try { return JSON.parse(localStorage.getItem(CLIP) || "null") || E.clip || null; } catch { return E.clip || null; } };
+  // the clipboard put in at t on a part (before what's there: everything after it moves right)
+  function paste(part, t) {
+    const c = clip();
+    if (!c?.evs?.length) return;
+    let k = -1, n = c.evs.length;
+    apply((P) => {
+      const group = c.evs.map((e) => ({ kind: e.kind, notes: (e.notes || []).map((x) => ({ ...x })), dur: e.dur, tie: !!e.tie, ...(e.fill ? { fill: true } : {}), ...(part === "voice" ? { _syl: e.syl ?? null } : {}) }));
+      k = insertAt(P[part], group, t, T().beat);
+      n = group.length;
+      // (the group's own fillers come out of it as it settles: its last object marks its end)
+      let last = k;
+      for (let x = k; x < P[part].length && x < k + n; x++) if (!isFill(P[part][x])) last = x;
+      n = last - k + 1;
+    });
+    if (k >= 0) select(part, k, k + n - 1);
   }
   // a piano key: the selected note / rest takes it (with keys still held: a chord), then the next
   function key(midi, held = 0) {
@@ -349,7 +464,7 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
       const e = evsOf(L.part)[L.i];
       if (e && e.kind === "note" && !e.notes.some((n) => n.midi === midi)) {
         const sel = E.sel;
-        E.sel = { part: L.part, i: L.i };
+        E.sel = { part: L.part, i: L.i, j: L.i };
         setNotes([...e.notes, spell(midi, src.fifths)].sort((a, b) => a.midi - b.midi));
         E.sel = sel;
         E.last = { ...L, t: now };
@@ -359,6 +474,7 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
     }
     if (!E.sel) return;
     const { part, i } = E.sel;
+    E.sel = { part, i, j: i };
     setNotes([spell(midi, src.fifths)], { advance: true });
     E.last = { part, i, t: now };
   }
@@ -470,62 +586,97 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
     if (!rootEl || !E.built) return false;
     const geo = geoOf(rootEl);
     if (!geo.all.length) return false;
+    closeMenu();
     if (spec.kind === "move") {
       if (!E.sel) return false;
-      const { part, i } = E.sel, evs = evsOf(part), e = evs[i];
-      if (!e) return false;
-      const t0 = evs.slice(0, i).reduce((a, x) => a + x.dur, 0);
+      const { part, i, j } = E.sel, evs = evsOf(part), e = evs[i];
+      if (!e || evs.slice(i, j + 1).every(isFill)) return false;
+      const t0 = onsetOf(evs, i);
       const B = geo.bars.get(Math.floor(t0 / T().len));
       const S = B?.staves.find((s) => s.part === part);
       if (!S) return false;
-      const hx = xAt(B, t0), hy = e.kind === "note" ? yAt(S, posOf(e.notes[0])) : (S.top + S.bottom) / 2;
-      D = { kind: "move", part, from: i, e, t0, d: e.dur, off: { x: hx - (spec.ax ?? x), y: hy - (spec.ay ?? y) }, geo, touch, pos0: posAt(S, hy), x0: x, y0: y, axis: null };
-      if (e.kind === "note") D.pos0 = posOf(e.notes[0]);
+      const ref = evs.slice(i, j + 1).find((x) => x.kind === "note");
+      const hx = xAt(B, t0), hy = ref ? yAt(S, posOf(ref.notes[0])) : (S.top + S.bottom) / 2;
+      D = { kind: "move", part, i, j, e, ref, t0, d: totalOf(evs.slice(i, j + 1)), off: { x: hx - (spec.ax ?? x), y: hy - (spec.ay ?? y) }, geo, touch, x0: x, y0: y, axis: null };
     } else {
       D = { kind: "bank", d: spec.d, rest: !spec.d, off: { x: 0, y: touch ? -64 : -10 }, geo, touch };
     }
     paddle.hidden = true;
+    word.hidden = true;
     root.dataset.drag = "";
     floats.dataset.drag = "";
+    if (D.kind === "move") { bin.hidden = false; placeBin(); }
     moveDrag(x, y);
     return true;
   }
-  // what a drop at (x, y) would do → { part, B, S, t, pos, op(evs) → placed index, ghost }
+  function placeBin() {
+    const r = root.getBoundingClientRect();
+    bin.style.bottom = `${Math.max(16, innerHeight - r.top + 16)}px`;
+  }
+  const overBin = (x, y) => { if (bin.hidden) return false; const r = bin.getBoundingClientRect(); return Math.hypot(x - (r.left + r.width / 2), y - (r.top + r.height / 2)) < r.width * 0.9; };
+  // what a drop at (x, y) would do → { part, B, S, t, pos, notes, sig, op(P) → { part, k, j } }
   function planAt(x, y) {
+    const len = T().len, beat = T().beat;
+    if (D.kind === "move" && overBin(x, y)) {
+      const { part, i, j } = D;
+      return { px: x, py: y, bin: true, sig: "bin", op: (P) => { const at = onsetOf(P[part], i); removeRange(P[part], i, j, beat); const k = eventAt(P[part], at); return { part, k: -1, j: -1, at: k }; } };
+    }
     // (a note moved: in time or in pitch, not both — the first movement decides, v163)
     if (D.kind === "move") { if (D.axis !== "x") x = D.x0; if (D.axis !== "y") y = D.y0; }
-    const px = x + D.off.x, py = y + D.off.y, len = T().len, beat = T().beat, from = D.from, dd = D.d;
+    const px = x + D.off.x, py = y + D.off.y;
     const S = staffAt(D.geo, px, py, D.kind === "move" ? D.part : null);
     if (!S) return { px, py };
-    const B = S.B, part = S.part, evs = evsOf(part);
+    const B = S.B, part = S.part;
     const raw = Math.max(B.bar * len, Math.min((B.bar + 1) * len - 1, tAt(B, px)));
     if (D.kind === "move") {
-      const g = gridOf(D.d, D.t0 % len);
+      const { i, j } = D;
+      if (D.axis === "y") {
+        // in pitch: every note of it moved by staff steps (a rest alone: a note there)
+        const pos = Math.max(posOf(spell(RANGE_ALL[0])), Math.min(posOf(spell(RANGE_ALL[1])), posAt(S, py)));
+        const delta = pos - (D.ref ? posOf(D.ref.notes[0]) : 0);
+        const lone = !D.ref && i === j;
+        const notes = D.ref ? D.ref.notes.map((n) => stepTo(posOf(n) + delta, src.fifths)) : [stepTo(pos, src.fifths)];
+        const same = D.ref ? delta === 0 : !lone;
+        return {
+          px, py, S, B, part, t: D.t0, pos, notes, sig: `y${delta}${lone ? pos : ""}`, same,
+          op: (P) => {
+            for (let k = i; k <= j; k++) {
+              const e = P[part][k];
+              if (lone) { e.kind = "note"; delete e.fill; e.notes = [stepTo(pos, src.fifths)]; }
+              else if (e.kind === "note") e.notes = e.notes.map((n) => { const m = stepTo(posOf(n) + delta, src.fifths); return m.midi < 21 || m.midi > 108 ? n : m; });
+            }
+            return { part, k: i, j };
+          },
+        };
+      }
+      // in time: taken out, put in where it lands (what's there moves right)
+      const g = gridOf(Math.min(D.d, D.e.dur), D.t0 % len);
       const t = Math.min((B.bar + 1) * len - g, B.bar * len + Math.round((raw - B.bar * len) / g) * g);
-      const pos = Math.max(posOf(spell(RANGE_ALL[0])), Math.min(posOf(spell(RANGE_ALL[1])), posAt(S, py)));
-      const delta = pos - (D.e.kind === "note" ? posOf(D.e.notes[0]) : 0);
-      const notes = D.e.kind === "note" ? D.e.notes.map((n) => stepTo(posOf(n) + delta, src.fifths)) : [stepTo(pos, src.fifths)];
-      const ev = { kind: "note", notes, dur: D.d, tie: false };
-      const same = (t === D.t0 && D.e.kind === "note" && delta === 0) || (D.e.kind === "rest" && D.axis !== "y");
-      return { px, py, S, B, part, t, pos, notes, d: D.d, same, op: (v) => placeEvent(v, ev, t, beat, from) };
+      return {
+        px, py, S, B, part, t, pos: D.ref ? posOf(D.ref.notes[0]) : null, notes: D.ref?.notes, sig: `x${t}`, same: t === D.t0,
+        op: (P) => {
+          const { out, map } = removeRange(P[part], i, j, beat);
+          const k = insertAt(P[part], out, map(t), beat);
+          const objs = out.filter((e) => !isFill(e));
+          return { part, k: P[part].indexOf(objs[0]), j: P[part].indexOf(objs[objs.length - 1]) };
+        },
+      };
     }
-    const k = eventAt(evs, raw), hit = evs[k];
-    if (hit && hit.kind === "note" && !D.rest) {
-      // a length over a note: that note's length
-      const t = onsetOf(evs, k);
-      return { px, py, S, B, part, t, pos: posOf(hit.notes[0]), notes: hit.notes, d: D.d, onNote: true, same: hit.dur === D.d, op: (v) => { setLength(v, k, dd, beat, len); return k; } };
-    }
-    if (hit && hit.kind === "note" && D.rest) {
-      const t = onsetOf(evs, k);
-      return { px, py, S, B, part, t, rest: true, d: D.d || hit.dur, op: (v) => placeEvent(v, { kind: "rest", notes: [], dur: dd || v[k].dur, tie: false }, t, beat) };
-    }
-    if (D.rest) return { px, py, S, B, part, t: raw, rest: true, same: true, op: null };
-    const g = gridOf(D.d);
-    const t = Math.min((B.bar + 1) * len - g, B.bar * len + Math.round((raw - B.bar * len - g / 2 + 0.01) / g) * g);
+    // from the bank: a note (or a rest a beat long) put in where it lands
+    const d = D.rest ? beat : D.d;
+    const g = gridOf(d);
+    const t = Math.max(B.bar * len, Math.min((B.bar + 1) * len - g, B.bar * len + Math.round((raw - B.bar * len - g / 2 + 0.01) / g) * g));
     const [lo, hi] = RANGE[part] || RANGE_ALL;
     const pos = Math.max(posOf(spell(lo)), Math.min(posOf(spell(hi)), posAt(S, py)));
-    const notes = [stepTo(pos, src.fifths)];
-    return { px, py, S, B, part, t: Math.max(B.bar * len, t), pos, notes, d: D.d, op: (v) => placeEvent(v, { kind: "note", notes, dur: dd, tie: false }, Math.max(B.bar * len, t), beat) };
+    const notes = D.rest ? null : [stepTo(pos, src.fifths)];
+    return {
+      px, py, S, B, part, t, pos, notes, d, rest: D.rest, sig: `b${part}${t}${notes ? nameOf(notes[0]) : "r"}`,
+      op: (P) => {
+        const ev = notes ? { kind: "note", notes: notes.map((n) => ({ ...n })), dur: d, tie: false, ...(part === "voice" ? { _syl: null } : {}) } : { kind: "rest", notes: [], dur: d, tie: false };
+        const k = insertAt(P[part], [ev], t, beat);
+        return { part, k, j: k };
+      },
+    };
   }
   function moveDrag(x, y) {
     if (!D) return;
@@ -535,23 +686,23 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
       if (Math.hypot(dx, dy) > 6) D.axis = Math.abs(dx) > Math.abs(dy) ? "x" : "y";
     }
     D.plan = planAt(x, y);
+    if (D.plan.bin) bin.dataset.over = ""; else delete bin.dataset.over;
     drawDrag();
     preview();
   }
   // the music itself, drawn as it would be if let go now (not kept: the caller draws, nothing saved)
   function preview() {
     const P = D.plan;
-    const key = P.S && P.op && !P.same ? JSON.stringify([P.part, P.t, P.d, P.notes?.map(nameOf), P.rest, P.onNote]) : "";
+    const key = P.op && !P.same ? P.sig : "";
     if (key === D.pkey) return;
     D.pkey = key;
     if (!key) { if (D.shown) { D.shown = false; onPreview?.(null); } return; }
-    const A = all();
-    P.op(A[P.part]);
-    padParts(A, T().len, T().beat, 1);
+    const t = tagged();
+    P.op(t.P);
     const out = { ...src };
-    for (const p of ["voice", "rh", "lh"]) out[p] = partText(A[p], opts(p), T().len);
+    const uids = written(t, out, false);
     D.shown = true;
-    onPreview?.(out);
+    onPreview?.(out, uids);
   }
   function endDrag(commit) {
     if (!D) return;
@@ -562,15 +713,81 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
     if (d.shown && !willCommit) onPreview?.(null);
     delete root.dataset.drag;
     delete floats.dataset.drag;
+    bin.hidden = true;
+    delete bin.dataset.over;
     ov.replaceChildren();
     dim(null);
-    if (commit && plan?.op && !plan.same) {
-      let t = plan.t;
-      apply((P) => { const k = plan.op(P[plan.part]); if (k >= 0) t = onsetOf(P[plan.part], k); });
-      const evs = evsOf(plan.part), k = eventAt(evs, t);
-      select(plan.part, k >= 0 ? k : null);
+    if (willCommit) {
+      let r = null;
+      apply((P) => { r = plan.op(P); });
+      if (r && r.k >= 0) select(r.part, r.k, r.j);
+      else select(null);
     } else show();
-    void d;
+  }
+  // --- a stretch picked: a drag from the paper or a filler across the notes of one staff (v166) ---
+  let R = null;
+  function rangeStart(x, y) {
+    const rootEl = document.getElementById("stage");
+    if (!rootEl || !E.built) return false;
+    const geo = geoOf(rootEl), S = staffAt(geo, x, y, null);
+    if (!S) return false;
+    closeMenu();
+    R = { geo, part: S.part, t0: Math.max(S.B.bar * T().len, tAt(S.B, x)) };
+    rangeMove(x, y);
+    return true;
+  }
+  function rangeMove(x, y) {
+    if (!R) return;
+    const S = staffAt(R.geo, x, y, R.part);
+    if (!S) return;
+    const t1 = Math.max(S.B.bar * T().len, tAt(S.B, x));
+    const evs = evsOf(R.part);
+    let i = eventAt(evs, Math.min(R.t0, t1)), j = eventAt(evs, Math.max(R.t0, t1));
+    if (i < 0) i = 0;
+    if (j < 0) j = evs.length - 1;
+    while (i <= j && isFill(evs[i])) i++;
+    while (j >= i && isFill(evs[j])) j--;
+    const sel = i <= j ? { part: R.part, i, j } : null;
+    if (JSON.stringify(sel) === JSON.stringify(E.sel)) return;
+    E.sel = sel;
+    show();
+  }
+  function rangeEnd() { R = null; }
+  // --- the long press: Copy · Cut · Delete · Paste ------------------------------------------------
+  function closeMenu() { menu.hidden = true; menu.replaceChildren(); }
+  function menuAt(x, y, ids) {
+    let v = null;
+    if (ids && E.built) for (const id of ids) { const w = E.built.ids.get(id); if (w && w.k >= 0) { v = w; break; } }
+    const items = [], c = clip();
+    const evs = v ? evsOf(v.part) : null;
+    if (v && !isFill(evs[v.k])) {
+      const inSel = E.sel && E.sel.part === v.part && v.k >= E.sel.i && v.k <= E.sel.j;
+      if (!inSel) select(v.part, v.k);
+      items.push(["Copy", () => copy()], ["Cut", () => { if (copy()) del(); }], ["Delete", () => del(), "del"]);
+      if (c) { const { part, i } = E.sel; items.push(["Paste", () => paste(part, onsetOf(evsOf(part), i))]); }
+    } else if (c) {
+      // (on a filler or the paper: paste there, on the staff under the finger)
+      let part = v?.part, t = v ? onsetOf(evs, v.k) : null;
+      if (!v) {
+        const rootEl = document.getElementById("stage"), geo = rootEl && geoOf(rootEl), S = geo && staffAt(geo, x, y, null);
+        if (!S) return false;
+        part = S.part;
+        const beat = T().beat;
+        t = S.B.bar * T().len + Math.floor((tAt(S.B, x) - S.B.bar * T().len) / beat) * beat;
+      }
+      items.push(["Paste", () => paste(part, t)]);
+    }
+    if (!items.length) return false;
+    menu.replaceChildren(...items.map(([label, fn, cls]) => {
+      const b = btn(label, label, () => { closeMenu(); fn(); });
+      if (cls) b.className = cls;
+      b.setAttribute("role", "menuitem");
+      return b;
+    }));
+    menu.hidden = false;
+    menu.style.left = `${Math.max(90, Math.min(innerWidth - 90, x))}px`;
+    menu.style.top = `${Math.max(64, y)}px`;
+    return true;
   }
   // the music under the drag: what the drop replaces, dimmed
   let dimmed = [];
@@ -584,6 +801,7 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
   const svg = (tag, attrs) => { const n = document.createElementNS(SVGNS, tag); for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v); return n; };
   function drawDrag() {
     const P = D.plan, kids = [];
+    if (P.bin) { dim(null); ov.replaceChildren(); return; }
     if (D.touch) {
       // the paddle's stick: from the finger up to the note
       kids.push(svg("line", { x1: D.x, y1: D.y, x2: P.px, y2: P.py, class: "stick" }));
@@ -668,7 +886,7 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
     bankP.addEventListener("pointercancel", up);
     bankP.addEventListener("click", (e) => e.preventDefault());
   }
-  const repaddle = () => placePaddle();
+  const repaddle = () => { placePaddle(); placeWord(); };
   addEventListener("resize", repaddle);
   addEventListener("resize", () => placeFloats());
   addEventListener("scroll", repaddle, true);
@@ -690,19 +908,19 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
     const on = !!E.sel;
     for (const b of selBits) b.hidden = !on;
     if (on) {
-      const { part, i } = E.sel, evs = evsOf(part);
-      partL.textContent = PARTS.find((p) => p[0] === part)[1];
-      const note = e.kind === "note";
+      const { part, i, j } = E.sel, evs = evsOf(part);
+      partL.textContent = PARTS.find((p) => p[0] === part)[1] + (j > i ? ` · ${evs.slice(i, j + 1).filter((x) => x.kind === "note").length}` : "");
+      const note = evs.slice(i, j + 1).some((x) => x.kind === "note");
       octDn.disabled = octUp.disabled = !note;
       tieB.disabled = !note;
       tieB.setAttribute("aria-pressed", String(note && !!e.tie));
-      const k = part === "voice" ? syllableIndex(evs, i) : null;
-      word.hidden = k == null;
+      const k = part === "voice" && single() ? syllableIndex(evs, i) : null;
+      E.wordK = k;
       if (k != null && document.activeElement !== word) {
         const s = parseLyrics(src.lyrics)[k];
         word.value = s ? s.text + (s.syllabic === "begin" || s.syllabic === "middle" ? "-" : "") : "";
       }
-    }
+    } else E.wordK = null;
     for (const b of bankP.children) b.setAttribute("aria-pressed", String(!!(on && Number(b.dataset.d) === (cur()?.kind === "rest" ? 0 : cur()?.dur))));
     moreP.hidden = E.panel !== "more";
     bankP.hidden = E.panel !== "bank";
@@ -727,17 +945,38 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
     return out;
   };
   const byId = (rootEl, id) => rootEl.querySelector(`[id="${String(id).replace(/"/g, '\\"')}"]`);
-  let painted = [];
-  function paintSel(rootEl = document.getElementById("stage")) {
+  let painted = [], greyed = [], drawn = null;
+  function paintSel(rootEl = document.getElementById("stage"), ids) {
+    if (ids) drawn = ids;
     for (const n of painted) n.classList.remove("se-sel");
-    painted = [];
-    if (D) return; // (a drag's preview drawn: nothing there is the selection)
-    if (!rootEl || !E.sel) { placePaddle(); return; }
-    for (const id of idsOf(E.sel.part, E.sel.i)) {
+    for (const n of greyed) n.classList.remove("se-fill");
+    painted = []; greyed = [];
+    // the background's rests, faint (in what's drawn — a drag's preview too)
+    const map = drawn || E.built?.ids;
+    if (rootEl && map) for (const [id, v] of map) if (v.fill) { const n = byId(rootEl, id); if (n) { n.classList.add("se-fill"); greyed.push(n); } }
+    if (D) { word.hidden = true; return; } // (a drag's preview drawn: nothing there is the selection)
+    if (!rootEl || !E.sel) { placePaddle(); placeWord(); return; }
+    for (let k = E.sel.i; k <= E.sel.j; k++) for (const id of idsOf(E.sel.part, k)) {
       const n = byId(rootEl, id);
       if (n) { n.classList.add("se-sel"); painted.push(n); }
     }
     placePaddle();
+    placeWord();
+  }
+  // the word field: over the selected sung note's lyric (or where it would be)
+  function placeWord() {
+    const n = E.wordK != null && !D ? painted.find((x) => x.isConnected && x.classList.contains("note")) || painted.find((x) => x.isConnected) : null;
+    if (!n) { if (document.activeElement !== word) word.hidden = true; return; }
+    const head = (n.querySelector(".notehead") || n).getBoundingClientRect();
+    const v = n.querySelector("g.verse")?.getBoundingClientRect();
+    const st = n.closest("g.staff");
+    const lines = st ? [...st.children].filter((c) => c.tagName === "path").map((c) => c.getBoundingClientRect()).filter((r) => r.width > 20) : [];
+    const sp = lines.length >= 5 ? (Math.max(...lines.map((r) => r.top)) - Math.min(...lines.map((r) => r.top))) / 4 : 10;
+    const bottom = Math.max(head.bottom, ...lines.map((r) => r.bottom));
+    const x = head.left + head.width / 2, y = v && v.height ? v.top + v.height / 2 : bottom + sp * 2.2;
+    if (!head.width || y < 0 || y > innerHeight - 40) { word.hidden = true; return; }
+    word.hidden = false;
+    word.style.transform = `translate(${Math.round(x)}px, ${Math.round(y - 15)}px)`;
   }
   function pick(ids) {
     if (ids && E.built) for (const id of ids) {
@@ -746,7 +985,13 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
     }
     select(null);
   }
-  const isSel = (ids) => !!(E.sel && ids && E.built && ids.some((id) => { const v = E.built.ids.get(id); return v && v.part === E.sel.part && v.k === E.sel.i; }));
+  const isSel = (ids) => !!(E.sel && ids && E.built && ids.some((id) => { const v = E.built.ids.get(id); return v && v.part === E.sel.part && v.k >= E.sel.i && v.k <= E.sel.j; }));
+  // what's under a press: "object" (a note, a rest put there), "fill" (the background), or null
+  const kindAt = (ids) => {
+    if (!ids || !E.built) return null;
+    for (const id of ids) { const v = E.built.ids.get(id); if (v && v.k >= 0) return isFill(evsOf(v.part)[v.k]) ? "fill" : "object"; }
+    return null;
+  };
   function restAt(x, y, rootEl) {
     if (!E.built || !rootEl) return null;
     let best = null;
@@ -761,10 +1006,11 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
     }
     return best ? [best.id] : null;
   }
-  function built(r) { E.built = r; show(); }
+  function built(r) { E.built = r; drawn = null; show(); }
 
   // a tap outside a floating panel (and its button) closes it; on the music it only closes it
   const outside = (e) => {
+    if (!menu.hidden && !menu.contains(e.target)) closeMenu();
     if (E.panel !== "more" || D) return; // (the bank stays open: a palette while notes are picked)
     if (floats.contains(e.target) || bankB.contains(e.target) || moreB.contains(e.target)) return;
     E.panel = null; show();
@@ -774,15 +1020,17 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
   show();
   return {
     el: root,
-    built, pick, isSel, restAt, nudge, stepLength, key,
+    built, pick, isSel, restAt, nudge, stepLength, key, kindAt, menuAt, closeMenu, del, copy, paste,
+    rangeStart: (x, y) => rangeStart(x, y), rangeMove: (x, y) => rangeMove(x, y), rangeEnd: () => rangeEnd(),
+    uids: () => E.uids,
     filled, // (the bars were filled with rests on opening: the caller draws them)
     selected: () => (E.sel ? { ...E.sel } : null),
-    decorate: (rootEl) => paintSel(rootEl),
+    decorate: (rootEl, ids) => paintSel(rootEl, ids),
     src: () => ({ ...src }),
     dragStart: (spec, x, y, pointerType) => startDrag(spec, x, y, pointerType !== "mouse"),
     dragMove: (x, y) => moveDrag(x, y),
     dragEnd: (commit) => endDrag(commit),
     dragging: () => !!D,
-    destroy() { endDrag(false); ov.remove(); paddle.remove(); floats.remove(); removeEventListener("resize", repaddle); removeEventListener("scroll", repaddle, true); document.removeEventListener("pointerdown", outside, true); for (const n of painted) n.classList.remove("se-sel"); root.remove(); },
+    destroy() { endDrag(false); ov.remove(); paddle.remove(); floats.remove(); word.remove(); menu.remove(); bin.remove(); for (const n of greyed) n.classList.remove("se-fill"); removeEventListener("resize", repaddle); removeEventListener("scroll", repaddle, true); document.removeEventListener("pointerdown", outside, true); for (const n of painted) n.classList.remove("se-sel"); root.remove(); },
   };
 }
