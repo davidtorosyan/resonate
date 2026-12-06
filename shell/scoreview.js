@@ -8,8 +8,8 @@
 // play.js's own open (resonatePlay.open). play.js lays the music out to its stage's box; the shell
 // tells it when the region changed size (resize — keep: the Piano came or went, what's shown stays),
 // and play.js's own ResizeObserver catches the rest (a rotation).
-import { scopeCss } from "./scopecss.js?v=178";
-import { staleShell } from "./chrome.js?v=178";
+import { scopeCss } from "./scopecss.js?v=179";
+import { staleShell } from "./chrome.js?v=179";
 
 const $ = (id) => document.getElementById(id);
 const sleep = (t) => new Promise((r) => setTimeout(r, t));
@@ -36,6 +36,9 @@ const OVERRIDES = `
 /* (with the bookmarks' 🔖 in the pager, the view menu counts at its narrowest when the bar's line breaks —
    it still grows to its whole name where the row has room: the bar keeps its rows with marks) */
 .score-root #bar:has(#marks:not([hidden])) #hands { width: 4.5rem; }
+/* (the beat grid's button (v179) on a 375 px phone: the view menu and the gaps a little closer, so the
+   controls keep their row) */
+@media (max-width: 389px) { .score-root #bar .ctl { gap: 4px; } .score-root #bar #hands { min-width: 4.1rem; max-width: 4.1rem; } .score-root #bar #names { padding: 0 6px; } }
 .score-root #bar #keys { display: none !important; } /* (the dock's Piano toggle drives the keyboard) */
 .score-root #stage { border-radius: 0; }
 /* (the Piano's keyboard right under the paper, as play.html docks its own: no strip of the page between;
@@ -87,7 +90,7 @@ export function mountScore({ version, hooks, onLoad = () => {} }) {
       await mount();
       window.resonatePlay = Object.assign(window.resonatePlay || {}, hooks, { region: true, playBtn: el.play });
       window.resonatePlay.keysOn = false; // (play.js's own docked keyboard stays off: the Piano's is the one — play.html's own 🎹 setting untouched)
-      await import("../play.js?v=178");
+      await import("../play.js?v=179");
       P = window.resonatePlay;
       playDebug = window.resonateDebug;
       P.debug = playDebug; // (tests: Play's own resonateDebug, as on play.html)

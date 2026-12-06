@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#0f0f1e" />
     <title>Resonate · Play</title>
-    <script src="away.js?v=178" data-open="score"></script>
+    <script src="away.js?v=179" data-open="score"></script>
     <style>
       :root { color-scheme: dark; }
       /* An open menu's list takes the option's own colours (Chrome on Windows drew the see-through
@@ -81,7 +81,7 @@
       #smaller, #bigger { line-height: 1; padding: 0; }
       #smaller svg, #bigger svg { width: 22px; height: 22px; display: block; margin: auto; }
       #pdf { padding: 0 0.5rem; }
-      #bar #play, #bar #keys, #bar #chords, #bar #marks, #bar #edit { padding: 0; }
+      #bar #play, #bar #keys, #bar #chords, #bar #rhythm, #bar #marks, #bar #edit { padding: 0; }
       #play svg { width: 22px; height: 22px; display: block; margin: auto; }
       #play[data-icon="stop"] { background: rgba(216,107,0,0.25); border-color: #d86b00; }
       #offer { display: inline-flex; align-items: center; gap: 0.3rem; font-size: 0.8rem; color: rgba(255,255,255,0.75); white-space: nowrap; }
@@ -185,7 +185,7 @@
            — no empty break line, whose row gaps made the bar taller than v78's) */
         #bar #song { order: 3; flex: 1 1 calc(100% - 11rem); min-width: 0; max-width: none; }
         #bar .pager, #bar:has(#offer:not([hidden])) .pager { order: 4; margin-left: 0; }
-        #hands, #edit, #play, #names, #chords, #keys, .size, #pdf, #offer { order: 6; }
+        #hands, #edit, #play, #names, #chords, #rhythm, #keys, .size, #pdf, #offer { order: 6; }
         /* (the controls' row holds the view menu, ▶, ABC, 🎹, − +, 📄 with v78's gaps a little
            closer) */
         #bar { column-gap: 0.5rem; }
@@ -198,7 +198,7 @@
         #song { flex-basis: 100%; max-width: none; }
         /* (the controls' row sits .3rem under the song's, as when they shared .ctl's gap: the
            stage keeps v78's height) */
-        #hands, #edit, #play, #names, #chords, #keys, .size, #pdf, #offer { margin-top: -0.1rem; }
+        #hands, #edit, #play, #names, #chords, #rhythm, #keys, .size, #pdf, #offer { margin-top: -0.1rem; }
       }
       @media (max-width: 420px) and (any-pointer: coarse) { .nav-link { padding: 0.3rem 0.5rem; } }
       /* ▶ takes a place on the controls' row: with the fewer-names chip and 📄 the one-row bar is
@@ -308,10 +308,10 @@
       body[data-keys="on"] #stage { padding-bottom: 0; }
       #strip { flex: 1 1 auto; min-width: 0; height: clamp(56px, 9vh, 110px); touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; cursor: pointer; }
       #strip svg { display: block; width: 100%; height: 100%; }
-      #keys svg, #chords svg, #edit svg { width: 24px; height: 24px; display: block; margin: auto; }
+      #keys svg, #chords svg, #rhythm svg, #edit svg { width: 24px; height: 24px; display: block; margin: auto; }
       #marks svg { width: 22px; height: 22px; display: block; margin: auto; }
       #marks[aria-expanded="true"] { background: rgba(166,79,255,0.28); border-color: #a64fff; }
-      #keys[aria-pressed="true"], #chords[aria-pressed="true"], #edit[aria-pressed="true"] { background: rgba(166,79,255,0.28); border-color: #a64fff; }
+      #keys[aria-pressed="true"], #chords[aria-pressed="true"], #rhythm[aria-pressed="true"], #edit[aria-pressed="true"] { background: rgba(166,79,255,0.28); border-color: #a64fff; }
       /* ▶: what sounds now — heads and names in the peek's orange. */
       #stage g.note.play .notehead use { fill: #d86b00; }
       #stage g.note.play > .nn.nb-f rect { fill: #c45f00; }
@@ -323,6 +323,16 @@
       #stage g.rest.play use, #stage g.mRest.play use { fill: #d86b00; }
       /* A stretch picked by dragging: a band a system, like a text selection (multiplied: the ink
          stays black, the names readable). */
+      /* the beat grid (v179): behind the ink by multiplying, the downbeat strongest, a beat, then its
+         halves (or thirds) fainter; a note's length a band in its hand's colour, a rest's dashed */
+      #stage .page > svg.rhy { position: absolute; left: 0; top: 0; pointer-events: none; mix-blend-mode: multiply; overflow: visible; }
+      svg.rhy line { stroke-linecap: round; }
+      svg.rhy .rd { stroke: #7f9fd9; stroke-width: 1.6; }
+      svg.rhy .rb { stroke: #a9c0e8; stroke-width: 1.2; }
+      svg.rhy .rs { stroke: #d9e3f4; stroke-width: 1; stroke-dasharray: 3 3; }
+      svg.rhy .rl { opacity: 0.32; }
+      svg.rhy .rr { stroke: #b9b2a5; stroke-width: 1.4; stroke-dasharray: 2 3; }
+      #rhythm[data-level="beats"] .len { opacity: 0.2; }
       #stage .sel { position: absolute; pointer-events: none; background: #d4e2ff; mix-blend-mode: multiply; border-radius: 3px; }
       /* Its controls (⟳ speed ✕ — the bar's ▶ plays it), over the music where they cover neither it
          nor the line playing (play.js placeSelbar). */
@@ -397,7 +407,7 @@
       body[data-keys="on"] #pdfbar { bottom: 10px; }
       /* A PDF only (not converted yet): its pages, the keyboard and the pager — nothing that needs
          the notes (play.js openPdf). */
-      #bar[data-pdfonly] #hands, #bar[data-pdfonly] #play, #bar[data-pdfonly] #names, #bar[data-pdfonly] #chords,
+      #bar[data-pdfonly] #hands, #bar[data-pdfonly] #play, #bar[data-pdfonly] #names, #bar[data-pdfonly] #chords, #bar[data-pdfonly] #rhythm,
       #bar[data-pdfonly] .size, #bar[data-pdfonly] #offer, #bar[data-pdfonly] #pdf, #bar[data-pdfonly] #marks { display: none; }
       /* The bookmarks' 🔖 (E6) sits in the pager, before ‹, and only with marks: what it takes is given back
          on its line — the page number and ‹ › narrower, the fewer-names chip without its question, the song
@@ -494,6 +504,7 @@
         <button id="play" type="button" aria-label="Play" title="Play" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.2v13.6a.8.8 0 0 0 1.2.7l10.6-6.8a.8.8 0 0 0 0-1.4L9.2 4.5A.8.8 0 0 0 8 5.2z" fill="currentColor"/></svg></button>
         <button id="names" type="button" data-level="all" aria-label="Note names: all" title="Note names: all">ABC</button>
         <button id="chords" type="button" aria-label="Chord names" title="Chord names" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><g fill="currentColor"><ellipse cx="9.6" cy="18.2" rx="3.3" ry="2.3" transform="rotate(-22 9.6 18.2)"/><ellipse cx="9.6" cy="12.6" rx="3.3" ry="2.3" transform="rotate(-22 9.6 12.6)"/><ellipse cx="9.6" cy="7" rx="3.3" ry="2.3" transform="rotate(-22 9.6 7)"/></g><path d="M12.6 18V2.6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><path d="M16 21.2h5.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
+        <button id="rhythm" type="button" aria-label="Beats: off" title="Beats: off" aria-pressed="false" data-level="off"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3v18M12 3v18M20 3v18" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M8 4v16M16 4v16" stroke="currentColor" stroke-width="1" stroke-linecap="round" opacity=".45"/><rect class="len" x="4.6" y="10.2" width="10.6" height="3.6" rx="1.8" fill="currentColor"/></svg></button>
         <button id="keys" type="button" aria-label="Keyboard" title="Keyboard" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="5" width="19" height="14" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8.83 12.5V19M15.17 12.5V19" stroke="currentColor" stroke-width="1.4"/><rect x="7.2" y="5.6" width="3.3" height="7.4" rx="0.5" fill="currentColor"/><rect x="13.5" y="5.6" width="3.3" height="7.4" rx="0.5" fill="currentColor"/></svg></button>
         <span class="size">
           <button id="smaller" type="button" aria-label="Smaller" title="Smaller"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21M7.5 10.5h6"/></svg></button>
@@ -510,7 +521,7 @@
       </span>
       <span class="brk"></span>
       <button id="remote-btn" type="button" hidden aria-pressed="false" aria-label="Let an assistant control this device" title="Let an assistant control this device"><svg class="ai-mark" viewBox="0 0 20 16" aria-hidden="true" focusable="false"><path d="M8 1C8.6 5.2 9.8 6.6 14 8C9.8 9.4 8.6 10.8 8 15C7.4 10.8 6.2 9.4 2 8C6.2 6.6 7.4 5.2 8 1ZM16 .8C16.25 2.4 16.6 2.9 18.4 3.5C16.6 4.1 16.25 4.6 16 6.2C15.75 4.6 15.4 4.1 13.6 3.5C15.4 2.9 15.75 2.4 16 .8Z" fill="currentColor"/></svg></button>
-      <span id="version" class="mono">v178</span>
+      <span id="version" class="mono">v179</span>
       <div id="marklist" role="dialog" aria-label="Bookmarks" hidden></div>
     </header>
     <main id="stage" data-names="all">
@@ -535,7 +546,7 @@
       <div id="hear" class="hear" role="group" aria-label="Hear" hidden></div>
       <div id="strip" aria-hidden="true"></div>
     </div>
-    <script type="module" src="nav.js?v=178"></script>
-    <script type="module" src="play.js?v=178"></script>
+    <script type="module" src="nav.js?v=179"></script>
+    <script type="module" src="play.js?v=179"></script>
   </body>
 </html>
