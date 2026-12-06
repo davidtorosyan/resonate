@@ -14,28 +14,28 @@
 //
 // A PDF only (added, not converted yet: docs/LIBRARY.md) opens straight into its PDF (📄's view, no
 // Verovio): ‹ › and the pedals turn its pages, the keyboard stays under it, ⟳ reads Convert.
-import { spaceChanged } from "./nav.js?v=172";
-import { SAMPLES, loadSong, songChoices, songRev } from "./catalog.js?v=172";
-import { prepare, buildView, VIEW_LABELS, keeps } from "./playprep.js?v=172";
-import { decorate, fullName, labelOf } from "./playnames.js?v=172";
-import { loadPiano, pianoNow, holdPiano, primeHold, playPiano, keepAlive, pianoBus } from "./piano.js?v=172";
-import { parseMusicXml, DEFAULT_TEMPO } from "./musicxml.js?v=172";
-import { timeline, track, onsets, nextOnset, barAt } from "./playtime.js?v=172";
-import { listPdfIds, getPdf, persistent, dbGen } from "./library.js?v=172";
-import * as lib from "./library.js?v=172"; // (getSong; getPages where this library has it)
-import { readLayout, matchMeasures, sheetPages, focusRects, musicPages } from "./pdfmap.js?v=172";
-import { mountKeyboard } from "./keyboard.js?v=172";
-import { chordMoments } from "./chords.js?v=172";
-import { barsText, sliceMeasures, spanInfo, placeOf, textLegend } from "./scoretext.js?v=172";
-import { remote, hasAssistant, shareFocus, shareFingering } from "./assist.js?v=172";
-import { fingerText } from "./fingertext.js?v=172";
-import { fingeringFor, stats as fingStats } from "./fingering.js?v=172";
-import { sungXml } from "./unfoldxml.js?v=172";
-import { transposeXml, scoreShift, keyFor } from "./transposexml.js?v=172";
-import { transposeKey, keyName } from "./music.js?v=172";
-import { buildScore, readSource } from "./composer.js?v=172";
-import { mountEditor } from "./scoreedit.js?v=172";
-import { corrReport, setCorrHidden } from "./corrections.js?v=172";
+import { spaceChanged } from "./nav.js?v=173";
+import { SAMPLES, loadSong, songChoices, songRev } from "./catalog.js?v=173";
+import { prepare, buildView, VIEW_LABELS, keeps } from "./playprep.js?v=173";
+import { decorate, fullName, labelOf } from "./playnames.js?v=173";
+import { loadPiano, pianoNow, holdPiano, primeHold, playPiano, keepAlive, pianoBus } from "./piano.js?v=173";
+import { parseMusicXml, DEFAULT_TEMPO } from "./musicxml.js?v=173";
+import { timeline, track, onsets, nextOnset, barAt } from "./playtime.js?v=173";
+import { listPdfIds, getPdf, persistent, dbGen } from "./library.js?v=173";
+import * as lib from "./library.js?v=173"; // (getSong; getPages where this library has it)
+import { readLayout, matchMeasures, sheetPages, focusRects, musicPages } from "./pdfmap.js?v=173";
+import { mountKeyboard } from "./keyboard.js?v=173";
+import { chordMoments } from "./chords.js?v=173";
+import { barsText, sliceMeasures, spanInfo, placeOf, textLegend } from "./scoretext.js?v=173";
+import { remote, hasAssistant, shareFocus, shareFingering } from "./assist.js?v=173";
+import { fingerText } from "./fingertext.js?v=173";
+import { fingeringFor, stats as fingStats } from "./fingering.js?v=173";
+import { sungXml } from "./unfoldxml.js?v=173";
+import { transposeXml, scoreShift, keyFor } from "./transposexml.js?v=173";
+import { transposeKey, keyName } from "./music.js?v=173";
+import { buildScore, readSource } from "./composer.js?v=173";
+import { mountEditor } from "./scoreedit.js?v=173";
+import { corrReport, setCorrHidden } from "./corrections.js?v=173";
 
 const $ = (id) => document.getElementById(id);
 const stage = $("stage"), msgEl = $("msg"), pgEl = $("pg");
@@ -652,18 +652,49 @@ function evenLines(L) {
   S.evenK = 0;
   if (!S.comp || !S.loaded || S.loaded.mei) return L;
   const lines = () => { try { return tk.getMEI({ scoreBased: false }).split(/<system\b/).slice(1).map((x) => (x.match(/<measure\b/g) || []).length); } catch { return []; } };
-  const c = lines();
-  if (c.length < 2 || (c.slice(0, -1).every((n) => n === c[0]) && c[c.length - 1] <= c[0])) return L;
-  // (k: what the lines after the first held — the first carries the clef and the time; Verovio
-  // squeezes its bars to fit, never past the page)
-  const k = Math.max(...(c.length > 2 ? c.slice(1, -1) : c));
+  // How many bars a line holds comes from a skeleton of the view — the same parts, staves, clefs,
+  // key and time, every bar a beat's rests, 24 bars — laid out at this size: never from the notes,
+  // so writing (a paste, a dense bar) never changes the lines (the owner: "like typing a word in a
+  // doc and seeing less pages as a result"). The first line carries the clef and the time.
+  tk.setOptions({ breaks: "auto" });
+  let c = [];
+  if (tk.loadData(skeletonXml(S.loaded.xml, 24))) c = lines();
+  const k = c.length > 2 ? Math.max(...c.slice(1, -1)) : Math.max(1, ...c.slice(1), c.length === 1 ? c[0] : 1);
   tk.setOptions({ breaks: "line" });
   if (tk.loadData(withLines(S.loaded.xml, k))) { S.evenK = k; return L; }
   tk.setOptions({ breaks: "auto" });
   tk.loadData(S.loaded.xml);
   return L;
 }
-const withLines = (xml, k) => xml.replace(/<part\b[\s\S]*?<\/part>/g, (part) => {
+// The view with its notes gone: per part, the attributes and prints kept, each staff a rest per
+// beat, `min` bars at least (the last repeated), no ids.
+function skeletonXml(xml, min) {
+  const TYPE = { 1: "whole", 2: "half", 4: "quarter", 8: "eighth", 16: "16th", 32: "32nd" };
+  return xml.replace(/<part((?:\s[^>]*)?)>([\s\S]*?)<\/part>/g, (all, pa, body) => {
+    let div = 1, staves = 1, beats = 4, type = 4;
+    const ms = body.match(/<measure\b[\s\S]*?<\/measure>/g) || [];
+    const out = [];
+    const bar = (n, keep) => {
+      const d = (div * 4) / type;
+      let x = `<measure number="${n}">${keep}`;
+      for (let st = 1; st <= staves; st++) {
+        if (st > 1) x += `<backup><duration>${d * beats}</duration></backup>`;
+        for (let b = 0; b < beats; b++) x += `<note><rest/><duration>${d}</duration><voice>${st}</voice><type>${TYPE[type] || "quarter"}</type><staff>${st}</staff></note>`;
+      }
+      return x + "</measure>";
+    };
+    ms.forEach((m, i) => {
+      const at = (m.match(/<attributes>[\s\S]*?<\/attributes>/g) || []).join("");
+      const pr = (m.match(/<print\b[^>]*\/>|<print\b[\s\S]*?<\/print>/g) || []).filter((p) => !/new-system|new-page/.test(p)).join("");
+      const num = (t) => { const r = new RegExp(`<${t}>(\\d+)</${t}>`).exec(at); return r ? Number(r[1]) : 0; };
+      div = num("divisions") || div; staves = num("staves") || staves; beats = num("beats") || beats; type = num("beat-type") || type;
+      out.push(bar(i + 1, pr + at));
+    });
+    for (let n = out.length + 1; n <= min; n++) out.push(bar(n, ""));
+    return `<part${pa}>${out.join("")}</part>`;
+  }).replace(/(<(?:note|measure|rest|direction)\b[^>]*) id="[^"]*"/g, "$1");
+}
+const withLines = (xml, k) => xml.replace(/<part(?:\s[^>]*)?>[\s\S]*?<\/part>/g, (part) => {
   let i = 0;
   return part.replace(/<measure\b[^>]*>/g, (m) => (i++ % k === 0 && i > 1 ? m + '<print new-system="yes"/>' : m));
 });
@@ -4591,7 +4622,7 @@ async function songMap(doc) {
     const kept = S.st.pdfMusic;
     if (kept && kept.n === n && Array.isArray(kept.music) && kept.music.length >= last) music = kept.music;
     else {
-      const { findStaves } = await import("./omr/pdfprep.js?v=172");
+      const { findStaves } = await import("./omr/pdfprep.js?v=173");
       const t0 = performance.now();
       music = await musicPages(doc, findStaves, { need: last });
       S.t.pdfMusic = ms(t0);

@@ -260,7 +260,9 @@ async function run(dev, phone) {
     ok((await ed(page)).src.voice === v0, `${dev}: back as it was (${(await ed(page)).src.voice.slice(0, 12)})`);
   }
   // (v172) a song written here: every line the same number of bars (none alone on the first)
-  { const per = await page.evaluate(() => [...document.querySelectorAll('#stage g.system')].map((g) => g.querySelectorAll('g.measure').length));
+  const perLines = () => page.evaluate(() => [...document.querySelectorAll('#stage g.system')].map((g) => g.querySelectorAll('g.measure').length).join());
+  const per0 = await perLines();
+  { const per = per0.split(',').map(Number);
     ok(per.length && per.slice(0, -1).every((n) => n === per[0]) && per[per.length - 1] <= per[0], `${dev}: every line the same number of bars (${per})`); }
   // (v172) the Select menu: Copy · Cut · Paste · Delete · Clear selection, with icons
   { const r = await at(page, 'cv1x0x0'); await page.mouse.click(r.x, r.y); await page.waitForTimeout(150); }
@@ -275,6 +277,7 @@ async function run(dev, phone) {
   { const r = await at(page, 'cv5x0x0'); await page.mouse.click(r.x, r.y); await page.waitForTimeout(150); }
   await selMenu('Paste');
   ok(/^G4?e?\s/.test(await bar2()), `${dev}: Paste: where the selection is (${await bar2()})`);
+  ok((await perLines()) === per0, `${dev}: the lines keep their bars after a paste (${per0} → ${await perLines()})`);
   await selMenu('Clear selection');
   ok(!(await ed(page)).sel, `${dev}: Clear selection`);
   await closeMenus();

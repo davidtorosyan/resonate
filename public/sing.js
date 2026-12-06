@@ -2,28 +2,28 @@
 // line with their lyrics; after a count-in you sing along, and each score
 // note is graded on the pitch you held during its own time slot (any octave).
 
-import { parseMusicXml, readScoreFile, notesForVerse, lyricLines } from "./musicxml.js?v=172";
-import { noteName as nameOf, BLACK, fold, median, centsLabel, transposeKey, keyName, spellTransposed, metricAccent } from "./music.js?v=172";
-import { openMic, createReader, soundGone, ANALYSIS_LAG, FFT_SIZE, MIN_RMS } from "./pitch.js?v=172";
-import { gradeTake, gradeLive, takeScore, timingTendency, MAX_SHIFT, GOOD_CENTS, OK_CENTS } from "./grade.js?v=172";
-import { analyzeLines, lineDelta, feedback, rhythmText, roundResult, runResult, securedText } from "./coach.js?v=172";
-import * as P from "./practice.js?v=172";
-import { knotsFromTaps, mergeKnots, makeTiming, splitPauses, MIN_GAP } from "./timing.js?v=172";
-import { startCapture, playVoice } from "./capture.js?v=172";
-import { loadPiano, pianoReady, playPiano, holdPiano, playClick, clickWave, CLICK_GAIN, scheduleAhead, keepAlive, ownContext, sleepAudio } from "./piano.js?v=172";
-import { makeFeatures, findClicks, tolOn, attackTimes, soundSpan } from "./rhythm.js?v=172";
-import * as TR from "./takerhythm.js?v=172";
-import * as E from "./ear.js?v=172";
-import { SINGERS, renderSinger } from "./testsinger.js?v=172";
-import { listSongs, getSong, addSong, persistent, getTake, putTake, putClip, getClip, listClips } from "./library.js?v=172";
-import { SAMPLES, songXml, songRev, songInfo } from "./catalog.js?v=172";
-import { forgetSong } from "./forget.js?v=172";
-import { applyCorr, applyItems, corrItems, barsDiffering, chooseVersion } from "./corrections.js?v=172";
-import { activeProfile } from "./profiles.js?v=172";
-import { fitOptions, fitKey, fitToRange } from "./fit.js?v=172";
-import { DATA_KEYS } from "./space.js?v=172";
-import { spaceChanged } from "./nav.js?v=172";
-import { shareSong, takeStarted, lineDone, takeEnded, remote, paintRemote } from "./assist.js?v=172";
+import { parseMusicXml, readScoreFile, notesForVerse, lyricLines } from "./musicxml.js?v=173";
+import { noteName as nameOf, BLACK, fold, median, centsLabel, transposeKey, keyName, spellTransposed, metricAccent } from "./music.js?v=173";
+import { openMic, createReader, soundGone, ANALYSIS_LAG, FFT_SIZE, MIN_RMS } from "./pitch.js?v=173";
+import { gradeTake, gradeLive, takeScore, timingTendency, MAX_SHIFT, GOOD_CENTS, OK_CENTS } from "./grade.js?v=173";
+import { analyzeLines, lineDelta, feedback, rhythmText, roundResult, runResult, securedText } from "./coach.js?v=173";
+import * as P from "./practice.js?v=173";
+import { knotsFromTaps, mergeKnots, makeTiming, splitPauses, MIN_GAP } from "./timing.js?v=173";
+import { startCapture, playVoice } from "./capture.js?v=173";
+import { loadPiano, pianoReady, playPiano, holdPiano, playClick, clickWave, CLICK_GAIN, scheduleAhead, keepAlive, ownContext, sleepAudio } from "./piano.js?v=173";
+import { makeFeatures, findClicks, tolOn, attackTimes, soundSpan } from "./rhythm.js?v=173";
+import * as TR from "./takerhythm.js?v=173";
+import * as E from "./ear.js?v=173";
+import { SINGERS, renderSinger } from "./testsinger.js?v=173";
+import { listSongs, getSong, addSong, persistent, getTake, putTake, putClip, getClip, listClips } from "./library.js?v=173";
+import { SAMPLES, songXml, songRev, songInfo } from "./catalog.js?v=173";
+import { forgetSong } from "./forget.js?v=173";
+import { applyCorr, applyItems, corrItems, barsDiffering, chooseVersion } from "./corrections.js?v=173";
+import { activeProfile } from "./profiles.js?v=173";
+import { fitOptions, fitKey, fitToRange } from "./fit.js?v=173";
+import { DATA_KEYS } from "./space.js?v=173";
+import { spaceChanged } from "./nav.js?v=173";
+import { shareSong, takeStarted, lineDone, takeEnded, remote, paintRemote } from "./assist.js?v=173";
 
 const $ = (id) => document.getElementById(id);
 const canvas = $("lane");
