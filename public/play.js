@@ -14,28 +14,28 @@
 //
 // A PDF only (added, not converted yet: docs/LIBRARY.md) opens straight into its PDF (📄's view, no
 // Verovio): ‹ › and the pedals turn its pages, the keyboard stays under it, ⟳ reads Convert.
-import { spaceChanged } from "./nav.js?v=188";
-import { SAMPLES, loadSong, songChoices, songRev } from "./catalog.js?v=188";
-import { prepare, buildView, VIEW_LABELS, keeps } from "./playprep.js?v=188";
-import { decorate, fullName, labelOf } from "./playnames.js?v=188";
-import { loadPiano, pianoNow, holdPiano, primeHold, playPiano, keepAlive, pianoBus } from "./piano.js?v=188";
-import { parseMusicXml, DEFAULT_TEMPO } from "./musicxml.js?v=188";
-import { timeline, track, onsets, nextOnset, barAt } from "./playtime.js?v=188";
-import { listPdfIds, getPdf, persistent, dbGen } from "./library.js?v=188";
-import * as lib from "./library.js?v=188"; // (getSong; getPages where this library has it)
-import { readLayout, matchMeasures, sheetPages, focusRects, musicPages } from "./pdfmap.js?v=188";
-import { mountKeyboard } from "./keyboard.js?v=188";
-import { chordMoments } from "./chords.js?v=188";
-import { barsText, sliceMeasures, spanInfo, placeOf, textLegend } from "./scoretext.js?v=188";
-import { remote, hasAssistant, shareFocus, shareFingering } from "./assist.js?v=188";
-import { fingerText } from "./fingertext.js?v=188";
-import { fingeringFor, stats as fingStats } from "./fingering.js?v=188";
-import { sungXml } from "./unfoldxml.js?v=188";
-import { transposeXml, scoreShift, keyFor } from "./transposexml.js?v=188";
-import { transposeKey, keyName } from "./music.js?v=188";
-import { buildScore, readSource } from "./composer.js?v=188";
-import { mountEditor } from "./scoreedit.js?v=188";
-import { corrReport, setCorrHidden } from "./corrections.js?v=188";
+import { spaceChanged } from "./nav.js?v=189";
+import { SAMPLES, loadSong, songChoices, songRev } from "./catalog.js?v=189";
+import { prepare, buildView, VIEW_LABELS, keeps } from "./playprep.js?v=189";
+import { decorate, fullName, labelOf } from "./playnames.js?v=189";
+import { loadPiano, pianoNow, holdPiano, primeHold, playPiano, keepAlive, pianoBus } from "./piano.js?v=189";
+import { parseMusicXml, DEFAULT_TEMPO } from "./musicxml.js?v=189";
+import { timeline, track, onsets, nextOnset, barAt } from "./playtime.js?v=189";
+import { listPdfIds, getPdf, persistent, dbGen } from "./library.js?v=189";
+import * as lib from "./library.js?v=189"; // (getSong; getPages where this library has it)
+import { readLayout, matchMeasures, sheetPages, focusRects, musicPages } from "./pdfmap.js?v=189";
+import { mountKeyboard } from "./keyboard.js?v=189";
+import { chordMoments } from "./chords.js?v=189";
+import { barsText, sliceMeasures, spanInfo, placeOf, textLegend } from "./scoretext.js?v=189";
+import { remote, hasAssistant, shareFocus, shareFingering } from "./assist.js?v=189";
+import { fingerText } from "./fingertext.js?v=189";
+import { fingeringFor, stats as fingStats } from "./fingering.js?v=189";
+import { sungXml } from "./unfoldxml.js?v=189";
+import { transposeXml, scoreShift, keyFor } from "./transposexml.js?v=189";
+import { transposeKey, keyName } from "./music.js?v=189";
+import { buildScore, readSource } from "./composer.js?v=189";
+import { mountEditor } from "./scoreedit.js?v=189";
+import { corrReport, setCorrHidden, setCorrSkip, undoCorr } from "./corrections.js?v=189";
 
 const $ = (id) => document.getElementById(id);
 const stage = $("stage"), msgEl = $("msg"), pgEl = $("pg");
@@ -491,6 +491,14 @@ function viewMenu() {
     c.label = `Corrections · ${cr.n}`;
     c.append(new Option((cr.hidden ? "" : "✓ ") + "Shown", "corr:on"), new Option((cr.hidden ? "✓ " : "") + "Hidden", "corr:off"));
     if (cr.stale) { const o = new Option(`${cr.stale} to recheck — ask your assistant`, "corr:stale"); o.disabled = true; c.append(o); }
+    // (v189: each corrected bar — a pick turns to it and opens its card)
+    const seen = new Set();
+    for (const it of [...cr.applied].sort((x, y) => barNumbers().indexOf(x.measure) - barNumbers().indexOf(y.measure))) {
+      if (seen.has(it.measure)) continue;
+      seen.add(it.measure);
+      const why = (it.why || "").length > 38 ? `${it.why.slice(0, 37)}…` : it.why || "";
+      c.append(new Option(`Bar ${it.measure} · ${partName(it.part)}${why ? ` — ${why}` : ""}`, `corrgo:${it.measure}`));
+    }
     opts.push(c);
   }
   handsSel.replaceChildren(...opts);
@@ -1564,6 +1572,7 @@ handsSel.addEventListener("change", () => {
   if (v.startsWith("order:")) { handsSel.blur(); return setSung(v === "order:sung"); }
   if (v.startsWith("key")) { handsSel.blur(); return setKey(v); }
   if (v.startsWith("corr:")) { handsSel.blur(); handsSel.value = S.view; return setCorrHidden(S.song, v === "corr:off"); }
+  if (v.startsWith("corrgo:")) { handsSel.blur(); handsSel.value = S.view; return corrGo(v.slice(7)); }
   if (ED) ED.viewPicked = true;
   changeView(v);
 });
@@ -1644,6 +1653,8 @@ const gests = new Map();
 let tap0 = null; // the last tap on a note: { t (its lift), ids (its chord), gen }
 stage.addEventListener("pointerdown", (e) => {
   if (e.target.closest?.("#selbar")) return; // (the stretch's own controls)
+  if (e.target.closest?.("#corrcard, .corrtag")) return; // (a corrected bar's card and tag: their own taps)
+  if (CC.el) corrClose(); // (a press elsewhere on the music: the card closes, the press goes on)
   tabStruck = null;
   if ((e.pointerType === "mouse" && e.button !== 0) || pdf.on) { letGoMenu(); return; }
   // (sound before sight: the note under the finger and its strike before any change on screen)
@@ -3232,31 +3243,151 @@ function inkOf(pg, sysEl) {
 // (clamped under its lowest ink there; a press nearer a head than the ribbon still strikes it);
 // marks starting together side by side.
 const TAB_PAD = [6, 7, 3]; // the tab's box round its ribbon: over, each side, under (px)
-// A corrected bar (corrections.js): one quiet dot over its top staff's end; stale — the song converted
-// again since — hollow. None while the corrections are hidden.
+// Corrected bars (corrections.js; v189 — the owner: "right now it's hard to tell"): a soft teal tint
+// over each corrected bar (dashed while it's shown as converted on this device), a small ✎ tag over its
+// top staff — a tap opens its card (corrCard). None while the corrections are hidden. Stale (the song
+// converted again since): the tag hollow.
 function drawCorr() {
-  for (const t of stage.querySelectorAll(".page .corr")) t.remove();
+  for (const t of stage.querySelectorAll(".page .corr, .page .corrtag")) t.remove();
   const cr = corrReport(S.song);
-  if (!cr || cr.hidden || !cr.applied.length || !S.ready || pdf.on || S.pdfOnly || !S.P) return;
+  if (!cr || cr.hidden || !cr.applied.length || !S.ready || pdf.on || S.pdfOnly || !S.P) { if (CC.el && !cr?.applied?.length) corrClose(); return; }
   const nums = barNumbers(), by = new Map();
-  for (const a of cr.applied) by.set(a.measure, by.get(a.measure) !== false && !a.stale); // (true: fresh; false: a stale one there)
+  for (const a of cr.applied) { const o = by.get(a.measure) || { stale: false, skipped: true }; o.stale ||= a.stale; o.skipped &&= a.skipped; by.set(a.measure, o); }
   for (const pg of stage.querySelectorAll(".page")) {
     const pr = pg.getBoundingClientRect();
     for (const g of pg.querySelectorAll("g.measure")) {
       const mi = /^m(\d+)$/.exec(g.id);
       const n = mi ? nums[Number(mi[1])] : null;
       if (n == null || !by.has(n)) continue;
-      const st = g.querySelector("g.staff") || g;
-      const r = (st.querySelector(":scope > path") || st).getBoundingClientRect(); // (its top line: not its notes)
-      if (!r.width) continue;
-      const d = document.createElement("i");
-      d.className = "corr";
-      if (!by.get(n)) d.dataset.stale = "";
-      d.title = by.get(n) ? "Corrected" : "Corrected — the song changed since";
-      d.style.cssText = `left:${(r.right - pr.left - 3).toFixed(1)}px;top:${(r.top - pr.top - 13).toFixed(1)}px`; // (over its closing barline)
-      pg.appendChild(d);
+      const staves = [...g.querySelectorAll(":scope > g.staff")];
+      const lines = staves.map((st) => (st.querySelector(":scope > path") || st).getBoundingClientRect()).filter((r) => r.width);
+      if (!lines.length) continue;
+      const x0 = Math.min(...lines.map((r) => r.left)), x1 = Math.max(...lines.map((r) => r.right));
+      const y0 = Math.min(...lines.map((r) => r.top)), y1 = Math.max(...lines.map((r) => r.bottom));
+      const o = by.get(n), pad = Math.max(6, (lines[0].height || 40) * 0.35);
+      const band = document.createElement("i");
+      band.className = "corr";
+      band.dataset.bar = n;
+      if (o.skipped) band.dataset.orig = "";
+      band.style.cssText = `left:${(x0 - pr.left).toFixed(1)}px;top:${(y0 - pr.top - pad).toFixed(1)}px;width:${(x1 - x0).toFixed(1)}px;height:${(y1 - y0 + 2 * pad).toFixed(1)}px`;
+      pg.appendChild(band);
+      const tag = document.createElement("button");
+      tag.type = "button";
+      tag.className = "corrtag";
+      tag.tabIndex = -1;
+      tag.dataset.bar = n;
+      if (o.stale) tag.dataset.stale = "";
+      if (o.skipped) tag.dataset.orig = "";
+      tag.setAttribute("aria-label", `Bar ${n}: corrected — details`);
+      tag.textContent = "✎";
+      tag.style.cssText = `left:${(x1 - pr.left - 11).toFixed(1)}px;top:${(y0 - pr.top - pad - 22).toFixed(1)}px`;
+      pg.appendChild(tag);
     }
   }
+  if (CC.bar) corrCard(CC.bar); // (the card kept across a redrawing: its bar's new place)
+}
+// A part's name for the card ("Voice", "Piano") from the score's part list.
+function partName(id) {
+  const sp = S.P?.doc?.querySelector?.(`part-list > score-part[id="${CSS.escape(String(id || ""))}"] > part-name`);
+  const t = sp?.textContent?.trim();
+  return t || (id ? id : "Part 1");
+}
+// The card of a corrected bar: why, who and when, Original / Corrected (that bar only, this device),
+// ▶ (the bar once), Undo (two taps: every device back to the bar as converted).
+const CC = { el: null, bar: null, song: null, arm: 0 };
+function corrClose() { CC.el?.remove(); CC.el = null; CC.bar = null; clearTimeout(CC.arm); }
+function corrGo(n) {
+  const mi = barNumbers().indexOf(String(n));
+  if (mi < 0) return;
+  goBar(mi);
+  requestAnimationFrame(() => requestAnimationFrame(() => corrCard(String(n))));
+}
+function corrCard(n) {
+  const cr = corrReport(S.song);
+  const items = (cr?.applied || []).filter((a) => a.measure === n);
+  if (!items.length || (CC.song && CC.song !== S.song)) { corrClose(); return; }
+  const tag = [...stage.querySelectorAll(".page .corrtag")].find((t) => t.dataset.bar === n);
+  if (!tag) { if (CC.el) { CC.el.remove(); CC.el = null; } return; } // (its bar on another page: back when it shows)
+  const fresh = CC.bar !== n || !CC.el;
+  CC.el?.remove();
+  CC.bar = n; CC.song = S.song;
+  const el = document.createElement("div");
+  el.id = "corrcard";
+  el.setAttribute("role", "dialog");
+  el.setAttribute("aria-label", `Bar ${n} corrected`);
+  const orig = items.every((a) => a.skipped);
+  const head = document.createElement("div");
+  head.className = "cc-head";
+  const title = document.createElement("b");
+  title.textContent = `Bar ${n}`;
+  const close = document.createElement("button");
+  close.type = "button"; close.className = "cc-x"; close.textContent = "✕"; close.setAttribute("aria-label", "Close");
+  close.onclick = () => corrClose();
+  head.append(title, close);
+  el.append(head);
+  for (const a of items) {
+    const row = document.createElement("div");
+    row.className = "cc-item";
+    const what = document.createElement("div");
+    what.className = "cc-why";
+    what.textContent = `${partName(a.part)}${a.why ? ` — ${a.why}` : ""}`;
+    const who = document.createElement("div");
+    who.className = "cc-who";
+    who.textContent = [a.by || "Assistant", a.at ? ageOf(a.at) : "", a.stale ? "song changed since — recheck" : ""].filter(Boolean).join(" · ");
+    row.append(what, who);
+    el.append(row);
+  }
+  const acts = document.createElement("div");
+  acts.className = "cc-acts";
+  const seg = document.createElement("div");
+  seg.className = "cc-seg";
+  seg.setAttribute("role", "group");
+  for (const [label, val] of [["Original", true], ["Corrected", false]]) {
+    const b = document.createElement("button");
+    b.type = "button"; b.textContent = label;
+    b.setAttribute("aria-pressed", String(orig === val));
+    b.onclick = () => { if (orig !== val) setCorrSkip(S.song, items.map((a) => a.id), val); };
+    seg.append(b);
+  }
+  const play = document.createElement("button");
+  play.type = "button"; play.className = "cc-play"; play.textContent = "▶"; play.setAttribute("aria-label", `Play bar ${n}`);
+  play.onclick = async () => {
+    const mi = barNumbers().indexOf(n);
+    if (mi < 0) return;
+    if (PB.state !== "idle") stopPlay();
+    if (selectBars(mi, mi)) await playStart("span", false);
+  };
+  const undo = document.createElement("button");
+  undo.type = "button"; undo.className = "cc-undo"; undo.textContent = "Undo";
+  undo.onclick = async () => {
+    if (!undo.dataset.arm) {
+      undo.dataset.arm = ""; undo.textContent = "Undo?";
+      clearTimeout(CC.arm);
+      CC.arm = setTimeout(() => { delete undo.dataset.arm; undo.textContent = "Undo"; }, 3000);
+      return;
+    }
+    clearTimeout(CC.arm);
+    undo.disabled = true; undo.textContent = "…";
+    const r = await undoCorr(S.song, items.map((a) => a.id));
+    if (r !== true) { undo.disabled = false; undo.textContent = "Undo"; delete undo.dataset.arm; showMsg(r); setTimeout(() => showMsg(""), 3000); return; }
+    corrClose();
+  };
+  acts.append(seg, play, undo);
+  el.append(acts);
+  // (under the bar — never over it, so the flip shows — else above it; inside the page)
+  const pg = tag.closest(".page"), pr = pg.getBoundingClientRect();
+  const band = [...pg.querySelectorAll(".corr")].find((x) => x.dataset.bar === n) || tag;
+  const br = band.getBoundingClientRect(), tr = tag.getBoundingClientRect();
+  pg.appendChild(el);
+  const w = el.offsetWidth, h = el.offsetHeight;
+  let left = Math.min(Math.max(4, br.left - pr.left + (br.width - w) / 2), pr.width - w - 4);
+  let top = br.bottom - pr.top + 6;
+  if (top + h > pr.height - 4) top = Math.min(br.top, tr.top) - pr.top - h - 6;
+  if (top < 4) top = br.bottom - pr.top + 6; // (no room either way: under it, the page scrolls)
+  el.style.left = `${Math.max(4, left).toFixed(1)}px`;
+  el.style.top = `${top.toFixed(1)}px`;
+  CC.el = el;
+  if (fresh) seg.querySelector("[aria-pressed=true]")?.focus({ preventScroll: true });
 }
 function drawMarks() {
   drawCorr();
@@ -3310,6 +3441,8 @@ function drawMarks() {
 // mark's id: the tabs may be drawn again before the click, a double-tap's chord picked)
 let tabStruck = null;
 stage.addEventListener("click", (e) => {
+  const ct = e.target.closest?.(".corrtag");
+  if (ct) { ct.blur(); if (CC.bar === ct.dataset.bar && CC.el) corrClose(); else corrCard(ct.dataset.bar); return; }
   const t = e.target.closest?.(".mtab");
   if (!t) return;
   t.blur();
@@ -4768,7 +4901,7 @@ async function songMap(doc) {
     const kept = S.st.pdfMusic;
     if (kept && kept.n === n && Array.isArray(kept.music) && kept.music.length >= last) music = kept.music;
     else {
-      const { findStaves } = await import("./omr/pdfprep.js?v=188");
+      const { findStaves } = await import("./omr/pdfprep.js?v=189");
       const t0 = performance.now();
       music = await musicPages(doc, findStaves, { need: last });
       S.t.pdfMusic = ms(t0);
@@ -5453,7 +5586,7 @@ const playState = () => ({ page: "play", song: S.song ? { id: S.song, title: S.t
 // before it imports this. (On play.html nothing calls these.)
 window.resonatePlay = Object.assign(window.resonatePlay || {}, {
   open: (id) => open(id),
-  stopAll: async () => { clearPeek(true); stopPlay(); closeMarks(); },
+  stopAll: async () => { clearPeek(true); stopPlay(); closeMarks(); corrClose(); },
   // (pdfOnly: the song is a PDF only — shown once its PDF is drawn, never ready)
   state: () => ({ song: S.song, title: S.title, ready: S.ready, busy: PB.state !== "idle" || PB.starting, held: peeks.some((pk) => pk.held && !pk.dead),
     page: S.page, pages: S.pages, at: S.at, lgen: S.lgen, W: S.W, H: S.H, sp: S.sp, mode: S.mode, pdfOnly: S.pdfOnly, shown: shownNow(),
