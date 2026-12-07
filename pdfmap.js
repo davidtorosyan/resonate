@@ -88,7 +88,7 @@ export function readLayout(src) {
       const sm = kid(sl, "system-margins");
       left = sm ? num(kid(sm, "left-margin"), 0) : left;
       const rm = kid(sm, "right-margin");
-      cur = { page, left, right: rm ? num(rm, NaN) : null, w: 0 };
+      cur = { page, left, right: rm ? num(rm, NaN) : null, w: 0, stv: [] };
       systems.push(cur);
       const tsd = kid(sl, "top-system-distance"), sd = kid(sl, "system-distance");
       if (sys === 0) top = tsd ? num(tsd) : sd ? num(sd) : 0;
@@ -109,6 +109,7 @@ export function readLayout(src) {
             prevDist.set(key, d);
             h += d;
           }
+          cur.stv.push({ part: p.getAttribute("id") || "", staff: s, y: top + h }); // (each staff's top line, tenths)
           h += STAFF;
           first = false;
         }
@@ -117,7 +118,7 @@ export function readLayout(src) {
       x = left;
     }
     const w = Math.max(0, ...lists.map((ms) => Number(ms[i]?.getAttribute("width")) || 0));
-    measures.push({ n: lists[0][i].getAttribute("number") || "", page, sys, x0: x, x1: x + w, y0: top, y1: bottom });
+    measures.push({ n: lists[0][i].getAttribute("number") || "", page, sys, x0: x, x1: x + w, y0: top, y1: bottom, _s: cur });
     x += w;
     cur.w += w;
   }
@@ -140,6 +141,9 @@ export function readLayout(src) {
   for (const m of measures) {
     const { w, h } = pages[m.page];
     m.x0 /= w; m.x1 /= w; m.y0 /= h; m.y1 /= h;
+    // (its system's staves: part, staff, top and bottom line as fractions of the page — v191's compare)
+    m.staves = m._s.stv.map((o) => ({ part: o.part, staff: o.staff, y0: o.y / h, y1: (o.y + STAFF) / h }));
+    delete m._s;
   }
   // The book's sheet of each exported page.
   const fields = [...root.querySelectorAll("identification > miscellaneous > miscellaneous-field")]
