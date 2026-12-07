@@ -2,8 +2,8 @@
 // remove connected assistants (Supabase Auth OAuth grants), and the account's devices — which
 // one has its AI button on (switched on only on that device, at the top of Resonate; off from here
 // too).
-import { SUPABASE_URL } from "./auth.js?v=186";
-import { ready, device, renameDevice, AI_MARK } from "./assist.js?v=186";
+import { SUPABASE_URL } from "./auth.js?v=187";
+import { ready, device, renameDevice, AI_MARK } from "./assist.js?v=187";
 
 // (In the one-page shell this page is mounted in a sheet: its own elements first — the Voice sheet has
 // a #msg too. On assistants.html resonateAssistants isn't set: the document.)
@@ -42,8 +42,7 @@ $("copy").addEventListener("click", async () => {
 
 let c = null;
 
-// How a take an assistant starts goes (the assistant's coaching itself is the MCP server's
-// playbook, supabase/functions/mcp/coaching.ts): the "Get ready" countdown and whether
+// How a take an assistant starts goes: the "Get ready" countdown and whether
 // Resonate's own review opens after it. Saved as soon as they change.
 async function showRules() {
   const { data } = await c.sb.from("assistant_settings").select("start_delay_s,review_after_remote").maybeSingle();
