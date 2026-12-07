@@ -25,7 +25,7 @@ import {
   parseLyrics, lyricsText, partEvents, partText, totalOf, setLength, padParts, dropBar, syllableIndex, timeOf,
   spell, stepTo, posOf, pitchOfStep, durLetter, START_OCTAVE, placeEvent, eventAt, onsetOf,
   insertAt, removeRange, resize, isFill, fillersOf,
-} from "./composer.js?v=183";
+} from "./composer.js?v=184";
 const PN = ["voice", "rh", "lh"];
 const CLIP = "resonate.compose.clip";
 const HOLD_MS = 500;
@@ -183,8 +183,8 @@ select.chip { touch-action: manipulation; text-align: center; padding: 0 6px; }
   .se { gap: 5px; padding-top: 5px; padding-bottom: 5px; }
   .se .row, .se .panel { gap: 5px; }
   .se button { min-width: 36px; padding: 0 5px; }
-  .se .row { gap: 4px; }
-  .se button.round { width: 36px; height: 36px; min-height: 36px; }
+  .se .row { gap: 3px; }
+  .se .row button.round { width: 36px; height: 36px; min-height: 36px; }
   .se .row > .word { min-width: 1.5rem; }
   .se .chip { min-width: 54px; }
   .se .part { display: none; }
