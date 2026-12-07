@@ -14,28 +14,28 @@
 //
 // A PDF only (added, not converted yet: docs/LIBRARY.md) opens straight into its PDF (📄's view, no
 // Verovio): ‹ › and the pedals turn its pages, the keyboard stays under it, ⟳ reads Convert.
-import { spaceChanged } from "./nav.js?v=189";
-import { SAMPLES, loadSong, songChoices, songRev } from "./catalog.js?v=189";
-import { prepare, buildView, VIEW_LABELS, keeps } from "./playprep.js?v=189";
-import { decorate, fullName, labelOf } from "./playnames.js?v=189";
-import { loadPiano, pianoNow, holdPiano, primeHold, playPiano, keepAlive, pianoBus } from "./piano.js?v=189";
-import { parseMusicXml, DEFAULT_TEMPO } from "./musicxml.js?v=189";
-import { timeline, track, onsets, nextOnset, barAt } from "./playtime.js?v=189";
-import { listPdfIds, getPdf, persistent, dbGen } from "./library.js?v=189";
-import * as lib from "./library.js?v=189"; // (getSong; getPages where this library has it)
-import { readLayout, matchMeasures, sheetPages, focusRects, musicPages } from "./pdfmap.js?v=189";
-import { mountKeyboard } from "./keyboard.js?v=189";
-import { chordMoments } from "./chords.js?v=189";
-import { barsText, sliceMeasures, spanInfo, placeOf, textLegend } from "./scoretext.js?v=189";
-import { remote, hasAssistant, shareFocus, shareFingering } from "./assist.js?v=189";
-import { fingerText } from "./fingertext.js?v=189";
-import { fingeringFor, stats as fingStats } from "./fingering.js?v=189";
-import { sungXml } from "./unfoldxml.js?v=189";
-import { transposeXml, scoreShift, keyFor } from "./transposexml.js?v=189";
-import { transposeKey, keyName } from "./music.js?v=189";
-import { buildScore, readSource } from "./composer.js?v=189";
-import { mountEditor } from "./scoreedit.js?v=189";
-import { corrReport, setCorrHidden, setCorrSkip, undoCorr } from "./corrections.js?v=189";
+import { spaceChanged } from "./nav.js?v=190";
+import { SAMPLES, loadSong, songChoices, songRev } from "./catalog.js?v=190";
+import { prepare, buildView, VIEW_LABELS, keeps } from "./playprep.js?v=190";
+import { decorate, fullName, labelOf } from "./playnames.js?v=190";
+import { loadPiano, pianoNow, holdPiano, primeHold, playPiano, keepAlive, pianoBus } from "./piano.js?v=190";
+import { parseMusicXml, DEFAULT_TEMPO } from "./musicxml.js?v=190";
+import { timeline, track, onsets, nextOnset, barAt } from "./playtime.js?v=190";
+import { listPdfIds, getPdf, persistent, dbGen } from "./library.js?v=190";
+import * as lib from "./library.js?v=190"; // (getSong; getPages where this library has it)
+import { readLayout, matchMeasures, sheetPages, focusRects, musicPages } from "./pdfmap.js?v=190";
+import { mountKeyboard } from "./keyboard.js?v=190";
+import { chordMoments } from "./chords.js?v=190";
+import { barsText, sliceMeasures, spanInfo, placeOf, textLegend } from "./scoretext.js?v=190";
+import { remote, hasAssistant, shareFocus, shareFingering } from "./assist.js?v=190";
+import { fingerText } from "./fingertext.js?v=190";
+import { fingeringFor, stats as fingStats } from "./fingering.js?v=190";
+import { sungXml } from "./unfoldxml.js?v=190";
+import { transposeXml, scoreShift, keyFor } from "./transposexml.js?v=190";
+import { transposeKey, keyName } from "./music.js?v=190";
+import { buildScore, readSource } from "./composer.js?v=190";
+import { mountEditor } from "./scoreedit.js?v=190";
+import { corrReport, setCorrHidden, setCorrSkip, undoCorr } from "./corrections.js?v=190";
 
 const $ = (id) => document.getElementById(id);
 const stage = $("stage"), msgEl = $("msg"), pgEl = $("pg");
@@ -3243,48 +3243,60 @@ function inkOf(pg, sysEl) {
 // (clamped under its lowest ink there; a press nearer a head than the ribbon still strikes it);
 // marks starting together side by side.
 const TAB_PAD = [6, 7, 3]; // the tab's box round its ribbon: over, each side, under (px)
-// Corrected bars (corrections.js; v189 — the owner: "right now it's hard to tell"): a soft teal tint
-// over each corrected bar (dashed while it's shown as converted on this device), a small ✎ tag over its
-// top staff — a tap opens its card (corrCard). None while the corrections are hidden. Stale (the song
-// converted again since): the tag hollow.
+// Corrected bars (corrections.js; v189, v190 — the owner: "the green dot I think is a fine indicator …
+// when I tap on it, it should apply that green tint on the bar"): a small teal dot over each corrected
+// bar's end (hollow when stale — the song converted again since — or shown as converted here); a tap
+// opens its card (corrCard) and tints that bar alone (corrBand). None while the corrections are hidden.
 function drawCorr() {
   for (const t of stage.querySelectorAll(".page .corr, .page .corrtag")) t.remove();
   const cr = corrReport(S.song);
   if (!cr || cr.hidden || !cr.applied.length || !S.ready || pdf.on || S.pdfOnly || !S.P) { if (CC.el && !cr?.applied?.length) corrClose(); return; }
-  const nums = barNumbers(), by = new Map();
+  const by = new Map();
   for (const a of cr.applied) { const o = by.get(a.measure) || { stale: false, skipped: true }; o.stale ||= a.stale; o.skipped &&= a.skipped; by.set(a.measure, o); }
+  for (const { pg, n, x1, y0, pad } of corrBars()) {
+    if (!by.has(n)) continue;
+    const o = by.get(n), pr = pg.getBoundingClientRect();
+    const tag = document.createElement("button");
+    tag.type = "button";
+    tag.className = "corrtag";
+    tag.tabIndex = -1;
+    tag.dataset.bar = n;
+    if (o.stale) tag.dataset.stale = "";
+    if (o.skipped) tag.dataset.orig = "";
+    tag.setAttribute("aria-label", `Bar ${n}: corrected — details`);
+    tag.style.cssText = `left:${(x1 - pr.left - 6).toFixed(1)}px;top:${(y0 - pr.top - pad - 12).toFixed(1)}px`;
+    pg.appendChild(tag);
+  }
+  if (CC.bar) corrCard(CC.bar); // (the card kept across a redrawing: its bar's new place)
+}
+// Every drawn bar: its page, number (MusicXML), measure element and its staves' box.
+function corrBars() {
+  const nums = barNumbers(), out = [];
   for (const pg of stage.querySelectorAll(".page")) {
-    const pr = pg.getBoundingClientRect();
     for (const g of pg.querySelectorAll("g.measure")) {
       const mi = /^m(\d+)$/.exec(g.id);
       const n = mi ? nums[Number(mi[1])] : null;
-      if (n == null || !by.has(n)) continue;
-      const staves = [...g.querySelectorAll(":scope > g.staff")];
-      const lines = staves.map((st) => (st.querySelector(":scope > path") || st).getBoundingClientRect()).filter((r) => r.width);
+      if (n == null) continue;
+      const lines = [...g.querySelectorAll(":scope > g.staff")].map((st) => (st.querySelector(":scope > path") || st).getBoundingClientRect()).filter((r) => r.width);
       if (!lines.length) continue;
-      const x0 = Math.min(...lines.map((r) => r.left)), x1 = Math.max(...lines.map((r) => r.right));
-      const y0 = Math.min(...lines.map((r) => r.top)), y1 = Math.max(...lines.map((r) => r.bottom));
-      const o = by.get(n), pad = Math.max(6, (lines[0].height || 40) * 0.35);
-      const band = document.createElement("i");
-      band.className = "corr";
-      band.dataset.bar = n;
-      if (o.skipped) band.dataset.orig = "";
-      band.style.cssText = `left:${(x0 - pr.left).toFixed(1)}px;top:${(y0 - pr.top - pad).toFixed(1)}px;width:${(x1 - x0).toFixed(1)}px;height:${(y1 - y0 + 2 * pad).toFixed(1)}px`;
-      pg.appendChild(band);
-      const tag = document.createElement("button");
-      tag.type = "button";
-      tag.className = "corrtag";
-      tag.tabIndex = -1;
-      tag.dataset.bar = n;
-      if (o.stale) tag.dataset.stale = "";
-      if (o.skipped) tag.dataset.orig = "";
-      tag.setAttribute("aria-label", `Bar ${n}: corrected — details`);
-      tag.textContent = "✎";
-      tag.style.cssText = `left:${(x1 - pr.left - 11).toFixed(1)}px;top:${(y0 - pr.top - pad - 22).toFixed(1)}px`;
-      pg.appendChild(tag);
+      out.push({ pg, g, n, x0: Math.min(...lines.map((r) => r.left)), x1: Math.max(...lines.map((r) => r.right)), y0: Math.min(...lines.map((r) => r.top)), y1: Math.max(...lines.map((r) => r.bottom)), pad: Math.max(6, (lines[0].height || 40) * 0.35) });
     }
   }
-  if (CC.bar) corrCard(CC.bar); // (the card kept across a redrawing: its bar's new place)
+  return out;
+}
+// The tint on the bar whose card is open (dashed while it's shown as converted).
+function corrBand(n, orig) {
+  for (const t of stage.querySelectorAll(".page .corr")) t.remove();
+  if (n == null) return;
+  for (const { pg, n: m, x0, x1, y0, y1, pad } of corrBars()) {
+    if (m !== n) continue;
+    const pr = pg.getBoundingClientRect(), band = document.createElement("i");
+    band.className = "corr";
+    band.dataset.bar = n;
+    if (orig) band.dataset.orig = "";
+    band.style.cssText = `left:${(x0 - pr.left).toFixed(1)}px;top:${(y0 - pr.top - pad).toFixed(1)}px;width:${(x1 - x0).toFixed(1)}px;height:${(y1 - y0 + 2 * pad).toFixed(1)}px`;
+    pg.appendChild(band);
+  }
 }
 // A part's name for the card ("Voice", "Piano") from the score's part list.
 function partName(id) {
@@ -3295,7 +3307,7 @@ function partName(id) {
 // The card of a corrected bar: why, who and when, Original / Corrected (that bar only, this device),
 // ▶ (the bar once), Undo (two taps: every device back to the bar as converted).
 const CC = { el: null, bar: null, song: null, arm: 0 };
-function corrClose() { CC.el?.remove(); CC.el = null; CC.bar = null; clearTimeout(CC.arm); }
+function corrClose() { CC.el?.remove(); CC.el = null; CC.bar = null; clearTimeout(CC.arm); corrBand(null); }
 function corrGo(n) {
   const mi = barNumbers().indexOf(String(n));
   if (mi < 0) return;
@@ -3316,27 +3328,29 @@ function corrCard(n) {
   el.setAttribute("role", "dialog");
   el.setAttribute("aria-label", `Bar ${n} corrected`);
   const orig = items.every((a) => a.skipped);
+  corrBand(n, orig);
   const head = document.createElement("div");
   head.className = "cc-head";
   const title = document.createElement("b");
-  title.textContent = `Bar ${n}`;
+  const parts = [...new Set(items.map((a) => partName(a.part)))];
+  title.textContent = `Bar ${n} · ${parts.join(", ")}`;
   const close = document.createElement("button");
   close.type = "button"; close.className = "cc-x"; close.textContent = "✕"; close.setAttribute("aria-label", "Close");
   close.onclick = () => corrClose();
   head.append(title, close);
   el.append(head);
-  for (const a of items) {
-    const row = document.createElement("div");
-    row.className = "cc-item";
+  const whys = [...new Set(items.map((a) => a.why).filter(Boolean))];
+  if (whys.length) {
     const what = document.createElement("div");
     what.className = "cc-why";
-    what.textContent = `${partName(a.part)}${a.why ? ` — ${a.why}` : ""}`;
-    const who = document.createElement("div");
-    who.className = "cc-who";
-    who.textContent = [a.by || "Assistant", a.at ? ageOf(a.at) : "", a.stale ? "song changed since — recheck" : ""].filter(Boolean).join(" · ");
-    row.append(what, who);
-    el.append(row);
+    what.textContent = whys.join(" · ");
+    el.append(what);
   }
+  const who = document.createElement("div");
+  who.className = "cc-who";
+  const last = items.reduce((x, a) => (!x || (a.at || "") > (x.at || "") ? a : x), null);
+  who.textContent = [last.by || "Assistant", last.at ? ageOf(last.at) : "", items.some((a) => a.stale) ? "song changed since — recheck" : ""].filter(Boolean).join(" · ");
+  el.append(who);
   const acts = document.createElement("div");
   acts.className = "cc-acts";
   const seg = document.createElement("div");
@@ -3346,7 +3360,7 @@ function corrCard(n) {
     const b = document.createElement("button");
     b.type = "button"; b.textContent = label;
     b.setAttribute("aria-pressed", String(orig === val));
-    b.onclick = () => { if (orig !== val) setCorrSkip(S.song, items.map((a) => a.id), val); };
+    b.onclick = () => { if (orig !== val) setCorrSkip(S.song, items.map((a) => a.id), val, { bar: n }); };
     seg.append(b);
   }
   const play = document.createElement("button");
@@ -3376,7 +3390,7 @@ function corrCard(n) {
   el.append(acts);
   // (under the bar — never over it, so the flip shows — else above it; inside the page)
   const pg = tag.closest(".page"), pr = pg.getBoundingClientRect();
-  const band = [...pg.querySelectorAll(".corr")].find((x) => x.dataset.bar === n) || tag;
+  const band = [...pg.querySelectorAll(".corr")].find((x) => x.dataset.bar === n) || tag; // (corrBand's)
   const br = band.getBoundingClientRect(), tr = tag.getBoundingClientRect();
   pg.appendChild(el);
   const w = el.offsetWidth, h = el.offsetHeight;
@@ -4901,7 +4915,7 @@ async function songMap(doc) {
     const kept = S.st.pdfMusic;
     if (kept && kept.n === n && Array.isArray(kept.music) && kept.music.length >= last) music = kept.music;
     else {
-      const { findStaves } = await import("./omr/pdfprep.js?v=189");
+      const { findStaves } = await import("./omr/pdfprep.js?v=190");
       const t0 = performance.now();
       music = await musicPages(doc, findStaves, { need: last });
       S.t.pdfMusic = ms(t0);
@@ -5182,12 +5196,76 @@ let corrAgain = false;
 window.addEventListener("resonate:corrections", async (e) => {
   const id = S.song;
   if (!id || !e.detail?.songs?.has?.(id) || corrAgain || ED) return;
+  if (e.detail.bar != null && S.ready && !S.pdfOnly) return corrFlip(String(e.detail.bar)); // (Original / Corrected on the card: in place)
   corrAgain = true;
   try {
     for (let i = 0; i < 1200 && S.song === id && (PB.state !== "idle" || PB.starting); i++) await new Promise((r) => setTimeout(r, 500));
     if (S.song === id && (S.ready || S.failed)) { saveState(); await open(id); }
   } finally { corrAgain = false; }
 });
+
+// Original ⇄ Corrected on a bar's card (v190, the owner: "not reload everything, but shift the notes so I
+// can see what the changes more precisely"): the song drawn again in place — the page, the view, the
+// card kept — and that bar's notes slide from where they were to where they are now (keyed by staff
+// and order in the bar), the ones that moved or came in tinted a moment.
+let flipBusy = null;
+async function corrFlip(n) {
+  if (flipBusy) { flipBusy.again = n; return; }
+  flipBusy = { again: null };
+  try {
+    const id = S.song;
+    let song;
+    try { song = await loadSong(id); } catch { song = null; }
+    if (S.song !== id || typeof song?.xml !== "string") return;
+    const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const before = new Map();
+    if (!reduce) for (const [k, el] of barNotes(n)) before.set(k, el.getBoundingClientRect());
+    const gen = ++S.gen;
+    clearPeek();
+    stopPlay();
+    fingReset(id);
+    S.written = song.xml;
+    S.unf = S.st.sung && !S.comp ? sungXml(song.xml) : null;
+    S.wkey = writtenKey(song.xml);
+    S.shift = S.st.keyAll ? scoreShift(singKeys()[id]) : 0;
+    S.xml = transposeXml(S.unf ? S.unf.xml : song.xml, S.shift);
+    S.T = S.Tid = S.qs = S.sel = null;
+    S.sing = undefined;
+    try { S.P = prepare(S.xml); } catch (err) { console.warn("corr prepare", err); return open(id); }
+    S.built = new Map();
+    if (!(S.view in S.P.views)) S.view = "score" in S.P.views ? "score" : "both" in S.P.views ? "both" : Object.keys(S.P.views)[0];
+    viewMenu();
+    await loadView(gen);
+    if (gen !== S.gen || S.song !== id) return;
+    if (!reduce) for (const [k, el] of barNotes(n)) {
+      const a = before.get(k), b = el.getBoundingClientRect();
+      const sc = el.getScreenCTM?.()?.a || 1;
+      el.classList.add("cflip");
+      setTimeout(() => el.classList.remove("cflip"), 1400);
+      if (!a) { el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 380, easing: "ease-out" }); continue; }
+      const dx = a.left - b.left, dy = a.top - b.top;
+      if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) { el.classList.remove("cflip"); continue; }
+      el.animate([{ transform: `translate(${dx / sc}px, ${dy / sc}px)` }, { transform: "translate(0px, 0px)" }], { duration: 420, easing: "cubic-bezier(.2,.7,.2,1)" });
+    }
+  } finally {
+    const again = flipBusy.again;
+    flipBusy = null;
+    if (again != null) corrFlip(again);
+  }
+}
+// A bar's notes, rests included, keyed by the bar's place on the page (its n-th drawing), staff and order.
+function barNotes(n) {
+  const out = new Map(), seen = new Map();
+  for (const { g, n: m } of corrBars()) {
+    if (m !== n) continue;
+    const occ = seen.get(m) || 0;
+    seen.set(m, occ + 1);
+    [...g.querySelectorAll(":scope > g.staff")].forEach((st, si) => {
+      [...st.querySelectorAll("g.note, g.rest, g.mRest")].forEach((el, k) => out.set(`${occ}:${si}:${k}`, el));
+    });
+  }
+  return out;
+}
 
 // The cloud sync changed My songs: list again; the open song may be gone, or read again.
 // (a song gone — deleted here, forget.js: `gone`, or elsewhere — isn't written back)

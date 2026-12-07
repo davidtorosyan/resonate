@@ -10,7 +10,7 @@
 // (`resonate.corr.off` = { songId: 1 }: the song as converted). Signed out / sync off: none.
 
 // (assist.js and space.js only when the cloud is asked: the pure part runs in node — tools/corrcases.mjs)
-const cloud = () => Promise.all([import("./assist.js?v=189"), import("./space.js?v=189")]).then(([a, s]) => ({ ready: a.ready, activeSpace: s.activeSpace }));
+const cloud = () => Promise.all([import("./assist.js?v=190"), import("./space.js?v=190")]).then(([a, s]) => ({ ready: a.ready, activeSpace: s.activeSpace }));
 
 const KEY = "resonate.corr";      // { songId: { items, at } } — this space's, as the cloud last said
 const OFF = "resonate.corr.off";  // { songId: 1 } — device pref: shown as converted
@@ -29,13 +29,13 @@ export function setCorrHidden(id, off) {
 // items skipped, per song (`resonate.corr.skip` = { songId: [itemId] }, device only).
 const SKIP = "resonate.corr.skip";
 export const corrSkipped = (id) => new Set(Array.isArray(read(SKIP)[id]) ? read(SKIP)[id] : []);
-export function setCorrSkip(id, itemIds, skip) {
+export function setCorrSkip(id, itemIds, skip, { bar } = {}) {
   const o = read(SKIP), now = new Set(Array.isArray(o[id]) ? o[id] : []);
   for (const x of itemIds) { if (skip) now.add(x); else now.delete(x); }
   const keep = [...now].filter((x) => corrItems(id).some((it) => it.id === x));
   if (keep.length) o[id] = keep; else delete o[id];
   write(SKIP, o);
-  changed([id]);
+  changed([id], bar != null ? { bar } : null);
 }
 // (what a page compares to see the song's corrections changed: items, and whether they're shown)
 export const corrSig = (id) => { const it = corrItems(id); return it.length ? `${corrHidden(id) ? "off" : "on"}:${[...corrSkipped(id)].join("+")}:${it.map((x) => `${x.id}@${x.at}`).join(",")}` : ""; };
@@ -108,8 +108,8 @@ export function corrReport(id) {
 }
 
 // --- From the cloud ----------------------------------------------------------------------------------
-function changed(ids) {
-  if (ids.length) window.dispatchEvent(new CustomEvent("resonate:corrections", { detail: { songs: new Set(ids) } }));
+function changed(ids, more = null) {
+  if (ids.length) window.dispatchEvent(new CustomEvent("resonate:corrections", { detail: { songs: new Set(ids), ...more } }));
 }
 let busy = null;
 export function refreshCorr() {
