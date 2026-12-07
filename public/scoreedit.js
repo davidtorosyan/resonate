@@ -25,7 +25,7 @@ import {
   parseLyrics, lyricsText, partEvents, partText, totalOf, setLength, padParts, dropBar, syllableIndex, timeOf,
   spell, stepTo, posOf, pitchOfStep, durLetter, START_OCTAVE, placeEvent, eventAt, onsetOf,
   insertAt, removeRange, resize, isFill, fillersOf,
-} from "./composer.js?v=181";
+} from "./composer.js?v=182";
 const PN = ["voice", "rh", "lh"];
 const CLIP = "resonate.compose.clip";
 const HOLD_MS = 500;
@@ -496,6 +496,37 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
     show();
   }
   const single = () => E.sel && E.sel.i === E.sel.j;
+  // (v182) one note of a chord: E.sel.n, its index in the chord's notes (none: the whole chord)
+  const oneOf = () => (E.sel && E.sel.n != null && single() ? E.sel.n : null);
+  const upOrder = (e) => e.notes.map((_, k) => k).sort((a, b) => posOf(e.notes[a]) - posOf(e.notes[b]));
+  // a tap on the selection: on a chord, the next note up (lowest first; past the top, the whole chord
+  // again); on one note of a stretch, that note alone; else let go
+  function again(ids) {
+    const s = E.sel;
+    if (!s) return;
+    if (s.j > s.i) { pick(ids); return; }
+    const e = cur();
+    if (e && e.kind === "note" && e.notes.length > 1) {
+      const order = upOrder(e), at = s.n == null ? -1 : order.indexOf(s.n);
+      E.sel = { ...s };
+      if (at + 1 < order.length) E.sel.n = order[at + 1]; else delete E.sel.n;
+      E.last = null;
+      closeMenu();
+      show();
+      return;
+    }
+    select(null);
+  }
+  // the one note chosen: its pitch changed (a key, a nudge), another note of the chord not doubled
+  function setOne(fn) {
+    const n = oneOf(), e = cur();
+    if (n == null || !e || e.kind !== "note") return false;
+    const to = fn(e.notes[n]);
+    if (!to || to.midi < 21 || to.midi > 108 || e.notes.some((x, k) => k !== n && x.midi === to.midi)) return true;
+    const { part, i } = E.sel;
+    apply((P) => { P[part][i].notes[n] = to; });
+    return true;
+  }
   // the next / previous sung note of the voice (for its word)
   function nextSung(d) {
     if (!E.sel) return;
@@ -524,6 +555,7 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
   // every note of the selection moved by staff steps (one rest alone pushed up / down: a note)
   function nudge(steps) {
     if (!E.sel || !steps) return;
+    if (setOne((x) => stepTo(posOf(x) + steps, src.fifths))) return;
     const { part, i, j } = E.sel, evs = evsOf(part);
     if (i === j && evs[i] && evs[i].kind !== "note") { setNotes([stepTo(refPos() + steps, src.fifths)]); return; }
     if (!evs.slice(i, j + 1).some((e) => e.kind === "note")) return;
@@ -602,6 +634,12 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
   function del() {
     if (!E.sel) return;
     const { part, i, j } = E.sel;
+    if (oneOf() != null && cur()?.notes.length > 1) {
+      const n = oneOf();
+      apply((P) => { P[part][i].notes.splice(n, 1); });
+      select(part, i);
+      return;
+    }
     const evs = evsOf(part);
     if (evs.slice(i, j + 1).every(isFill)) return;
     let at = 0;
@@ -653,6 +691,7 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
       return;
     }
     if (!E.sel) return;
+    if (setOne(() => spell(midi, src.fifths))) return;
     const { part, i } = E.sel;
     E.sel = { part, i, j: i };
     setNotes([spell(midi, src.fifths)], { advance: true });
@@ -825,7 +864,8 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
       const B = geo.bars.get(Math.floor(t0 / T().len));
       const S = B?.staves.find((s) => s.part === part);
       if (!S) return false;
-      const ref = evs.slice(i, j + 1).find((x) => x.kind === "note");
+      const one = oneOf();
+      const ref = one != null && e.kind === "note" ? { ...e, notes: [e.notes[one]] } : evs.slice(i, j + 1).find((x) => x.kind === "note");
       const hx = xAt(B, t0), hy = ref ? yAt(S, posOf(ref.notes[0])) : (S.top + S.bottom) / 2;
       const off = { x: hx - (spec.ax ?? x), y: hy - (spec.ay ?? y) };
       // (v167) from the background: a note brought in, as from the bank — anywhere, no axis lock
@@ -833,7 +873,7 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
       else {
         // the note just brought in moves freely too (in time and pitch at once)
         const free = i === j && E.fresh != null && E.uids[part]?.[i] === E.fresh;
-        D = { kind: "move", part, i, j, e, ref, t0, d: totalOf(evs.slice(i, j + 1)), off, geo, touch, x0: x, y0: y, axis: free ? "free" : null, free };
+        D = { kind: "move", part, i, j, e, ref, n: one, t0, d: totalOf(evs.slice(i, j + 1)), off, geo, touch, x0: x, y0: y, axis: free ? "free" : null, free };
       }
     } else if (spec.kind === "paste") {
       const c = clip(), evs = c?.evs || [];
@@ -864,6 +904,7 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
     if (D.kind !== "move" && overBin(x, y)) return { px: x, py: y, bin: true, sig: "bin", same: true };
     if (D.kind === "move" && overBin(x, y)) {
       const { part, i, j } = D;
+      if (D.n != null) return { px: x, py: y, bin: true, sig: "bin", op: (P) => { P[part][i].notes.splice(D.n, 1); return { part, k: i, j: i }; } };
       return { px: x, py: y, bin: true, sig: "bin", op: (P) => { const at = onsetOf(P[part], i); removeRange(P[part], i, j, beat); const k = eventAt(P[part], at); return { part, k: -1, j: -1, at: k }; } };
     }
     const fx = x + D.off.x, fy = y + D.off.y; // (where the finger really is: the magnet ignores the axis lock)
@@ -885,7 +926,7 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
     const B = S.B, part = S.part;
     const raw = Math.max(B.bar * len, Math.min((B.bar + 1) * len - 1, tAt(B, px)));
     if (D.kind === "move") {
-      const { i, j } = D;
+      const { i, j } = D, D0n = D.n;
       if (D.axis === "y" && !free) {
         // in pitch: every note of it moved by staff steps (a rest alone: a note there)
         const pos = Math.max(posOf(spell(RANGE_ALL[0])), Math.min(posOf(spell(RANGE_ALL[1])), posAt(S, py)));
@@ -896,6 +937,11 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
         return {
           px, py, S, B, part, t: D.t0, pos, notes, sig: `y${delta}${lone ? pos : ""}`, same,
           op: (P) => {
+            if (D0n != null) {
+              const e = P[part][i], m = stepTo(posOf(e.notes[D0n]) + delta, src.fifths);
+              if (m.midi >= 21 && m.midi <= 108 && !e.notes.some((x, q) => q !== D0n && x.midi === m.midi)) e.notes[D0n] = m;
+              return { part, k: i, j: i, n: D0n };
+            }
             for (let k = i; k <= j; k++) {
               const e = P[part][k];
               if (lone) { e.kind = "note"; delete e.fill; e.notes = [stepTo(pos, src.fifths)]; }
@@ -907,13 +953,21 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
       }
       // in time: taken out, put in where it lands (what's there moves right)
       const g = gridOf(Math.min(D.d, D.e.dur), free ? 0 : D.t0 % len);
-      const t = slotAt(part, B.bar, raw, g, free ? 0 : D.t0 % g, 0.5, [i, j], D.t0);
+      const t = slotAt(part, B.bar, raw, g, free ? 0 : D.t0 % g, 0.5, D0n != null ? null : [i, j], D.t0);
       // (free: its pitch follows the finger too)
       const delta = free && D.ref ? Math.max(posOf(spell(RANGE_ALL[0])), Math.min(posOf(spell(RANGE_ALL[1])), posAt(S, py))) - posOf(D.ref.notes[0]) : 0;
       const notes = D.ref ? D.ref.notes.map((n) => (delta ? stepTo(posOf(n) + delta, src.fifths) : n)) : undefined;
       return {
         px, py, S, B, part, t, pos: D.ref ? posOf(notes[0]) : null, notes, sig: `x${t}y${delta}`, same: t === D.t0 && !delta,
         op: (P) => {
+          if (D0n != null) {
+            // one note of a chord taken out of it, put in alone where it lands
+            const c = P[part][i], nt = c.notes.splice(D0n, 1)[0];
+            const m = delta ? stepTo(posOf(nt) + delta, src.fifths) : nt;
+            const ev = { kind: "note", notes: [m], dur: c.dur, tie: false, _u: "hot" };
+            const k = insertAt(P[part], [ev], t, beat);
+            return { part, k, j: k };
+          }
           if (delta) for (let k = i; k <= j; k++) { const e = P[part][k]; if (e.kind === "note") e.notes = e.notes.map((n) => { const m = stepTo(posOf(n) + delta, src.fifths); return m.midi < 21 || m.midi > 108 ? n : m; }); }
           const { out, map } = removeRange(P[part], i, j, beat);
           const k = insertAt(P[part], out, map(t), beat);
@@ -997,11 +1051,12 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
     const fresh = add.filter((n) => !have.has(n.midi));
     if (!fresh.length) return null;
     const notes = [...best.e.notes.map((n) => ({ ...n })), ...fresh.map((n) => ({ ...n }))].sort((a, b) => posOf(a) - posOf(b));
-    const { k } = best, i = D.i, D0 = { kind: D.kind, part: D.part };
+    const { k } = best, i = D.i, D0 = { kind: D.kind, part: D.part, n: D.n };
     return {
       px, py, S, B, part, t: best.a, pos: posOf(add[0]), notes, merge: { part, k }, sig: `m${part}${k}${fresh.map(nameOf).join("")}`,
       op: (P) => {
-        if (D0.kind === "move") {
+        if (D0.kind === "move" && D0.n != null) P[D0.part][i].notes.splice(D0.n, 1);
+        else if (D0.kind === "move") {
           const e = P[D0.part][i];
           e.kind = "rest"; e.notes = []; e.tie = false; e.fill = true; delete e._syl;
         }
@@ -1051,7 +1106,7 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
     const out = { ...src };
     const uids = written(t, out, false);
     D.shown = true;
-    const hot = P.merge ? [(E.uids[P.merge.part] || [])[P.merge.k]] : D.kind === "move" ? (E.uids[D.part] || []).slice(D.i, D.j + 1) : ["hot"];
+    const hot = P.merge ? [(E.uids[P.merge.part] || [])[P.merge.k]] : D.kind === "move" && D.n != null && D.axis !== "y" ? ["hot"] : D.kind === "move" ? (E.uids[D.part] || []).slice(D.i, D.j + 1) : ["hot"];
     onPreview?.(out, uids, hot);
   }
   let lastDrag = null;
@@ -1076,6 +1131,7 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
       apply((P) => { r = plan.op(P); });
       if (r && r.k >= 0) select(r.part, r.k, r.j);
       else select(null);
+      if (r && r.n != null && E.sel) { E.sel.n = r.n; show(); }
       // (v167) a note brought in stays free to place until something else changes
       if (r && r.k >= 0 && r.k === r.j && !plan.merge && ((d.kind === "bank" && !d.rest) || d.free)) E.fresh = E.uids[r.part]?.[r.k] ?? null;
     } else show();
@@ -1287,11 +1343,12 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
   function show() {
     const e = cur();
     if (E.sel && !e) E.sel = null;
+    if (E.sel && E.sel.n != null && !(single() && e.kind === "note" && e.notes.length > 1 && E.sel.n < e.notes.length)) delete E.sel.n;
     const on = !!E.sel;
     for (const b of selBits) b.hidden = !on;
     if (on) {
       const { part, i, j } = E.sel, evs = evsOf(part);
-      partL.textContent = PARTS.find((p) => p[0] === part)[1] + (j > i ? ` · ${evs.slice(i, j + 1).filter((x) => x.kind === "note").length}` : "");
+      partL.textContent = PARTS.find((p) => p[0] === part)[1] + (j > i ? ` · ${evs.slice(i, j + 1).filter((x) => x.kind === "note").length}` : oneOf() != null ? ` · ${nameOf(e.notes[oneOf()])}` : "");
       const k = part === "voice" && single() ? syllableIndex(evs, i) : null;
       const s = k != null ? parseLyrics(src.lyrics)[k] : null;
       const has = !!(s && s.text);
@@ -1368,7 +1425,9 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
     for (let k = E.sel.i; k <= E.sel.j; k++) {
       // (v176: a stretch lights its notes and rests, not the background between them)
       if (E.sel.j > E.sel.i && isFill(evs[k])) continue;
+      const one = oneOf();
       for (const id of idsOf(E.sel.part, k)) {
+      if (one != null && !id.endsWith(`y${one}`)) continue;
       const n = byId(rootEl, id);
       if (n) { n.classList.add("se-sel"); painted.push(n); if (E.multi && k === E.anchor) n.classList.add("se-anchor"); }
       }
@@ -1490,7 +1549,7 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
   show();
   return {
     el: root,
-    built, pick, isSel, restAt, nudge, stepLength, key, kindAt, menuAt, closeMenu, del, copy, paste,
+    built, pick, again, isSel, restAt, nudge, stepLength, key, kindAt, menuAt, closeMenu, del, copy, paste,
     rangeStart: (x, y) => rangeStart(x, y), rangeMove: (x, y) => rangeMove(x, y), rangeEnd: () => rangeEnd(),
     uids: () => E.uids,
     filled, // (the bars were filled with rests on opening: the caller draws them)
