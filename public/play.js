@@ -14,28 +14,28 @@
 //
 // A PDF only (added, not converted yet: docs/LIBRARY.md) opens straight into its PDF (📄's view, no
 // Verovio): ‹ › and the pedals turn its pages, the keyboard stays under it, ⟳ reads Convert.
-import { spaceChanged } from "./nav.js?v=190";
-import { SAMPLES, loadSong, songChoices, songRev } from "./catalog.js?v=190";
-import { prepare, buildView, VIEW_LABELS, keeps } from "./playprep.js?v=190";
-import { decorate, fullName, labelOf } from "./playnames.js?v=190";
-import { loadPiano, pianoNow, holdPiano, primeHold, playPiano, keepAlive, pianoBus } from "./piano.js?v=190";
-import { parseMusicXml, DEFAULT_TEMPO } from "./musicxml.js?v=190";
-import { timeline, track, onsets, nextOnset, barAt } from "./playtime.js?v=190";
-import { listPdfIds, getPdf, persistent, dbGen } from "./library.js?v=190";
-import * as lib from "./library.js?v=190"; // (getSong; getPages where this library has it)
-import { readLayout, matchMeasures, sheetPages, focusRects, musicPages } from "./pdfmap.js?v=190";
-import { mountKeyboard } from "./keyboard.js?v=190";
-import { chordMoments } from "./chords.js?v=190";
-import { barsText, sliceMeasures, spanInfo, placeOf, textLegend } from "./scoretext.js?v=190";
-import { remote, hasAssistant, shareFocus, shareFingering } from "./assist.js?v=190";
-import { fingerText } from "./fingertext.js?v=190";
-import { fingeringFor, stats as fingStats } from "./fingering.js?v=190";
-import { sungXml } from "./unfoldxml.js?v=190";
-import { transposeXml, scoreShift, keyFor } from "./transposexml.js?v=190";
-import { transposeKey, keyName } from "./music.js?v=190";
-import { buildScore, readSource } from "./composer.js?v=190";
-import { mountEditor } from "./scoreedit.js?v=190";
-import { corrReport, setCorrHidden, setCorrSkip, undoCorr } from "./corrections.js?v=190";
+import { spaceChanged } from "./nav.js?v=191";
+import { SAMPLES, loadSong, songChoices, songRev } from "./catalog.js?v=191";
+import { prepare, buildView, VIEW_LABELS, keeps } from "./playprep.js?v=191";
+import { decorate, fullName, labelOf } from "./playnames.js?v=191";
+import { loadPiano, pianoNow, holdPiano, primeHold, playPiano, keepAlive, pianoBus } from "./piano.js?v=191";
+import { parseMusicXml, DEFAULT_TEMPO } from "./musicxml.js?v=191";
+import { timeline, track, onsets, nextOnset, barAt } from "./playtime.js?v=191";
+import { listPdfIds, getPdf, persistent, dbGen } from "./library.js?v=191";
+import * as lib from "./library.js?v=191"; // (getSong; getPages where this library has it)
+import { readLayout, matchMeasures, sheetPages, focusRects, musicPages } from "./pdfmap.js?v=191";
+import { mountKeyboard } from "./keyboard.js?v=191";
+import { chordMoments } from "./chords.js?v=191";
+import { barsText, sliceMeasures, spanInfo, placeOf, textLegend } from "./scoretext.js?v=191";
+import { remote, hasAssistant, shareFocus, shareFingering } from "./assist.js?v=191";
+import { fingerText } from "./fingertext.js?v=191";
+import { fingeringFor, stats as fingStats } from "./fingering.js?v=191";
+import { sungXml } from "./unfoldxml.js?v=191";
+import { transposeXml, scoreShift, keyFor } from "./transposexml.js?v=191";
+import { transposeKey, keyName } from "./music.js?v=191";
+import { buildScore, readSource } from "./composer.js?v=191";
+import { mountEditor } from "./scoreedit.js?v=191";
+import { corrReport, setCorrHidden, setCorrSkip, undoCorr, corrItems, applyItems } from "./corrections.js?v=191";
 
 const $ = (id) => document.getElementById(id);
 const stage = $("stage"), msgEl = $("msg"), pgEl = $("pg");
@@ -261,7 +261,7 @@ async function prune() {
 // ---------------------------------------------------------------------------
 // The engine: Verovio, imported in parallel with the song list and the song.
 
-let engineP = null, engineFails = 0;
+let engineP = null, engineFails = 0, vrvMake = null;
 function engine() {
   return (engineP ||= (async () => {
     const t0 = performance.now();
@@ -269,7 +269,9 @@ function engine() {
     const q = engineFails ? `?r=${engineFails}` : "";
     const [{ default: createVerovioModule }, { VerovioToolkit }] = await Promise.all([
       import(`./vendor/verovio-6.4.0/verovio-module.mjs${q}`), import(`./vendor/verovio-6.4.0/verovio.mjs${q}`)]);
-    const t = new VerovioToolkit(await createVerovioModule());
+    const mod = await createVerovioModule();
+    const t = new VerovioToolkit(mod);
+    vrvMake = () => new VerovioToolkit(mod); // (a second toolkit on the same module: the compare's)
     t.setOptions(VRV);
     S.t.engine = ms(t0);
     tk = t;
@@ -3269,34 +3271,74 @@ function drawCorr() {
   }
   if (CC.bar) corrCard(CC.bar); // (the card kept across a redrawing: its bar's new place)
 }
-// Every drawn bar: its page, number (MusicXML), measure element and its staves' box.
+// A Verovio staff's lines' box (each line is a path of its own; the staff group itself also holds the
+// notes, ledger lines and words) — client px.
+function staffBox(st) {
+  const rs = [...st.querySelectorAll(":scope > path")].map((x) => x.getBoundingClientRect()).filter((r) => r.width);
+  if (!rs.length) return st.getBoundingClientRect();
+  const l = Math.min(...rs.map((r) => r.left)), r = Math.max(...rs.map((r) => r.right)), t = Math.min(...rs.map((r) => r.top)), b = Math.max(...rs.map((r) => r.bottom));
+  return { left: l, right: r, top: t, bottom: b, width: r - l, height: b - t };
+}
+// Every drawn bar: its page, number (MusicXML), measure element, its staves' box and each staff (its
+// number in the view, its part, its lines' box).
 function corrBars() {
-  const nums = barNumbers(), out = [];
+  const nums = barNumbers(), out = [], who = staffParts();
   for (const pg of stage.querySelectorAll(".page")) {
     for (const g of pg.querySelectorAll("g.measure")) {
       const mi = /^m(\d+)$/.exec(g.id);
       const n = mi ? nums[Number(mi[1])] : null;
       if (n == null) continue;
-      const lines = [...g.querySelectorAll(":scope > g.staff")].map((st) => (st.querySelector(":scope > path") || st).getBoundingClientRect()).filter((r) => r.width);
-      if (!lines.length) continue;
-      out.push({ pg, g, n, x0: Math.min(...lines.map((r) => r.left)), x1: Math.max(...lines.map((r) => r.right)), y0: Math.min(...lines.map((r) => r.top)), y1: Math.max(...lines.map((r) => r.bottom)), pad: Math.max(6, (lines[0].height || 40) * 0.35) });
+      const staves = [...g.querySelectorAll(":scope > g.staff")].map((st) => ({ n: st.getAttribute("data-n"), r: staffBox(st) }))
+        .filter((x) => x.r.width).map((x) => ({ ...x, part: who.get(String(x.n)) ?? null }));
+      if (!staves.length) continue;
+      const lines = staves.map((x) => x.r);
+      out.push({ pg, g, n, staves, x0: Math.min(...lines.map((r) => r.left)), x1: Math.max(...lines.map((r) => r.right)), y0: Math.min(...lines.map((r) => r.top)), y1: Math.max(...lines.map((r) => r.bottom)), pad: Math.max(6, (lines[0].height || 40) * 0.35) });
     }
   }
   return out;
 }
-// The tint on the bar whose card is open (dashed while it's shown as converted).
-function corrBand(n, orig) {
-  for (const t of stage.querySelectorAll(".page .corr")) t.remove();
-  if (n == null) return;
-  for (const { pg, n: m, x0, x1, y0, y1, pad } of corrBars()) {
-    if (m !== n) continue;
-    const pr = pg.getBoundingClientRect(), band = document.createElement("i");
-    band.className = "corr";
-    band.dataset.bar = n;
-    if (orig) band.dataset.orig = "";
-    band.style.cssText = `left:${(x0 - pr.left).toFixed(1)}px;top:${(y0 - pr.top - pad).toFixed(1)}px;width:${(x1 - x0).toFixed(1)}px;height:${(y1 - y0 + 2 * pad).toFixed(1)}px`;
-    pg.appendChild(band);
+// The view's staves (Verovio's staff@n, in part order) → the part each belongs to (the view keeps the
+// song's part ids).
+function staffParts() {
+  const xml = S.v?.xml;
+  if (!xml) return new Map();
+  if (S.v.staffParts) return S.v.staffParts;
+  const map = new Map();
+  let k = 0;
+  for (const m of xml.matchAll(/<part(?=[\s>])[^>]*\bid="([^"]*)"[^>]*>([\s\S]*?)<\/part>/g)) {
+    const st = Math.max(1, ...[...m[2].matchAll(/<staves>\s*(\d+)\s*<\/staves>/g)].map((x) => Number(x[1]) || 1));
+    for (let i = 0; i < st; i++) map.set(String(++k), m[1]);
   }
+  return (S.v.staffParts = map);
+}
+// The tint on the bar whose card is open (dashed while it's shown as converted): only the staves of the
+// parts corrected (v191, the owner: the voice's rest was corrected and the piano tinted). → whether any
+// of them is drawn there (the full score leaves a staff resting through a line out of it).
+function corrBand(n, orig, parts = null) {
+  for (const t of stage.querySelectorAll(".page .corr")) t.remove();
+  if (n == null) return false;
+  let any = false;
+  for (const { pg, n: m, staves, pad } of corrBars()) {
+    if (m !== n) continue;
+    const pr = pg.getBoundingClientRect();
+    const groups = new Map();
+    for (const st of staves) {
+      if (parts && !parts.has(st.part) && !(parts.has("") && st === staves[0])) continue;
+      const g = groups.get(st.part) || { x0: Infinity, x1: -Infinity, y0: Infinity, y1: -Infinity };
+      g.x0 = Math.min(g.x0, st.r.left); g.x1 = Math.max(g.x1, st.r.right); g.y0 = Math.min(g.y0, st.r.top); g.y1 = Math.max(g.y1, st.r.bottom);
+      groups.set(st.part, g);
+    }
+    for (const g of groups.values()) {
+      any = true;
+      const band = document.createElement("i");
+      band.className = "corr";
+      band.dataset.bar = n;
+      if (orig) band.dataset.orig = "";
+      band.style.cssText = `left:${(g.x0 - pr.left).toFixed(1)}px;top:${(g.y0 - pr.top - pad).toFixed(1)}px;width:${(g.x1 - g.x0).toFixed(1)}px;height:${(g.y1 - g.y0 + 2 * pad).toFixed(1)}px`;
+      pg.appendChild(band);
+    }
+  }
+  return any;
 }
 // A part's name for the card ("Voice", "Piano") from the score's part list.
 function partName(id) {
@@ -3328,12 +3370,18 @@ function corrCard(n) {
   el.setAttribute("role", "dialog");
   el.setAttribute("aria-label", `Bar ${n} corrected`);
   const orig = items.every((a) => a.skipped);
-  corrBand(n, orig);
+  const shown = corrBand(n, orig, new Set(items.map((a) => String(a.part || ""))));
   const head = document.createElement("div");
   head.className = "cc-head";
   const title = document.createElement("b");
   const parts = [...new Set(items.map((a) => partName(a.part)))];
   title.textContent = `Bar ${n} · ${parts.join(", ")}`;
+  if (!shown) { // (its staff isn't drawn on this line: said, not tinted elsewhere)
+    const off = document.createElement("span");
+    off.className = "cc-off";
+    off.textContent = "not shown on this line";
+    title.append(" ", off);
+  }
   const close = document.createElement("button");
   close.type = "button"; close.className = "cc-x"; close.textContent = "✕"; close.setAttribute("aria-label", "Close");
   close.onclick = () => corrClose();
@@ -3386,22 +3434,47 @@ function corrCard(n) {
     if (r !== true) { undo.disabled = false; undo.textContent = "Undo"; delete undo.dataset.arm; showMsg(r); setTimeout(() => showMsg(""), 3000); return; }
     corrClose();
   };
-  acts.append(seg, play, undo);
+  acts.append(seg, play);
+  if (pdf.has && !(S.song in SAMPLES)) { // (v191: the PDF under the notes, a slider between them)
+    const cmp = document.createElement("button");
+    cmp.type = "button"; cmp.className = "cc-play cc-cmp"; cmp.textContent = "PDF"; cmp.setAttribute("aria-label", `Compare bar ${n} with the PDF`);
+    cmp.onclick = () => cmpOpen(n, orig);
+    acts.append(cmp);
+  }
+  acts.append(undo);
   el.append(acts);
-  // (under the bar — never over it, so the flip shows — else above it; inside the page)
-  const pg = tag.closest(".page"), pr = pg.getBoundingClientRect();
-  const band = [...pg.querySelectorAll(".corr")].find((x) => x.dataset.bar === n) || tag; // (corrBand's)
-  const br = band.getBoundingClientRect(), tr = tag.getBoundingClientRect();
-  pg.appendChild(el);
-  const w = el.offsetWidth, h = el.offsetHeight;
-  let left = Math.min(Math.max(4, br.left - pr.left + (br.width - w) / 2), pr.width - w - 4);
-  let top = br.bottom - pr.top + 6;
-  if (top + h > pr.height - 4) top = Math.min(br.top, tr.top) - pr.top - h - 6;
-  if (top < 4) top = br.bottom - pr.top + 6; // (no room either way: under it, the page scrolls)
-  el.style.left = `${Math.max(4, left).toFixed(1)}px`;
-  el.style.top = `${top.toFixed(1)}px`;
+  placeCard(el, tag, n);
   CC.el = el;
   if (fresh) seg.querySelector("[aria-pressed=true]")?.focus({ preventScroll: true });
+}
+// Where the card covers the least music (v191, the owner: it covered the next bar): below or above the
+// bar, its own system's edge, or beside it — whichever overlaps the drawn bars least (the corrected
+// bar itself counting most), inside the page.
+function placeCard(el, tag, n) {
+  const pg = tag.closest(".page"), pr = pg.getBoundingClientRect();
+  pg.appendChild(el);
+  const w = el.offsetWidth, h = el.offsetHeight, bars = corrBars().filter((b) => b.pg === pg);
+  const box = (b) => ({ l: b.x0 - pr.left, r: b.x1 - pr.left, t: b.y0 - pr.top - b.pad * 1.6, b: b.y1 - pr.top + b.pad * 1.6 });
+  const mine = bars.filter((b) => b.n === n).map(box);
+  const tints = [...pg.querySelectorAll(".corr")].filter((x) => x.dataset.bar === n).map((x) => ({ l: x.offsetLeft, r: x.offsetLeft + x.offsetWidth, t: x.offsetTop, b: x.offsetTop + x.offsetHeight }));
+  const me = mine[0] || { l: tag.offsetLeft - 40, r: tag.offsetLeft + 40, t: tag.offsetTop, b: tag.offsetTop + 40 };
+  const others = bars.filter((b) => b.n !== n).map(box);
+  const sys = { t: Math.min(me.t, ...others.filter((o) => o.b > me.t && o.t < me.b).map((o) => o.t)), b: Math.max(me.b, ...others.filter((o) => o.b > me.t && o.t < me.b).map((o) => o.b)) };
+  const cx = (me.l + me.r) / 2 - w / 2, gap = 6;
+  const cand = [
+    [cx, me.b + gap], [cx, me.t - h - gap], [cx, sys.b + gap], [cx, sys.t - h - gap],
+    [me.r + gap, (me.t + me.b) / 2 - h / 2], [me.l - w - gap, (me.t + me.b) / 2 - h / 2],
+    [me.l, me.b + gap], [me.r - w, me.b + gap], [me.l, me.t - h - gap], [me.r - w, me.t - h - gap],
+  ];
+  const over = (a, x, y) => Math.max(0, Math.min(a.r, x + w) - Math.max(a.l, x)) * Math.max(0, Math.min(a.b, y + h) - Math.max(a.t, y));
+  let best = null;
+  cand.forEach(([x0, y0], i) => {
+    const x = Math.min(Math.max(4, x0), pr.width - w - 4), y = Math.min(Math.max(4, y0), pr.height - h - 4);
+    const cost = 20 * tints.reduce((a, b) => a + over(b, x, y), 0) + 4 * mine.reduce((a, b) => a + over(b, x, y), 0) + others.reduce((a, b) => a + over(b, x, y), 0) + i; // (ties: the order above)
+    if (!best || cost < best.cost) best = { x, y, cost };
+  });
+  el.style.left = `${best.x.toFixed(1)}px`;
+  el.style.top = `${best.y.toFixed(1)}px`;
 }
 function drawMarks() {
   drawCorr();
@@ -4915,7 +4988,7 @@ async function songMap(doc) {
     const kept = S.st.pdfMusic;
     if (kept && kept.n === n && Array.isArray(kept.music) && kept.music.length >= last) music = kept.music;
     else {
-      const { findStaves } = await import("./omr/pdfprep.js?v=190");
+      const { findStaves } = await import("./omr/pdfprep.js?v=191");
       const t0 = performance.now();
       music = await musicPages(doc, findStaves, { need: last });
       S.t.pdfMusic = ms(t0);
@@ -5265,6 +5338,242 @@ function barNotes(n) {
     });
   }
   return out;
+}
+
+// The PDF under the notes (v191, the owner: "a bigger, zoomed in look that shows me the PDF overlaid with
+// the rendering … swipe it visible or not visible using one of those sliders … a toggle to switch to
+// the corrected one"): one bar of the printed page, the notes drawn for it on top — as converted or as
+// corrected — and a slider wiping between them. The bar as written (no key change, no sung view),
+// its staves those printed on that line of the PDF; each staff of the notes stretched onto its staff on
+// the page (pdfmap's staff places), the bar's barlines onto the page's.
+const CMP = { el: null, n: null, gen: 0, ver: "orig", cache: new Map(), split: 50 };
+function cmpClose() {
+  CMP.gen++;
+  CMP.el?.remove();
+  CMP.el = null;
+  CMP.cache.clear();
+  removeEventListener("keydown", cmpKey, true);
+}
+function cmpKey(e) { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); cmpClose(); } }
+async function cmpOpen(n, orig) {
+  cmpClose();
+  const gen = CMP.gen, id = S.song;
+  CMP.n = n; CMP.ver = orig ? "orig" : "corr";
+  const el = document.createElement("div");
+  el.id = "corrcmp";
+  el.setAttribute("role", "dialog");
+  el.setAttribute("aria-label", `Bar ${n} against the PDF`);
+  el.innerHTML = `<div class="cm-box"><div class="cm-head"><b></b><div class="cc-seg" role="group"><button type="button" data-v="orig">Original</button><button type="button" data-v="corr">Corrected</button></div><button type="button" class="cc-x" aria-label="Close">✕</button></div>
+    <div class="cm-view"><canvas class="cm-pdf"></canvas><canvas class="cm-notes"></canvas><i class="cm-line"></i><span class="cm-msg">…</span></div>
+    <div class="cm-foot"><span>Notes</span><input type="range" min="0" max="100" step="0.5" aria-label="Notes ⇄ PDF"><span>PDF</span></div></div>`;
+  el.querySelector("b").textContent = `Bar ${n}`;
+  (markList.parentElement || document.body).appendChild(el);
+  CMP.el = el;
+  addEventListener("keydown", cmpKey, true);
+  el.addEventListener("pointerdown", (e) => { if (e.target === el) cmpClose(); });
+  el.querySelector(".cc-x").onclick = () => cmpClose();
+  const view = el.querySelector(".cm-view"), range = el.querySelector("input"), msg = el.querySelector(".cm-msg");
+  const setSplit = (v) => {
+    CMP.split = Math.max(0, Math.min(100, v));
+    range.value = String(CMP.split);
+    el.querySelector(".cm-notes").style.clipPath = `inset(0 ${(100 - CMP.split).toFixed(2)}% 0 0)`;
+    el.querySelector(".cm-line").style.left = `${CMP.split}%`;
+  };
+  range.oninput = () => setSplit(Number(range.value));
+  view.addEventListener("pointerdown", (e) => {
+    const r = view.getBoundingClientRect(), at = (x) => setSplit(((x - r.left) / r.width) * 100);
+    at(e.clientX);
+    view.setPointerCapture?.(e.pointerId);
+    const move = (ev) => at(ev.clientX), up = () => { view.removeEventListener("pointermove", move); view.removeEventListener("pointerup", up); view.removeEventListener("pointercancel", up); };
+    view.addEventListener("pointermove", move); view.addEventListener("pointerup", up); view.addEventListener("pointercancel", up);
+  });
+  setSplit(CMP.split);
+  const segBtns = [...el.querySelectorAll(".cc-seg button")];
+  const paintSeg = () => segBtns.forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === CMP.ver)));
+  paintSeg();
+  let base;
+  const show = async () => {
+    paintSeg();
+    const want = CMP.ver;
+    try {
+      const c = await cmpNotes(base, want);
+      if (gen !== CMP.gen || want !== CMP.ver) return;
+      const nc = el.querySelector(".cm-notes");
+      nc.width = c.width; nc.height = c.height;
+      nc.getContext("2d").drawImage(c, 0, 0);
+      msg.hidden = true;
+    } catch (err) {
+      console.warn("compare", err);
+      if (gen === CMP.gen) { msg.hidden = false; msg.textContent = "Couldn't draw the notes"; }
+    }
+  };
+  segBtns.forEach((b) => { b.onclick = () => { if (CMP.ver !== b.dataset.v) { CMP.ver = b.dataset.v; show(); } }; });
+  try {
+    base = await cmpBase(id, n, view);
+  } catch (err) { console.warn("compare", err); base = null; }
+  if (gen !== CMP.gen) return;
+  if (!base) { msg.textContent = "This bar isn't mapped on the PDF"; return; }
+  const pc = el.querySelector(".cm-pdf");
+  pc.width = base.pdf.width; pc.height = base.pdf.height;
+  pc.getContext("2d").drawImage(base.pdf, 0, 0);
+  base.pdf.width = base.pdf.height = 0;
+  view.style.aspectRatio = `${pc.width} / ${pc.height}`;
+  view.style.width = `${(pc.width / Math.min(3, devicePixelRatio || 1)).toFixed(1)}px`;
+  if (base.hidden.length) el.querySelector("b").textContent = `Bar ${n} · ${base.hidden.map(partName).join(", ")} not printed on this line`;
+  await show();
+}
+// The bar on the PDF, drawn for the panel's width: → { pdf (canvas), stored (the MusicXML as converted),
+// j (the layout's bar), staves (the PDF's, in canvas px: { part, staff, t, b }), x0, x1 (its barlines,
+// px), il (an interline, px), parts (printed there, in order), hidden (corrected parts not printed) }
+async function cmpBase(id, n, view) {
+  const song = await lib.getSong(id);
+  const stored = typeof song?.xml === "string" ? song.xml : null;
+  if (!stored) return null;
+  return withPdf(async (doc) => {
+    const m = await songMap(doc);
+    if (!m?.layout) return null;
+    const j = m.layout.measures.findIndex((x) => x.n === String(n));
+    const meas = m.layout.measures[j], page = j >= 0 ? m.pages[meas.page] : null;
+    if (!page) return null;
+    const sz = m.layout.pages?.[meas.page] || { w: m.layout.sheetW, h: m.layout.sheetH };
+    const ilx = 10 / sz.w, ily = 10 / sz.h;
+    const st = meas.staves?.length ? meas.staves : [{ part: "", staff: 1, y0: meas.y0, y1: meas.y1 }];
+    const u = { x0: Math.max(0, meas.x0 - 3 * ilx), x1: Math.min(1, meas.x1 + 3 * ilx), y0: Math.max(0, st[0].y0 - 5 * ily), y1: Math.min(1, st[st.length - 1].y1 + 6 * ily) };
+    const pg = await doc.getPage(page), v1 = pg.getViewport({ scale: 1 });
+    const dpr = Math.min(3, devicePixelRatio || 1);
+    const maxW = Math.max(200, Math.min(innerWidth - 24, 1000) - 20), maxH = Math.max(160, innerHeight * 0.62);
+    const cw = (u.x1 - u.x0) * v1.width, ch = (u.y1 - u.y0) * v1.height;
+    const css = Math.min(maxW / cw, maxH / ch);
+    const s = Math.min(css * dpr, 600 / 72);
+    const vp = pg.getViewport({ scale: s });
+    const c = document.createElement("canvas");
+    c.width = Math.max(1, Math.round((u.x1 - u.x0) * vp.width)); c.height = Math.max(1, Math.round((u.y1 - u.y0) * vp.height));
+    const ctx = c.getContext("2d");
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, 0, c.width, c.height);
+    await pg.render({ canvasContext: ctx, viewport: vp, transform: [1, 0, 0, 1, -Math.round(u.x0 * vp.width), -Math.round(u.y0 * vp.height)], background: "rgba(0,0,0,0)" }).promise;
+    const X = (f) => (f - u.x0) * vp.width, Y = (f) => (f - u.y0) * vp.height;
+    const parts = [...new Set(st.map((x) => x.part).filter(Boolean))];
+    const corrected = [...new Set((corrReport(id)?.applied || []).filter((a) => a.measure === String(n)).map((a) => a.part))];
+    return { pdf: c, stored, j, n: String(n), x0: X(meas.x0), x1: X(meas.x1), il: 10 / sz.h * vp.height,
+      staves: st.map((x) => ({ part: x.part, staff: x.staff, t: Y(x.y0), b: Y(x.y1) })), parts, hidden: corrected.filter((p) => parts.length && !parts.includes(p)) };
+  });
+}
+// The notes of the bar (with the bar before it, so its clef and key stand outside it), stretched onto
+// the PDF's bar: a canvas the PDF's size, paper and purple ink.
+async function cmpNotes(base, ver) {
+  if (CMP.cache.has(ver)) return CMP.cache.get(ver);
+  const xml = ver === "corr" ? applyItems(base.stored, corrItems(S.song)).xml : base.stored;
+  const bar = barXml(xml, base.n, base.parts);
+  if (!bar) throw new Error("bar not found");
+  await engine();
+  const t = (CMP.tk ||= vrvMake());
+  t.setOptions({ ...VRV, breaks: "none", condense: "none", adjustPageHeight: true, adjustPageWidth: true, justifyVertically: false, transposeToSoundingPitch: false, pageWidth: 6000, scale: 100, pageMarginLeft: 20, pageMarginRight: 20, pageMarginTop: 20, pageMarginBottom: 20 });
+  if (!t.loadData(bar.xml)) throw new Error("not loaded");
+  const svgText = t.renderToSVG(1);
+  // measured in place (off screen), in the SVG's own pixels
+  const host = document.createElement("div");
+  host.style.cssText = "position:fixed;left:-100000px;top:0;visibility:hidden;pointer-events:none";
+  host.innerHTML = svgText;
+  document.body.appendChild(host);
+  let geo;
+  try {
+    const svg = host.querySelector("svg"), sr = svg.getBoundingClientRect();
+    const g = svg.querySelector(`g#cmpm${bar.i}`) || [...svg.querySelectorAll("g.measure")].pop();
+    const rs = [...g.querySelectorAll(":scope > g.staff")].map(staffBox).filter((r) => r.width)
+      .map((r) => ({ l: r.left - sr.left, r: r.right - sr.left, t: r.top - sr.top, b: r.bottom - sr.top }));
+    geo = { W: sr.width, H: sr.height, rs };
+  } finally { host.remove(); }
+  if (!geo.rs.length) throw new Error("no staves");
+  const out = document.createElement("canvas");
+  out.width = base.pdfW ??= CMP.el.querySelector(".cm-pdf").width; out.height = base.pdfH ??= CMP.el.querySelector(".cm-pdf").height;
+  const W = out.width, H = out.height;
+  const rx0 = Math.min(...geo.rs.map((r) => r.l)), rx1 = Math.max(...geo.rs.map((r) => r.r));
+  const sx = (base.x1 - base.x0) / (rx1 - rx0); // render px → canvas px, across
+  const R = Math.max(1, Math.min(sx * 1.2, 8000 / geo.W, 8000 / geo.H)); // (rasterized this many times its size: crisp)
+  const img = new Image();
+  const wrapped = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${geo.W * R}" height="${geo.H * R}" viewBox="0 0 ${geo.W} ${geo.H}">${svgText.replace(/^<\?xml[^>]*>/, "")}</svg>`;
+  const url = URL.createObjectURL(new Blob([wrapped], { type: "image/svg+xml" }));
+  try { img.src = url; await img.decode(); } finally { setTimeout(() => URL.revokeObjectURL(url), 1000); }
+  // the vertical knots: canvas y ↔ render y — every staff's top and bottom line onto the PDF's, the gaps between
+  const P = base.staves, Rs = geo.rs, k = P.length === Rs.length;
+  const knots = [];
+  const pairs = k ? P.map((p, i) => [p, Rs[i]]) : [[{ t: P[0].t, b: P[P.length - 1].b }, { t: Rs[0].t, b: Rs[Rs.length - 1].b }]];
+  pairs.forEach(([p, r], i) => {
+    const sy = (p.b - p.t) / (r.b - r.t);
+    if (i === 0) knots.push([0, r.t - p.t / sy]);
+    else { const [pp, rr] = pairs[i - 1]; knots.push([(pp.b + p.t) / 2, (rr.b + r.t) / 2]); }
+    knots.push([p.t, r.t], [p.b, r.b]);
+    if (i === pairs.length - 1) knots.push([H, r.b + (H - p.b) / sy]);
+  });
+  const ink = document.createElement("canvas");
+  ink.width = W; ink.height = H;
+  const ic = ink.getContext("2d");
+  const srcX = rx0 - base.x0 / sx, srcW = W / sx;
+  for (let i = 0; i + 1 < knots.length; i++) {
+    const [a, ra] = knots[i], [b, rb] = knots[i + 1];
+    if (b - a < 0.5 || rb - ra <= 0) continue;
+    ic.drawImage(img, srcX * R, ra * R, srcW * R, (rb - ra) * R, 0, a, W, b - a);
+  }
+  ic.globalCompositeOperation = "source-in";
+  ic.fillStyle = "#4a22a8";
+  ic.fillRect(0, 0, W, H);
+  const oc = out.getContext("2d");
+  oc.fillStyle = "#f7f3ff";
+  oc.fillRect(0, 0, W, H);
+  oc.drawImage(ink, 0, 0);
+  ink.width = ink.height = 0;
+  CMP.cache.set(ver, out);
+  return out;
+}
+// The MusicXML of one bar (and the bar before it) for the compare: only the parts printed on that line
+// (all when unknown), what's in effect from earlier bars put at its start, no layout, every staff shown.
+// → { xml, i (the bar's index in the slice: 0 or 1) } | null
+function barXml(xml, n, keepParts) {
+  const doc = new DOMParser().parseFromString(xml, "application/xml");
+  if (doc.querySelector("parsererror")) return null;
+  const root = doc.documentElement;
+  const kids = (el, name) => [...el.children].filter((c) => c.nodeName === name);
+  let parts = kids(root, "part");
+  const keep = keepParts?.length ? new Set(keepParts) : null;
+  for (const p of parts) if (keep && !keep.has(p.getAttribute("id"))) {
+    root.querySelector(`part-list > score-part[id="${CSS.escape(p.getAttribute("id") || "")}"]`)?.remove();
+    p.remove();
+  }
+  parts = kids(root, "part");
+  if (!parts.length) return null;
+  const at = kids(parts[0], "measure").findIndex((m) => m.getAttribute("number") === n);
+  if (at < 0) return null;
+  const from = Math.max(0, at - 1);
+  parts.forEach((p, pi) => {
+    const ms = kids(p, "measure");
+    const last = {};
+    for (const m of ms.slice(0, from)) {
+      for (const a of kids(m, "attributes")) {
+        for (const c of a.children) {
+          const key = ["clef", "staff-details", "key"].includes(c.nodeName) ? `${c.nodeName}|${c.getAttribute("number") || "1"}` : c.nodeName;
+          if (["divisions", "key", "time", "staves", "clef", "transpose"].includes(c.nodeName)) last[key] = c;
+        }
+      }
+    }
+    ms.forEach((m, i) => { if (i < from || i > at) m.remove(); });
+    const first = ms[from];
+    if (first && Object.keys(last).length) {
+      const a = doc.createElement("attributes");
+      for (const name of ["divisions", "key", "time", "staves", "clef", "transpose"]) {
+        for (const [k2, c] of Object.entries(last)) if (k2.split("|")[0] === name) a.appendChild(c.cloneNode(true));
+      }
+      first.insertBefore(a, first.firstChild);
+    }
+    for (const m of [ms[from], ms[at]]) {
+      if (!m) continue;
+      for (const x of [...m.getElementsByTagName("print")]) x.remove();
+      for (const x of [...m.getElementsByTagName("staff-details")]) x.removeAttribute("print-object");
+      if (pi === 0) m.setAttribute("id", `cmpm${m === ms[at] ? at - from : 0}`); else m.removeAttribute("id");
+    }
+  });
+  for (const x of [...root.getElementsByTagName("credit")]) x.remove();
+  return { xml: new XMLSerializer().serializeToString(doc), i: at - from };
 }
 
 // The cloud sync changed My songs: list again; the open song may be gone, or read again.
@@ -5664,7 +5973,7 @@ const playState = () => ({ page: "play", song: S.song ? { id: S.song, title: S.t
 // before it imports this. (On play.html nothing calls these.)
 window.resonatePlay = Object.assign(window.resonatePlay || {}, {
   open: (id) => open(id),
-  stopAll: async () => { clearPeek(true); stopPlay(); closeMarks(); corrClose(); },
+  stopAll: async () => { clearPeek(true); stopPlay(); closeMarks(); corrClose(); cmpClose(); },
   // (pdfOnly: the song is a PDF only — shown once its PDF is drawn, never ready)
   state: () => ({ song: S.song, title: S.title, ready: S.ready, busy: PB.state !== "idle" || PB.starting, held: peeks.some((pk) => pk.held && !pk.dead),
     page: S.page, pages: S.pages, at: S.at, lgen: S.lgen, W: S.W, H: S.H, sp: S.sp, mode: S.mode, pdfOnly: S.pdfOnly, shown: shownNow(),
