@@ -13,7 +13,7 @@ type Json = Record<string, unknown>;
 
 export const INSTRUCTIONS = `Resonate is the user's singing and piano app: songs as sheet music, sung along with (it grades each note's pitch and timing from the microphone) or played on the piano.
 Sheet music: Resonate's Score shows a song as sheet music, often read by OCR from the user's PDF. get_score_view = what the Score shows and the bars the user highlighted (their notes as text, a picture of the drawn bars, the same bars on the original PDF with a red border); get_score_xml and get_score_pdf = the song's own files. Use them for questions about the music and its transcription ("is this bar read right?": compare the PDF picture with the notes, bar by bar, and say exactly what differs). control_resonate's score_* actions move, highlight and play the Score.
-To check or fix a song's transcription against its PDF ("fix up this song", "look for errors"), read_resonate audit_guide first: it gives the procedure and the tools, and works with no device open. An audit goes in batches: read_resonate audit_batch, then always control_resonate audit_complete — a correction alone doesn't count as a check. A bar is audited whole: every part, every staff, every voice against the print. Finding or fixing one error doesn't finish a bar — keep checking the rest of it. A bar is ok or corrected only when all of its music matches the print and every error found is fixed; a song of several parts is recorded part by part (ok / corrected / unsure / error / not_reviewed each), and a bar with any part not checked or still wrong stays to review as partial.
+To check or fix a song's transcription against its PDF ("fix up this song", "look for errors"), read_resonate audit_guide first: it gives the procedure and the tools, and works with no device open. An audit goes in batches: read_resonate audit_batch, then always control_resonate audit_complete — a correction alone doesn't count as a check. A batch is a unit of work, not the end of the task: asked to audit or fix a song, you are done only when the audit's task.complete is true over the whole song (or the bars the user named). Each audit_complete answer brings the next batch — go straight on with it, without asking whether to continue; a short progress line is fine. A bar you can't settle: unsure (or error) with a note, and move on. If something really prevents finishing (a tool keeps failing, a limit of yours), say exactly what and where the audit stands. A bar is audited whole: every part, every staff, every voice against the print. Finding or fixing one error doesn't finish a bar — keep checking the rest of it. A bar is ok or corrected only when all of its music matches the print and every error found is fixed; a song of several parts is recorded part by part (ok / corrected / unsure / error / not_reviewed each), and a bar with any part not checked or still wrong stays to review as partial.
 A correction (correct_bar) must be right as music AND as notation: what sounds (<pitch>, <alter>, <duration>) and what is drawn (<accidental>, <type>, <dot>, ties, the lyric) must both say what the print says. Resonate draws exactly the MusicXML you write and never fills in or removes a sign for you. So for every note whose pitch you change, decide its <accidental> from the key signature and the accidentals earlier in that bar on that staff and octave — add, change or remove it — and check the later notes of that bar on that staff and step, whose implied accidental your change may alter. A corrected bar whose sound is right but whose drawing implies another note is not done.
 Resonate gains abilities without new tools: get_capabilities lists every control_resonate action and read_resonate query it has now, with their parameters. Call it when the user asks for something no tool here obviously covers, or when an action is refused as unknown.`;
 
@@ -704,6 +704,7 @@ export async function correctBar(sb: Sb, a: Json, by: string) {
   if (bad) return failData(`Not kept: ${bad}.`);
   const n = barNo(xml);
   if (n !== measure) xml = n ? xml.replace(/^(<measure[^>]*\bnumber=")[^"]*"/, `$1${measure}"`) : xml.replace(/^<measure/, `<measure number="${measure}"`);
+  xml = withLayout(xml, was);
   if (was != null && normXml(was) === normXml(xml)) return failData("That's the bar as it is already — nothing to correct.");
   const items = (await corrRow(sb, s.id)).filter((x) => !(x.part === pp.id && x.measure === measure));
   if (items.length >= CORR_MAX) return failData(`A song keeps at most ${CORR_MAX} corrections.`);
@@ -816,8 +817,35 @@ function compactBars(xml: string, measures: string[]): string {
     if (i0 < 0) continue;
     const carry = i0 > 0 ? inEffect(ms.slice(0, i0)) : "";
     out += `<!-- part ${id}${names.get(id) ? ` “${names.get(id)}”` : ""}${carry ? `; in effect: ${carry}` : ""} -->\n`;
-    for (const m of ms) if (want.has(barNo(m))) out += m.replace(/\s(?:default|relative)-[xy]="[^"]*"/g, "") + "\n";
+    for (const m of ms) if (want.has(barNo(m))) out += compactMeasure(m) + "\n";
   }
+  return out;
+}
+// One measure without what only lays out the page (positions, <print>, the bar's width) — correct_bar
+// puts the <print> and width back from the bar as it was — and one element a line.
+function compactMeasure(m: string): string {
+  return m.replace(/\s(?:default|relative)-[xy]="[^"]*"/g, "")
+    .replace(/<print\b[^>]*\/>|<print\b[^>]*>[\s\S]*?<\/print>/g, "")
+    .replace(/^(<measure\b[^>]*?)\swidth="[^"]*"/, "$1")
+    .replace(/>\s+</g, "><")
+    .replace(/<(note|backup|forward|attributes|direction|barline|harmony|sound|figured-bass)\b/g, "\n  <$1")
+    .replace(/<\/measure>$/, "\n</measure>");
+}
+// The bars that end a printed line (the bar after them starts a new system or page): batches end there.
+function lineEnds(ms: string[]): Set<string> {
+  const out = new Set<string>();
+  for (let i = 1; i < ms.length; i++) if (/<print\b[^>]*\bnew-(?:system|page)="yes"/.test(ms[i])) out.add(barNo(ms[i - 1]) || String(i));
+  if (ms.length) out.add(barNo(ms[ms.length - 1]) || String(ms.length));
+  return out;
+}
+// A corrected bar sent without the layout the compact form leaves out: put it back from the bar as it was.
+function withLayout(xml: string, was: string | null): string {
+  if (!was) return xml;
+  let out = xml;
+  const pr = /<print\b[^>]*\/>|<print\b[^>]*>[\s\S]*?<\/print>/.exec(was)?.[0];
+  if (pr && !/<print\b/.test(out)) out = out.replace(/^(<measure\b[^>]*>)/, `$1${pr}`);
+  const w = /^<measure\b[^>]*\swidth="([^"]*)"/.exec(was)?.[1];
+  if (w && !/^<measure\b[^>]*\swidth=/.test(out)) out = out.replace(/^<measure\b([^>]*?)(\/?)>/, `<measure$1 width="${w}"$2>`);
   return out;
 }
 
@@ -852,7 +880,7 @@ export async function getBars(sb: Sb, q: string, from?: number | string, to?: nu
     pictures: pp.shown, ...(corrected.length ? { corrected_here: corrected } : {}),
     ...(stale ? { stale: "These pictures were cut from an older conversion of the song: bar numbers may not match the notes. Compare carefully, or wait for a device to cut it again." } : {}),
     ...("error" in cx ? { notes_missing: cx.error } : {}),
-    ...(audit.batch ? A.nextCall(audit, s.id, numbers, sha, A.SIZE, "error" in cx ? null : partRefs(cx.xml)) : { audit: "Looking at bars here doesn't record them as checked: an audit goes through read_resonate audit_batch and control_resonate audit_complete." }),
+    ...(audit.batch ? A.nextCall(audit, s.id, numbers, sha, undefined, "error" in cx ? null : partRefs(cx.xml)) : { audit: "Looking at bars here doesn't record them as checked: an audit goes through read_resonate audit_batch and control_resonate audit_complete." }),
   }, [...pp.pics, ...notes]);
 }
 
@@ -863,16 +891,18 @@ async function auditData(sb: Sb, song: string): Promise<unknown> {
 async function auditSave(sb: Sb, song: string, a: A.Audit) {
   return await sb.from("score_audit").upsert({ song, data: a, updated_at: new Date().toISOString() }, { onConflict: "user_id,song" });
 }
-// The song, its bar numbers, its file version and its audit — or why not.
-type AuditCtx = { s: SongRef; numbers: string[]; sha: string | null; audit: A.Audit; parts: A.PartRef[] | null };
+// The song, its bar numbers, its file version, its parts, the bars ending a printed line and its audit.
+type AuditCtx = { s: SongRef; numbers: string[]; sha: string | null; audit: A.Audit; parts: A.PartRef[] | null; ends: Set<string> | null };
 async function auditCtx(sb: Sb, q: string): Promise<AuditCtx | { error: ReturnType<typeof failData> }> {
   const s = await findSong(sb, q);
   if (!s) return { error: failData(`No song like “${q}”.`, { songs: (await songs(sb)).map((x) => x.title) }) };
   const [cp, sha, d] = await Promise.all([cloudParts(sb, s), songSha(sb, s.id), auditData(sb, s.id)]);
   const numbers = cp?.length ? cp[0].ms.map((m, i) => barNo(m) || String(i + 1)) : await barNumbers(sb, s);
   if (!numbers) return { error: failData(`“${s.title}” has no notes in the cloud to audit.`) };
-  return { s, numbers, sha, audit: A.load(d, sha), parts: cp?.length ? cp.map((p) => ({ id: p.id, name: p.name })) : null };
+  return { s, numbers, sha, audit: A.load(d, sha), parts: cp?.length ? cp.map((p) => ({ id: p.id, name: p.name })) : null, ends: cp?.length ? lineEnds(cp[0].ms) : null };
 }
+// Where the task stands and the exact next call — on every audit answer.
+const auditNext = (c: AuditCtx, a: A.Audit) => ({ task: A.task(a, c.numbers, c.sha, c.parts), ...A.nextCall(a, c.s.id, c.numbers, c.sha, undefined, c.parts, c.ends) });
 
 export async function getAudit(sb: Sb, q: string) {
   const c = await auditCtx(sb, q);
@@ -885,48 +915,63 @@ export async function getAudit(sb: Sb, q: string) {
     corrections: items.map((x) => `${x.measure}${x.part ? ` (${x.part})` : ""}`),
     pdf_pictures: bars.data?.length ? "ready" : "not cut yet — a device with the song's PDF does it on its own once Resonate is open there; meanwhile get_score_view on a device showing the Score",
     last_activity: audit.at ? ago(audit.at) : null,
-    ...A.nextCall(audit, s.id, numbers, sha, A.SIZE, parts),
+    ...auditNext(c, audit),
   });
 }
 
+const BATCH_RULES = (multi: boolean) => `Judge only these bars (a picture is a whole printed line). Check every bar in full: every part, every staff, every voice — notes, rests, rhythms (each voice fills the bar), ties, tuplets, accidentals against the sounding pitch, clefs, lyrics; a part missing or empty where the print has music is an error. Finding or fixing one error doesn't end a bar: keep checking the rest of it. Clear misreads: control_resonate correct_bar, one part's bar a call; send the whole <measure> as given here (its page layout is put back for you); a correction must be right as drawn too (a changed pitch: its <accidental> added, changed or removed; the later notes of that step in the bar). A correction is never a check. Then ALWAYS close the batch with audit_complete${multi ? " — a status per part: ok, corrected (it now matches the print in full), unsure (note), error (note: still wrong) or not_reviewed; a bar counts as ok / corrected only when every part is, else it stays to review as partial" : " — a disposition for every bar you looked at"}; bars you didn't get to: not_reviewed. A bar you can't settle: unsure with a note, and go on. Its answer brings the next batch: keep going until task.complete is true.`;
+
+// A batch's answer: its bars' pictures and notes, the rules, the exact audit_complete call.
+async function batchPayload(sb: Sb, c: AuditCtx, audit: A.Audit, b: A.Batch, o: { resumed?: boolean; by: string; pictures?: boolean }) {
+  const { s, numbers, sha, parts } = c;
+  const want = new Set(b.measures);
+  const [items, pp, cx] = await Promise.all([corrRow(sb, s.id), o.pictures === false ? null : pdfPictures(sb, s, want), cloudXml(sb, s.id)]);
+  const content: Content[] = [...(pp?.pics || [])];
+  if (!("error" in cx)) content.push({ type: "text", text: `Bars ${b.measures.join(", ")} as Resonate reads them now${items.some((x) => want.has(x.measure)) ? " (corrections applied)" : ""} — page layout left out:\n${compactBars(withCorrections(cx.xml, items), b.measures)}` });
+  const multi = !!parts && parts.length > 1;
+  // (bars partly reviewed before: what's done, what's left)
+  const before = multi ? b.measures.filter((m) => A.stateOf(audit, m, sha, parts) === "partial").map((m) => ({ measure: m, done: A.partStates(audit.checks[m], parts!).filter((x) => x.st !== "not_reviewed" && x.st !== "error").map((x) => `${x.part} ${x.st}`), left: A.partsLeft(audit, m, parts!) })) : [];
+  const data: Json = {
+    batch: b.id, measures: b.measures,
+    ...(multi ? { parts: parts!.map((p) => ({ id: p.id, name: p.name })) } : {}),
+    ...(before.length ? { partly_reviewed: before } : {}),
+    ...(o.resumed ? { resumed: `This batch was opened ${ago(b.opened) ?? "earlier"}${b.by && b.by !== o.by ? ` by ${b.by}` : ""} and isn't closed: finish it first (a new one opens only after audit_complete).` } : {}),
+    ...(b.corrected.length ? { corrected_in_batch: b.corrected } : {}),
+    pictures: pp ? pp.shown : "left out (pictures: false)",
+    ...(pp && !pp.shown.length ? { pictures_missing: "No picture of these bars yet — a device with the song's PDF cuts them once Resonate is open there. Don't call a bar ok without seeing it: not_reviewed." } : {}),
+    ...("error" in cx ? { notes_missing: cx.error } : {}),
+    rules: BATCH_RULES(multi),
+  };
+  return { data, content };
+}
+
 // The next batch of an audit (or the one still open — whoever opened it): its bars' pictures and notes,
-// and the exact audit_complete call to close it.
+// and the exact audit_complete call to close it. from_measure + to_measure (or whole_song) set the
+// audit's scope — what "done" means.
 export async function getAuditBatch(sb: Sb, a: Json, by = "Assistant") {
   const c = await auditCtx(sb, String(a.song));
   if ("error" in c) return c.error;
   const { s, numbers, sha, parts } = c;
   const now = new Date().toISOString();
-  const o = A.openBatch(c.audit, numbers, sha, { size: a.size == null ? undefined : Number(a.size), from: a.from_measure == null ? undefined : String(a.from_measure), by, id: crypto.randomUUID().slice(0, 6), now, parts });
+  let audit = c.audit, scoped = false;
+  const has = (k: string) => a[k] !== undefined && a[k] !== null && a[k] !== "";
+  if (!audit.batch && (a.whole_song === true || has("to_measure"))) {
+    const sc = a.whole_song === true ? A.setScope(audit, numbers, null, null) : A.setScope(audit, numbers, has("from_measure") ? String(a.from_measure) : null, String(a.to_measure));
+    if ("error" in sc) return failData(sc.error);
+    audit = sc; scoped = true;
+  }
+  const o = A.openBatch(audit, numbers, sha, { size: has("size") ? Number(a.size) : undefined, from: has("from_measure") && !scoped ? String(a.from_measure) : undefined, by, id: crypto.randomUUID().slice(0, 6), now, parts, ends: c.ends });
   if ("error" in o) return failData(o.error!);
-  if (!o.batch) return okData({ song: s.id, title: s.title, progress: A.progress(o.audit, numbers, sha, parts), done: "Every bar is reviewed: tell the user what you corrected and the bars left unsure." });
+  if (!o.batch) {
+    if (scoped) await auditSave(sb, s.id, { ...o.audit, at: now });
+    return okData({ song: s.id, title: s.title, progress: A.progress(o.audit, numbers, sha, parts), ...auditNext(c, o.audit) });
+  }
   if (!o.resumed) {
     const { error } = await auditSave(sb, s.id, o.audit);
     if (error) return failData(`Couldn't open a batch: ${error.message}`);
   }
-  const b = o.batch, want = new Set(b.measures);
-  const items = await corrRow(sb, s.id);
-  const pp = a.pictures === false ? null : await pdfPictures(sb, s, want);
-  const cx = await cloudXml(sb, s.id);
-  const content: Content[] = [...(pp?.pics || [])];
-  if (!("error" in cx)) content.push({ type: "text", text: `Bars ${b.measures.join(", ")} as Resonate reads them now${items.some((x) => want.has(x.measure)) ? " (corrections applied)" : ""}:\n${compactBars(withCorrections(cx.xml, items), b.measures)}` });
-  const pr = A.progress(o.audit, numbers, sha, parts);
-  const multi = !!parts && parts.length > 1;
-  // (bars partly reviewed before: what's done, what's left)
-  const before = multi ? b.measures.filter((m) => A.stateOf(o.audit, m, sha, parts) === "partial").map((m) => ({ measure: m, done: A.partStates(o.audit.checks[m], parts!).filter((x) => x.st !== "not_reviewed" && x.st !== "error").map((x) => `${x.part} ${x.st}`), left: A.partsLeft(o.audit, m, parts!) })) : [];
-  return okData({
-    song: s.id, title: s.title,
-    batch: b.id, measures: b.measures,
-    ...(multi ? { parts: parts!.map((p) => ({ id: p.id, name: p.name })) } : {}),
-    ...(before.length ? { partly_reviewed: before } : {}),
-    ...(o.resumed ? { resumed: `This batch was opened ${ago(b.opened) ?? "earlier"}${b.by && b.by !== by ? ` by ${b.by}` : ""} and isn't closed: finish it first (a new one opens only after audit_complete).` } : {}),
-    ...(b.corrected.length ? { corrected_in_batch: b.corrected } : {}),
-    pictures: pp ? pp.shown : "left out (pictures: false)",
-    ...(pp && !pp.shown.length ? { pictures_missing: "No picture of these bars yet — a device with the song's PDF cuts them once Resonate is open there. Don't call a bar ok without seeing it: not_reviewed." } : {}),
-    ...("error" in cx ? { notes_missing: cx.error } : {}),
-    progress: { reviewed: pr.reviewed, of: pr.bars, ...(pr.partial ? { partial: pr.partial } : {}) },
-    rules: `Judge only these bars (a picture is a whole printed line). Check every bar in full: every part, every staff, every voice — notes, rests, rhythms (each voice fills the bar), ties, tuplets, accidentals against the sounding pitch, clefs, lyrics; a part missing or empty where the print has music is an error. Finding or fixing one error doesn't end a bar: keep checking the rest of it. Clear misreads: control_resonate correct_bar, one part's bar a call; a correction must be right as drawn too (a changed pitch: its <accidental> added, changed or removed; the later notes of that step in the bar). A correction is never a check. Then ALWAYS close the batch with audit_complete${multi ? " — a status per part: ok, corrected (it now matches the print in full), unsure (note), error (note: still wrong) or not_reviewed; a bar counts as ok / corrected only when every part is, else it stays to review as partial" : " — a disposition for every bar you looked at"}; bars you didn't get to: not_reviewed. Nothing counts as checked until then.`,
-    ...A.nextCall(o.audit, s.id, numbers, sha, A.SIZE, parts),
-  }, content);
+  const bp = await batchPayload(sb, c, o.audit, o.batch, { resumed: o.resumed, by, pictures: a.pictures !== false });
+  return okData({ song: s.id, title: s.title, ...bp.data, ...auditNext(c, o.audit) }, bp.content);
 }
 
 export async function auditComplete(sb: Sb, a: Json, by = "Assistant") {
@@ -935,13 +980,25 @@ export async function auditComplete(sb: Sb, a: Json, by = "Assistant") {
   const { s, numbers, sha, parts } = c;
   const items = await corrRow(sb, s.id);
   const corrections = new Set(items.flatMap((x) => [x.measure, `${x.measure}|${x.part || parts?.[0]?.id || ""}`]));
-  const r = A.complete(c.audit, { batch: String(a.batch ?? ""), results: a.results, abandon: a.abandon === true, corrections, sha, now: new Date().toISOString(), by, numbers, parts });
-  if ("error" in r) return failData(r.error!, { ...(r.details ? { details: r.details } : {}), ...A.nextCall(c.audit, s.id, numbers, sha, A.SIZE, parts) });
-  if (!(r.result as Json).repeated) {
-    const { error } = await auditSave(sb, s.id, r.audit);
+  const now = new Date().toISOString();
+  const r = A.complete(c.audit, { batch: String(a.batch ?? ""), results: a.results, abandon: a.abandon === true, corrections, sha, now, by, numbers, parts });
+  if ("error" in r) return failData(r.error!, { ...(r.details ? { details: r.details } : {}), ...auditNext(c, c.audit) });
+  let audit = r.audit;
+  const result = { ...(r.result as Json) };
+  delete result.progress;
+  const pr = A.progress(audit, numbers, sha, parts);
+  const progress = { reviewed: pr.reviewed, of: pr.bars, scope: pr.scope, ...(pr.partial ? { partial: pr.partial } : {}), ...(pr.unsure ? { unsure: pr.unsure } : {}), ...(pr.corrected ? { corrected: pr.corrected } : {}), complete: pr.complete };
+  // (the next batch comes with this answer: no call between two batches, no answer that reads as an end)
+  let next: Awaited<ReturnType<typeof batchPayload>> | null = null;
+  if (!pr.complete && !result.repeated && a.next !== false && !audit.batch) {
+    const o = A.openBatch(audit, numbers, sha, { by, id: crypto.randomUUID().slice(0, 6), now, parts, ends: c.ends });
+    if (!("error" in o) && o.batch) { audit = o.audit; next = await batchPayload(sb, c, audit, o.batch, { by, pictures: a.pictures !== false }); }
+  }
+  if (!result.repeated) {
+    const { error } = await auditSave(sb, s.id, audit);
     if (error) return failData(`Couldn't record it: ${error.message} — call audit_complete again with the same batch.`);
   }
-  return okData({ song: s.id, ...r.result, ...A.nextCall(r.audit, s.id, numbers, sha, A.SIZE, parts) });
+  return okData({ song: s.id, ...result, progress, ...(next ? { next_batch: next.data } : {}), ...auditNext(c, audit) }, next?.content);
 }
 
 // (2026-12-07.2's audit_mark: kept for old chats — bars looked at, outside a batch)
@@ -949,7 +1006,7 @@ export async function auditMark(sb: Sb, a: Json, by = "Assistant") {
   const c = await auditCtx(sb, String(a.song));
   if ("error" in c) return c.error;
   const { s, numbers, sha, audit, parts } = c;
-  if (parts && parts.length > 1) return failData("This song has several parts: bars are recorded part by part — read_resonate audit_batch, then control_resonate audit_complete with a status per part.", A.nextCall(audit, s.id, numbers, sha, A.SIZE, parts));
+  if (parts && parts.length > 1) return failData("This song has several parts: bars are recorded part by part — read_resonate audit_batch, then control_resonate audit_complete with a status per part.", A.nextCall(audit, s.id, numbers, sha, undefined, parts));
   const r = rangeIdx(numbers, a.from_measure, a.to_measure);
   if ("error" in r) return failData(r.error);
   const bars = numbers.slice(r.a, r.b + 1);
@@ -982,15 +1039,18 @@ async function auditAfterCorrection(sb: Sb, s: SongRef, measure: string, part: s
     const [numbers, sha] = await Promise.all([barNumbers(sb, s), songSha(sb, s.id)]);
     const r = A.noteCorrection(A.load(d, sha), measure, new Date().toISOString(), part || undefined);
     await auditSave(sb, s.id, r.audit);
-    return { reminder: NOT_A_CHECK, ...A.nextCall(r.audit, s.id, numbers || [], sha, A.SIZE, parts), ...(r.inBatch ? {} : { note_audit: r.audit.batch ? `Bar ${measure} isn't in the open batch (${r.audit.batch.measures.join(", ")}).` : "Outside an audit batch: this bar isn't recorded as checked." }) };
+    return { reminder: NOT_A_CHECK, ...(numbers?.length ? { task: A.task(r.audit, numbers, sha, parts) } : {}), ...A.nextCall(r.audit, s.id, numbers || [], sha, undefined, parts), ...(r.inBatch ? {} : { note_audit: r.audit.batch ? `Bar ${measure} isn't in the open batch (${r.audit.batch.measures.join(", ")}).` : "Outside an audit batch: this bar isn't recorded as checked." }) };
   } catch { return {}; }
 }
 
 export const AUDIT_GUIDE = `Auditing a song against its PDF ("fix up this song", "look for errors", "check bars 12–20"). No device needs to be open. The server keeps the audit's state; it resumes where it stopped, with any assistant.
-1. read_resonate audit_batch {song} (size 1–8 bars, default 4; from_measure to start elsewhere): the next bars to review — pictures of the original PDF's lines holding them and their notes as Resonate reads them now. If a batch is still open (yours or an earlier conversation's), it hands that one back: finish it.
+THE TASK: when the user asks you to audit, check or fix a song, the task is every bar of its scope — the whole song, or the bars the user named (read_resonate audit_batch {song, from_measure, to_measure} sets those; whole_song: true sets the song back). A batch is a unit of work, not the task. You are done only when an answer's task.complete is true. Until then, after each batch go straight on with the next — every answer's next_action names the exact call, and audit_complete's answer already holds the next batch (next_batch, with its pictures and notes). Don't stop to summarise, and don't ask the user whether to continue: a progress line ("bars 1–12 done, 3 corrected — going on") is an interim update, then you carry on in the same turn.
+1. read_resonate audit_batch {song}: the next bars to review — a printed line or so (size 1–8 to choose) — with pictures of the original PDF's lines holding them and their notes as Resonate reads them now (compact: positions and page layout left out). If a batch is still open (yours or an earlier conversation's), it hands that one back: finish it.
 2. Check the WHOLE bar: every part, every staff of each, every voice of each staff — nothing counts as checked because another part was. A part that is missing, empty or cut short where the print has music is an error. Compare: pitches (with the key and accidentals) — and whether each written accidental agrees with the sounding pitch: a note whose <alter> differs from what the key and the bar's earlier accidentals imply needs an <accidental> showing it, and an <accidental> must name the note's real alter — a mismatch either way is a misread to correct; rhythms (each voice fills its bar; no tuplet the print doesn't have), ties, rests, clefs, key / time changes, the lyrics under the tune. Only what is clearly wrong against the print — not engraving (beaming, stems, spacing). Judge only the batch's bars.
-3. Each clear misread: control_resonate correct_bar {song, measure, part, xml, why} — the whole corrected <measure> of that part, everything you aren't fixing kept as it is; why = a few words ("G4 read as A4"). One part's bar a call. Finding or fixing an error never ends a bar: after each correction, go on through the rest of that part and the bar's other parts. You are responsible for the notation as well as the sound: Resonate draws your MusicXML as written and adds no accidental for you. Changing a pitch means deciding its <accidental> too (add, change or remove), from the key signature and the accidentals earlier in the bar on that staff and octave, and checking the notes after it in the bar on the same step (one you've changed or cancelled can change theirs). Changing a length means <type> and <dot> agree with <duration>. Before sending, read the bar back as a musician would from its drawing alone: it must show the print's notes.
-4. ALWAYS close the batch: control_resonate audit_complete {song, batch, results}. A song of several parts (audit_batch lists them) is recorded part by part: results: [{measure, parts: [{part, status, note?}]}], one entry per part, each covering all of that part's staves and voices — ok (matches the print in sound and in notation), corrected (you corrected it AND it now matches the print in full), unsure (you can't tell confidently: note; don't guess a correction), error (still wrong — not fixed yet: note what), not_reviewed (you didn't get to it). The bar's status is derived: ok / corrected only when every part is; any part not reviewed or with an error left makes it partial — recorded, and it stays to review (next time only its parts left are asked). Never call a part ok or corrected that you haven't compared in full, and never call a bar corrected because one part of it was. A song of one part: results: [{measure, status}] (the same statuses but error). Bars left out stay to review. Retrying the same call is safe. Nothing counts as checked until audit_complete — a correction alone doesn't.
-5. Its answer has the progress and the exact next call: repeat from 1. Keep the user posted briefly (every page or so). If you must stop, close the open batch first (not_reviewed for what you didn't look at; abandon: true if you looked at nothing).
-6. At the end (read_resonate audit {song} for the totals): what you corrected, the unsure bars, and any partial ones left, for the user.
-If the pictures aren't ready: a device with the song's PDF cuts them once Resonate is open there; meanwhile mark those bars not_reviewed. read_resonate bars {song, from_measure, to_measure} looks at any bars without an audit; light edits the user asks for: correct_bar alone.`;
+3. Each clear misread: control_resonate correct_bar {song, measure, part, xml, why} — the whole corrected <measure> of that part as the batch gave it (its page layout is put back for you), everything you aren't fixing kept as it is; why = a few words ("G4 read as A4"). One part's bar a call. Finding or fixing an error never ends a bar: after each correction, go on through the rest of that part and the bar's other parts. You are responsible for the notation as well as the sound: Resonate draws your MusicXML as written and adds no accidental for you. Changing a pitch means deciding its <accidental> too (add, change or remove), from the key signature and the accidentals earlier in the bar on that staff and octave, and checking the notes after it in the bar on the same step (one you've changed or cancelled can change theirs). Changing a length means <type> and <dot> agree with <duration>. Before sending, read the bar back as a musician would from its drawing alone: it must show the print's notes.
+4. ALWAYS close the batch: control_resonate audit_complete {song, batch, results}. A song of several parts (audit_batch lists them) is recorded part by part: results: [{measure, parts: [{part, status, note?}]}], one entry per part, each covering all of that part's staves and voices — ok (matches the print in sound and in notation), corrected (you corrected it AND it now matches the print in full), unsure (you can't tell confidently: note; don't guess a correction), error (still wrong — not fixed yet: note what), not_reviewed (you didn't get to it). The bar's status is derived: ok / corrected only when every part is; any part not reviewed or with an error left makes it partial — recorded, and it stays to review. A song of one part: results: [{measure, status}] (the same statuses but error). Bars left out stay to review. Retrying the same call is safe. Nothing counts as checked until audit_complete — a correction alone doesn't.
+5. Don't get stuck: a bar you can't settle after a careful look — record it unsure (or error) with a note and go on. The audit moves forward through the song; bars left partial come back at the end, when everything else is reviewed — fix what you can then, and record what you can't as unsure with a note (error is for an error you'll still fix). Never spend batch after batch on one bar while others wait.
+6. audit_complete's answer: what was recorded, progress, task, and next_batch — review that batch now (step 2), then audit_complete it, and so on. (next: false leaves it out; then call next_action.)
+7. When task.complete is true: read_resonate audit {song} to confirm it, then tell the user what you corrected, the bars left unsure, and any still partial. That ends the task.
+If you must stop before that (a tool keeps failing, you've hit a limit of your own, the user asks you to): close the open batch first (not_reviewed for what you didn't look at; abandon: true if you looked at nothing) and tell the user plainly why you stopped, the bars done and the bars left — the audit resumes from there in any conversation.
+If the pictures aren't ready: a device with the song's PDF cuts them once Resonate is open there; meanwhile mark those bars not_reviewed and say so. read_resonate bars {song, from_measure, to_measure} looks at any bars without an audit; light edits the user asks for: correct_bar alone.`;

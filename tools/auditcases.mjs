@@ -103,7 +103,7 @@ const SHA2 = "sha-2";
 p = A.progress(a, NUM, SHA2);
 check(p.reviewed === 0 && p.recheck === 4 && p.verified === 0, "a new file: 0 reviewed, 4 to recheck");
 o = A.openBatch(a, NUM, SHA2, { by: "ChatGPT", id: "b5", now: now() });
-check(o.batch.measures.join() === "1,2,3,4", "the next batch rechecks 1–4");
+check(o.batch.measures.join() === "5,6,7,8", "the next batch moves on from the last bar recorded (4): 5–8 (1–4 to recheck come round again)");
 // …and a batch opened on the old file, completed after it changed: recorded, but as recheck.
 o = open(a, { id: "b6", from: "8" });
 a = store(o.audit);
@@ -125,8 +125,8 @@ check(!e2.inBatch && A.stateOf(e2.audit, "12", SHA) === "not_reviewed", "edit ou
   // (bar 1 is reviewed: from 1 the next unreviewed is 2 — open a batch over 1 by rechecking it first)
   q = store(A.noteCorrection(q, "1", now()).audit);
   check(A.stateOf(q, "1", SHA) === "recheck", "a checked bar corrected again reads recheck");
-  ob = A.openBatch(q, NUM, SHA, { by: "x", id: "q3", now: now(), size: 1 });
-  check(ob.batch.measures.join() === "1", "…and is the next batch");
+  ob = A.openBatch(q, NUM, SHA, { by: "x", id: "q3", now: now(), size: 1, from: "1" });
+  check(ob.batch.measures.join() === "1", "…and is reviewed again");
   q = store(A.noteCorrection(store(ob.audit), "1", now()).audit);
   const rr = A.complete(q, { batch: "q3", results: [{ measure: "1", status: "not_reviewed" }], corrections: new Set(["1"]), sha: SHA, now: now(), by: "x", numbers: NUM });
   check(A.stateOf(rr.audit, "1", SHA) === "recheck", "corrected in the batch, left not_reviewed: still recheck, never ok");
@@ -147,7 +147,7 @@ for (;;) {
 }
 const pz = A.progress(z, NUM, SHA);
 check(pz.complete && pz.verified === 12 && n === 4, `the whole song in batches of 5 (3 batches + the empty answer: ${n})`);
-check(/Every bar is reviewed/.test(A.nextCall(z, "song", NUM, SHA).next_action), "next_action at the end: report");
+check(/scope is reviewed/.test(A.nextCall(z, "song", NUM, SHA).next_action) && A.task(z, NUM, SHA).complete === true, "next_action at the end: confirm, then report");
 
 // 15 The done list stays small.
 check(z.done.length <= A.DONE_KEEP, `completed batches kept: ${z.done.length} ≤ ${A.DONE_KEEP}`);
@@ -183,8 +183,9 @@ check(z.done.length <= A.DONE_KEEP, `completed batches kept: ${z.done.length} �
   let pp = A.progress(q, NUM, SHA, PARTS);
   check(pp.reviewed === 0 && pp.partial === 1 && pp.corrected === 0 && pp.partial_bars[0].parts_left.map((x) => `${x.part}:${x.left}`).join() === "P2:error,P3:not_reviewed", "progress: partial, P2 error and P3 left; not counted as corrected");
   // the next batch takes bar 1 again; only its parts left need naming
-  ob = opn(q, "p2");
-  check(ob.batch.measures.join() === "1,2", "the partial bar comes up again");
+  check(opn(q, "p2x").batch.measures.join() === "2,3", "the partial bar waits: the audit moves on (2–3)");
+  ob = opn(q, "p2", { from: "1" });
+  check(ob.batch.measures.join() === "1,2", "asked from bar 1: the partial bar comes up again");
   q = store(ob.audit);
   nca = A.nextCall(q, "song", NUM, SHA, 4, PARTS).next_action;
   check(/measure: "1", parts: \[\{part: "P2", status: "…"\}, \{part: "P3", status: "…"\}\]/.test(nca), "next_action names only the parts left of bar 1");
@@ -203,6 +204,52 @@ check(z.done.length <= A.DONE_KEEP, `completed batches kept: ${z.done.length} �
   ob = A.openBatch(q, NUM, SHA, { by: "x", id: "s1", now: now(), size: 1, parts: [PARTS[0]] });
   rr = A.complete(store(ob.audit), { batch: "s1", results: [{ measure: "1", status: "ok" }], corrections: new Set(), sha: SHA, now: now(), by: "x", numbers: NUM, parts: [PARTS[0]] });
   check(!rr.error && A.stateOf(rr.audit, "1", SHA, [PARTS[0]]) === "ok", "one part: a bar-level ok is recorded");
+}
+
+// 17 Whole-song runs (2026-12-07.5: an assistant stopped after a few bars though complete was false).
+{
+  const N20 = Array.from({ length: 20 }, (_, i) => String(i + 1));
+  const ENDS = new Set(["4", "9", "12", "16", "20"]); // the print's line ends
+  const op = (q, id, o = {}) => A.openBatch(q, N20, SHA, { by: "x", id, now: now(), size: o.size, from: o.from, ends: ENDS });
+  const fi = (q, id, res) => A.complete(q, { batch: id, results: res, corrections: new Set(), sha: SHA, now: now(), by: "x", numbers: N20 });
+  let q = A.load(null, SHA);
+  let ob = op(q, "w1");
+  check(ob.batch.measures.join() === "1,2,3,4", "a batch ends at a line end (1–4)");
+  let tk = A.task(ob.audit, N20, SHA);
+  check(tk.complete === false && /NOT finished: 20 bars/.test(tk.instruction) && /without stopping or asking/.test(tk.instruction) && /tell the user exactly what stopped you/.test(tk.instruction), "the task block: not finished, go on, say what stopped you");
+  check(/whole song/.test(tk.scope), "scope: the whole song");
+  q = store(fi(store(ob.audit), "w1", ["1", "2", "3"].map((m) => ({ measure: m, status: "ok" })).concat([{ measure: "4", status: "unsure", note: "smudged" }])).audit);
+  ob = op(q, "w2");
+  check(ob.batch.measures.join() === "5,6,7,8,9", "the next: to the next line end (5–9)");
+  // a bar left not_reviewed: the audit moves on, it comes back on the next pass
+  q = store(fi(store(ob.audit), "w2", [{ measure: "5", status: "ok" }, { measure: "6", status: "not_reviewed" }, { measure: "7", status: "ok" }, { measure: "8", status: "ok" }, { measure: "9", status: "ok" }]).audit);
+  check(op(q, "w3").batch.measures.join() === "10,11,12", "a skipped bar doesn't hold the audit back (10–12)");
+  check(op(q, "w3", { size: 2 }).batch.measures.join() === "10,11", "a size asked: no line alignment");
+  // a long line: at most 6
+  const ob6 = A.openBatch(A.load(null, SHA), N20, SHA, { by: "x", id: "L", now: now(), ends: new Set(["20"]) });
+  check(ob6.batch.measures.length === 6, "a long line: 6 bars a batch");
+  // to the end: the skipped bar after the rest, task complete
+  let n = 0;
+  for (;;) {
+    const o2 = op(q, `e${n++}`);
+    if (!o2.batch || n > 12) break;
+    q = store(fi(store(o2.audit), o2.batch.id, o2.batch.measures.map((m) => ({ measure: m, status: "ok" }))).audit);
+  }
+  check(A.task(q, N20, SHA).complete === true && A.stateOf(q, "6", SHA) === "ok", `the whole song to the end, bar 6 on the next pass (${n} batches)`);
+  // a scope: bars 5–12 only
+  let sc = A.setScope(A.load(null, SHA), N20, "5", "12");
+  check(A.progress(sc, N20, SHA).bars === 8 && /bars 5–12/.test(A.task(sc, N20, SHA).scope), "a scope 5–12: 8 bars");
+  check(op(sc, "s1").batch.measures.join() === "5,6,7,8,9", "…its first batch starts at 5");
+  check(A.setScope(sc, N20, null, null).scope === null && A.setScope(sc, N20, "99", "3").error, "whole song again; a wrong bar refused");
+  // partial bars wait for the end pass
+  const P2 = [{ id: "P1", name: "Voice" }, { id: "P2", name: "Piano" }];
+  let pq = A.load(null, SHA);
+  let po = A.openBatch(pq, N20, SHA, { by: "x", id: "pp", now: now(), parts: P2, ends: ENDS });
+  pq = store(A.complete(store(po.audit), { batch: "pp", results: po.batch.measures.map((m) => ({ measure: m, parts: [{ part: "P1", status: "ok" }, { part: "P2", status: m === "2" ? "error" : "ok", ...(m === "2" ? { note: "x" } : {}) }] })), corrections: new Set(), sha: SHA, now: now(), by: "x", numbers: N20, parts: P2 }).audit);
+  check(A.openBatch(pq, N20, SHA, { by: "x", id: "pq", now: now(), parts: P2, ends: ENDS }).batch.measures[0] === "5", "a partial bar (2) doesn't come back before the bars not seen");
+  const only = A.load({ v: 2, checks: Object.fromEntries(N20.filter((m) => m !== "2").map((m) => [m, { st: "ok", sha: SHA, at: "x", parts: { P1: { st: "ok", at: "x" }, P2: { st: "ok", at: "x" } } }])), batch: null, done: [], cursor: "20" }, SHA);
+  only.checks["2"] = pq.checks["2"];
+  check(A.openBatch(only, N20, SHA, { by: "x", id: "pr", now: now(), parts: P2, ends: ENDS }).batch.measures.join() === "2", "…it comes back once everything else is reviewed");
 }
 
 console.log(fails ? `${fails} FAILED` : "all ok");

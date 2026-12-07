@@ -216,3 +216,15 @@ The owner: every time the connector was activated, the assistant spent a long ti
 ## 2026-12-07.4: notation and part-by-part audits
 
 Corrections must be right as notation, not only as sound (the AI decides `<accidental>` for every pitch it changes, from the key and the bar's earlier accidentals; Resonate never adds or removes a sign). Audits record each part of a bar (ok / corrected / unsure / error / not_reviewed); the bar is ok / corrected only when every part is, else partial and still to review; a correction is never a check; older bar-level checks on multi-part songs read as recheck. In the catalog and guide (live) and the server instructions (after a refresh). Function version 18, read back byte-identical. tools/auditcases.mjs, tools/mcpcatalog.mjs.
+
+## 2026-12-07.5: whole-song audits run to the end
+
+The owner: ChatGPT stopped a whole-song audit after a few bars although answers said `complete: false` — "a batch is a unit of work, not a unit of task completion". Now (audit.ts, resonate.ts):
+- **Scope:** an audit covers the whole song unless `audit_batch {from_measure, to_measure}` names bars (`whole_song: true` resets). `progress.scope`, and "complete" is over the scope.
+- **A `task` block in every audit answer** (`audit`, `audit_batch`, `audit_complete`, `correct_bar` in an audit): `complete`, bars reviewed / left, and an instruction — not finished: go on now, without asking whether to continue; a bar you can't settle → unsure with a note, move on; stop only for a real limitation, and then say exactly what stopped you and where the audit stands. Complete: confirm with `read_resonate audit`, then report.
+- **The next batch inline:** `audit_complete` opens the next batch and returns it (`next_batch` + its pictures and compact notes) — no answer between two batches reads as an end, and one round trip less a batch. `next: false` / `pictures: false` to opt out.
+- **Moving forward:** a cursor (the last bar recorded) — the next batch starts after it; bars left not_reviewed come round again on the next pass, partial bars only once nothing unseen is left (a hard bar never blocks the rest). `from_measure` alone still jumps there (partial bars included).
+- **Batches follow the print's lines:** with no `size`, a batch ends at a line end (from the file's `<print new-system|new-page>`) once it holds ≥ 3 bars, at most 6 — whole pictures, none sent twice.
+- **Less XML:** the compact bars drop `<print>` and the bar's `width` too and put one element on a line (a romance bar: 533 → 246 characters); `correct_bar` puts the `<print>` and width back from the bar as it was (`withLayout`).
+- Instructions, `audit_guide` (THE TASK, steps 5–7, stopping early), `audit_batch` / `audit_complete` / `audit` texts. The server instructions reach a connector only after a refresh; answers and get_capabilities are live. get_capabilities' `changes` now lists the last 3 (size).
+- Tests: tools/auditcases.mjs 17 (line ends, the task block, a skipped bar not holding the audit back, a size asked, a long line, to the end, a scope, partial bars at the end), tools/mcpcatalog.mjs.

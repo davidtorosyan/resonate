@@ -14,6 +14,14 @@
 // which stays to review (only the parts left need naming next time). A measure-level status alone is
 // refused there; a correction never stands in for a check, of its part or of the bar.
 //
+// Whole-song audits run to the end (2026-12-07.5; the owner: ChatGPT stopped after a few bars though
+// the answer said complete: false). A batch is a unit of work, not of the task: the audit keeps its
+// requested scope (the whole song unless bars were named), a cursor (the next bar after the last batch,
+// so a hard bar never comes back ahead of the bars not yet seen — partial bars wait for the end pass),
+// batches cut at the print's line ends (whole pictures, none sent twice), and every answer carries a
+// `task` block: done or not over the scope, and what to do now. audit_complete hands the next batch back
+// in the same answer.
+//
 // Pure — no imports, no I/O (resonate.ts does the reading and writing): node tests it (tools/auditcases.mjs).
 
 type Json = Record<string, unknown>;
@@ -24,7 +32,8 @@ export type Check = { st: Status | "partial"; sha: string | null; at: string; by
 export type Batch = { id: string; measures: string[]; sha: string | null; opened: string; by: string; corrected: string[]; correctedParts?: string[] };
 export type PartRef = { id: string; name: string };
 export type Done = { id: string; at: string; result: Json };
-export type Audit = { v: 2; checks: Record<string, Check>; batch: Batch | null; done: Done[]; at?: string };
+export type Scope = { from: string; to: string };
+export type Audit = { v: 2; checks: Record<string, Check>; batch: Batch | null; done: Done[]; at?: string; scope?: Scope | null; cursor?: string | null };
 export type Result = { measure: string; status: string; part?: string; note?: string };
 
 export const SIZE = 4, SIZE_MAX = 8, DONE_KEEP = 8;
@@ -38,7 +47,10 @@ export function load(d: unknown, sha: string | null): Audit {
   if (o.v === 2) {
     const checks = o.checks && typeof o.checks === "object" ? { ...(o.checks as Record<string, Check>) } : {};
     const batch = o.batch && typeof o.batch === "object" ? o.batch as Batch : null;
-    return { v: 2, checks, batch, done: Array.isArray(o.done) ? o.done as Done[] : [], at: o.at as string | undefined };
+    const sc = o.scope as Scope | null | undefined;
+    return { v: 2, checks, batch, done: Array.isArray(o.done) ? o.done as Done[] : [], at: o.at as string | undefined,
+      scope: sc && typeof sc.from === "string" && typeof sc.to === "string" ? { from: sc.from, to: sc.to } : null,
+      cursor: typeof o.cursor === "string" ? o.cursor : null };
   }
   const checks: Record<string, Check> = {};
   const at = typeof o.at === "string" ? o.at : new Date(0).toISOString();
@@ -99,7 +111,29 @@ export function runs(numbers: string[], keep: (m: string) => boolean, cap = 40):
   return out.slice(0, cap);
 }
 
-export function progress(a: Audit, numbers: string[], sha: string | null, parts?: PartRef[] | null) {
+// The bars the audit covers: its scope (bars the user named), else the whole song.
+export function inScope(a: Audit, numbers: string[]): string[] {
+  if (!a.scope) return numbers;
+  const i = numbers.indexOf(a.scope.from), j = numbers.indexOf(a.scope.to, Math.max(0, i));
+  return i < 0 || j < 0 ? numbers : numbers.slice(i, j + 1);
+}
+export function scopeLabel(a: Audit, numbers: string[]): string {
+  const ns = inScope(a, numbers);
+  return a.scope && ns !== numbers ? `bars ${ns[0]}–${ns[ns.length - 1]}` : `the whole song (bars ${numbers[0]}–${numbers[numbers.length - 1]})`;
+}
+// Set the scope: bars from–to, or the whole song (null). → the audit, or an error.
+export function setScope(a: Audit, numbers: string[], from: string | null, to: string | null): Audit | { error: string } {
+  if (from == null && to == null) return { ...a, scope: null };
+  const f = from ?? numbers[0], t = to ?? numbers[numbers.length - 1];
+  let i = numbers.indexOf(f), j = numbers.indexOf(t);
+  if (i < 0) return { error: `No measure numbered “${f}”.` };
+  if (j < 0) return { error: `No measure numbered “${t}”.` };
+  if (j < i) [i, j] = [j, i];
+  return i === 0 && j === numbers.length - 1 ? { ...a, scope: null, cursor: null } : { ...a, scope: { from: numbers[i], to: numbers[j] }, cursor: null };
+}
+
+export function progress(a: Audit, all: string[], sha: string | null, parts?: PartRef[] | null) {
+  const numbers = inScope(a, all);
   const by: Record<BarState, string[]> = { ok: [], corrected: [], unsure: [], partial: [], recheck: [], not_reviewed: [] };
   for (const m of numbers) by[stateOf(a, m, sha, parts)].push(m);
   const left = by.recheck.length + by.not_reviewed.length + by.partial.length;
@@ -117,31 +151,57 @@ export function progress(a: Audit, numbers: string[], sha: string | null, parts?
     ...(by.partial.length ? { partial_bars: by.partial.slice(0, 40).map((m) => ({ measure: m, parts_left: partsLeft(a, m, parts!) })) } : {}),
     ...(by.recheck.length ? { recheck_bars: runs(numbers, (m) => stateOf(a, m, sha, parts) === "recheck") } : {}),
     ...(multi ? { parts: parts!.map((p) => ({ id: p.id, name: p.name })), rule: "A bar counts as reviewed only when every part (each with all its staves and voices) is ok, corrected or unsure." } : {}),
+    scope: scopeLabel(a, all),
     complete: left === 0,
   };
 }
 
-// The next bars to review, in song order: recheck and not-reviewed ones, from `from` on (wrapping).
-export function nextBars(a: Audit, numbers: string[], sha: string | null, size = SIZE, from?: string, parts?: PartRef[] | null): string[] {
-  const n = Math.max(1, Math.min(SIZE_MAX, Math.round(size) || SIZE));
-  let i0 = from != null ? numbers.indexOf(String(from)) : 0;
-  if (i0 < 0) i0 = 0;
-  const order = [...numbers.slice(i0), ...numbers.slice(0, i0)];
-  const out: string[] = [];
-  for (const m of order) {
-    if (reviewed(stateOf(a, m, sha, parts))) { if (out.length) break; continue; } // (one stretch of the song: pictures of one or two lines)
-    out.push(m);
-    if (out.length >= n) break;
+// The task, for every audit answer: where it stands over its whole scope and what to do now — so a batch
+// answer is never read as the end of the job.
+export function task(a: Audit, all: string[], sha: string | null, parts?: PartRef[] | null): Json {
+  const pr = progress(a, all, sha, parts);
+  const left = pr.bars - pr.reviewed;
+  if (pr.complete) {
+    return { scope: pr.scope, reviewed: `${pr.reviewed} of ${pr.bars} bars`, complete: true,
+      instruction: "The audit's scope is reviewed. Confirm with read_resonate audit (complete: true), then tell the user what you corrected and the bars left unsure — that ends the task." };
   }
-  return out;
+  return { scope: pr.scope, reviewed: `${pr.reviewed} of ${pr.bars} bars`, left: left, complete: false,
+    instruction: `NOT finished: ${left} bar${left === 1 ? "" : "s"} still to review. The task is the whole scope, not this batch: go on now with next_action, batch after batch, without stopping or asking the user whether to continue — a progress line to the user is fine, then carry on. A bar you can't settle: record it unsure (or error) with a note and move on; it never holds up the rest. Stop before complete: true only if something prevents you (a tool error that persists, a limit of your own); then tell the user exactly what stopped you, the bars done and the bars left.` };
+}
+
+// The next bars to review, in song order within the scope: from `from` (the bars asked for), else after
+// the cursor (the last batch's last bar), wrapping. Bars never reviewed (or to recheck) come first; bars
+// partly reviewed only once none of those is left — a hard bar never blocks the rest. One stretch of the
+// song a batch. With `ends` (bars that end a printed line) and no size asked, a batch ends at a line end
+// once it has ≥ 3 bars (≤ 6): its pictures are whole lines, none sent again with the next batch.
+export function nextBars(a: Audit, all: string[], sha: string | null, size?: number, from?: string, parts?: PartRef[] | null, ends?: Set<string> | null): string[] {
+  const numbers = inScope(a, all);
+  const asked = size != null && Number.isFinite(Number(size));
+  const n = Math.max(1, Math.min(SIZE_MAX, asked ? Math.round(Number(size)) || SIZE : ends?.size ? 6 : SIZE));
+  let i0 = 0;
+  if (from != null) i0 = Math.max(0, numbers.indexOf(String(from)));
+  else if (a.cursor) { const k = numbers.indexOf(a.cursor); i0 = k < 0 ? 0 : (k + 1) % numbers.length; }
+  const order = [...numbers.slice(i0), ...numbers.slice(0, i0)];
+  const pick = (want: (st: BarState) => boolean) => {
+    const out: string[] = [];
+    for (const m of order) {
+      if (!want(stateOf(a, m, sha, parts))) { if (out.length) break; continue; }
+      out.push(m);
+      if (out.length >= n) break;
+      if (!asked && ends?.has(m) && out.length >= 3) break;
+    }
+    return out;
+  };
+  const fresh = pick((st) => st === "not_reviewed" || st === "recheck" || (from != null && st === "partial"));
+  return fresh.length ? fresh : pick((st) => st === "partial");
 }
 
 // Open a batch — or hand back the one already open (to whichever assistant asks: an audit resumes).
 // → { audit, batch, resumed } | { error }
-export function openBatch(a: Audit, numbers: string[], sha: string | null, o: { size?: number; from?: string; by: string; id: string; now: string; parts?: PartRef[] | null }) {
+export function openBatch(a: Audit, numbers: string[], sha: string | null, o: { size?: number; from?: string; by: string; id: string; now: string; parts?: PartRef[] | null; ends?: Set<string> | null }) {
   if (a.batch) return { audit: a, batch: a.batch, resumed: true };
   if (o.from != null && !numbers.includes(String(o.from))) return { error: `No measure numbered “${o.from}”.` };
-  const measures = nextBars(a, numbers, sha, o.size ?? SIZE, o.from, o.parts);
+  const measures = nextBars(a, numbers, sha, o.size, o.from, o.parts, o.ends);
   if (!measures.length) return { audit: a, batch: null, resumed: false };
   const batch: Batch = { id: o.id, measures, sha, opened: o.now, by: o.by, corrected: [], correctedParts: [] };
   return { audit: { ...a, batch, at: o.now }, batch, resumed: false };
@@ -246,7 +306,8 @@ export function complete(a: Audit, o: { batch: string; results: unknown; abandon
   const unnamed = b.corrected.filter((m) => !seen.has(m));
   const skipped = b.measures.filter((m) => !recorded.some((x) => x.measure === m && x.status !== "partial"));
   const stale = (b.sha ?? null) !== (o.sha ?? null);
-  const after: Audit = { ...a, checks, batch: null, at: o.now };
+  const after: Audit = { ...a, checks, batch: null, at: o.now, cursor: [...b.measures].reverse().find((m) => recorded.some((x) => x.measure === m)) ?? a.cursor ?? null };
+  // (the cursor: the last bar recorded — the audit moves on from there; bars left not_reviewed come back on the next pass)
   const pr = progress(after, o.numbers, o.sha, parts);
   const result: Json = {
     batch: b.id, recorded: recorded.length,
@@ -263,7 +324,7 @@ export function complete(a: Audit, o: { batch: string; results: unknown; abandon
 }
 
 // What to do next, as the exact call. `song` is the song's id.
-export function nextCall(a: Audit, song: string, numbers: string[], sha: string | null, size = SIZE, parts?: PartRef[] | null): Json {
+export function nextCall(a: Audit, song: string, numbers: string[], sha: string | null, size?: number, parts?: PartRef[] | null, ends?: Set<string> | null): Json {
   if (a.batch) {
     const b = a.batch, multi = !!parts && parts.length > 1;
     const entry = (m: string) => {
@@ -273,12 +334,12 @@ export function nextCall(a: Audit, song: string, numbers: string[], sha: string 
       return `{measure: "${m}", parts: [${left.map((p) => `{part: "${p.id}", status: "…"}`).join(", ")}]}`;
     };
     return { audit_pending: true, active_batch: { id: b.id, measures: b.measures, corrected: b.corrected, ...(b.correctedParts?.length ? { corrected_parts: b.correctedParts } : {}) },
-      next_action: `When every part of every bar of batch ${b.id} is checked against the print: control_resonate audit_complete {song: "${song}", batch: "${b.id}", results: [${b.measures.map(entry).join(", ")}]} — ${multi
+      next_action: `Now finish batch ${b.id}: when every part of every bar of batch ${b.id} is checked against the print: control_resonate audit_complete {song: "${song}", batch: "${b.id}", results: [${b.measures.map(entry).join(", ")}]} — ${multi
         ? `each part's status (covering all its staves and voices): ok = matches the print in sound and notation | corrected = you corrected it and it now matches in full | unsure (note) | error (note: still wrong, not fixed) | not_reviewed. A bar is ok / corrected only when every part is; else it stays to review.`
         : "status per bar ok | corrected | unsure (with part and note) | not_reviewed."}` };
   }
-  const next = nextBars(a, numbers, sha, size, undefined, parts);
+  const next = nextBars(a, numbers, sha, size, undefined, parts, ends);
   return next.length
-    ? { audit_pending: false, next_action: `read_resonate audit_batch {song: "${song}"} — the next bars: ${next.join(", ")}.` }
-    : { audit_pending: false, next_action: "Every bar is reviewed: tell the user what you corrected and the bars left unsure." };
+    ? { audit_pending: false, next_action: `Now: read_resonate audit_batch {song: "${song}"} — the next bars: ${next.join(", ")}.` }
+    : { audit_pending: false, next_action: `The scope is reviewed: read_resonate audit {song: "${song}"} to confirm, then tell the user what you corrected and the bars left unsure.` };
 }
