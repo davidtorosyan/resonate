@@ -9,7 +9,7 @@
 // Rules: never remove or rename an entry or a parameter (old chats and old snapshots still send
 // them); add, then bump VERSION and add a line to CHANGES. No imports: node can test this file.
 
-export const VERSION = "2026-12-07";
+export const VERSION = "2026-12-07.2";
 export const CHANGES: { version: string; note: string }[] = [
   { version: "2026-11-20", note: "get_capabilities and read_resonate; control_resonate takes any action listed by get_capabilities, its parameters as fields or inside args." },
   { version: "2026-11-21", note: "The device switch is the AI button at the top of Resonate (it was 📡 Remote), shown once an assistant has connected; answers and the playbook name it." },
@@ -17,6 +17,7 @@ export const CHANGES: { version: string; note: string }[] = [
   { version: "2026-11-23", note: "read_resonate fingering {song, from_measure?, to_measure?, hand?}: Resonate's suggested piano fingering, bars as text — hand and finger per note, hand positions, notes moved to the other hand, keys out of reach. get_score_view's highlight text has the fingers too, once worked out." },
   { version: "2026-12-05", note: "Corrections: control_resonate correct_bar / remove_correction / clear_corrections keep corrected bars beside a song (never in its file; no device needed), read_resonate corrections lists them (stale = the song changed since), read_resonate audit_guide says how to audit a song against its PDF." },
   { version: "2026-12-07", note: "The vocal-coaching playbook is gone: start_vocal_coaching and read_resonate coaching removed, answers no longer end with a reminder." },
+  { version: "2026-12-07.2", note: "Auditing with no device open: read_resonate bars {song, from_measure, to_measure} gives the original PDF's lines holding those bars as pictures plus their notes (corrections applied); read_resonate audit {song} and control_resonate audit_mark / audit_reset keep an audit's progress so it resumes where it left off; audit_guide rewritten around them." },
 ];
 
 export type Param = {
@@ -65,6 +66,9 @@ export const ACTIONS = {
   remove_correction: { about: "Undo a correction: the bar as converted again.", score: true, server: true,
     params: { song: { ...song, required: true }, measure: { ...bar, required: true }, part: { type: "string" } } },
   clear_corrections: { about: "Remove every correction of a song.", score: true, server: true, params: { song: { ...song, required: true } } },
+  audit_mark: { about: "Record an audit's progress: bars from_measure–to_measure looked at against the PDF (status ok: fine or corrected) or left unsure (with a note). read_resonate audit then resumes after them.", score: true, server: true,
+    params: { song: { ...song, required: true }, from_measure: { ...bar, required: true }, to_measure: bar, status: { type: "string", values: ["ok", "unsure"], about: "default ok" }, part: { type: "string", about: "for unsure: the part it concerns" }, note: { type: "string", about: "for unsure: what you couldn't tell" } } },
+  audit_reset: { about: "Forget an audit's progress on a song (start over; corrections stay).", score: true, server: true, params: { song: { ...song, required: true } } },
 } satisfies Record<string, Entry>;
 
 export const QUERIES = {
@@ -82,7 +86,9 @@ export const QUERIES = {
   fingering: { score: true, about: "Resonate's suggested piano fingering for a song: hand and finger per note, hand positions, notes moved to the other hand — bars as text.",
     params: { song: { ...song, required: true }, from_measure: bar, to_measure: bar, hand: { type: "string", values: ["rh", "lh"], about: "one hand only (rh = right, lh = left)" } } },
   corrections: { score: true, about: "A song's corrected bars (correct_bar): part, measure, why, when — stale ones were corrected on a version of the song that has changed since (converted again): check them against the PDF again.", params: { song: { ...song, required: true } } },
-  audit_guide: { score: true, about: "How to audit a song (or the highlighted bars) against its PDF and correct what's misread." },
+  audit_guide: { score: true, about: "How to audit a song (or some bars) against its PDF and correct what's misread — read it first when the user asks to fix up or check a song." },
+  audit: { score: true, about: "An audit's progress on a song: bars checked, left, the next bar, corrected and unsure ones.", params: { song: { ...song, required: true } } },
+  bars: { score: true, about: "Pictures of the original PDF's lines holding some bars (at most 8), with those bars' MusicXML as Resonate reads them now — no device needed.", params: { song: { ...song, required: true }, from_measure: bar, to_measure: bar } },
   capabilities: { tool: "get_capabilities", about: "This list." },
 } satisfies Record<string, Entry>;
 
