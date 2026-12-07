@@ -25,7 +25,7 @@ import {
   parseLyrics, lyricsText, partEvents, partText, totalOf, setLength, padParts, dropBar, syllableIndex, timeOf,
   spell, stepTo, posOf, pitchOfStep, durLetter, START_OCTAVE, placeEvent, eventAt, onsetOf,
   insertAt, removeRange, resize, isFill, fillersOf,
-} from "./composer.js?v=182";
+} from "./composer.js?v=183";
 const PN = ["voice", "rh", "lh"];
 const CLIP = "resonate.compose.clip";
 const HOLD_MS = 500;
@@ -154,6 +154,11 @@ select.chip { touch-action: manipulation; text-align: center; padding: 0 6px; }
 .se-float.bank { display: grid; grid-template-columns: repeat(5, 48px); gap: 6px; }
 .se-float.bank .bi { min-width: 48px; min-height: 52px; display: inline-flex; align-items: center; justify-content: center; touch-action: none; cursor: grab; padding: 0; }
 .se-float.bank .ni { width: 20px; height: 30px; }
+.se-float.chords { display: grid; grid-template-columns: repeat(4, 64px); gap: 6px; }
+.se-float.chords .ci { min-width: 64px; min-height: 52px; display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; padding: 0; touch-action: none; cursor: grab; }
+.se-float.chords .ci b { font: 600 17px Georgia, "Times New Roman", serif; line-height: 1.1; }
+.se-float.chords .ci small { font-size: 12px; color: rgba(232,232,240,0.7); }
+.se .chb svg { width: 22px; height: 26px; }
 .se .icb { padding: 0; width: 44px; display: inline-flex; align-items: center; justify-content: center; }
 .se .ic, .se-float .ic { width: 22px; height: 22px; flex: none; }
 .se-float.menu { display: flex; flex-direction: row; flex-wrap: nowrap; gap: 2px; padding: 6px; max-width: calc(100vw - 16px); overflow-x: auto; }
@@ -295,6 +300,13 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
       b.setAttribute("aria-label", E.restMode ? `${t} rest` : t);
     }
   }
+  // (v183) the key's triads: dragged onto a hand's staff, a chord (a quarter; its root where it's
+  // dropped); a tap: the selected notes of a hand become that chord
+  const chordB = btn("", "Chords of the key", () => toggle("chords"));
+  chordB.className = "icb chb";
+  chordB.innerHTML = '<svg viewBox="0 0 22 26" aria-hidden="true"><g fill="currentColor"><ellipse cx="9" cy="20" rx="4.6" ry="3.3" transform="rotate(-20 9 20)"/><ellipse cx="9" cy="13" rx="4.6" ry="3.3" transform="rotate(-20 9 13)"/><ellipse cx="9" cy="6" rx="4.6" ry="3.3" transform="rotate(-20 9 6)"/></g><path d="M13.2 4.5V22" stroke="currentColor" stroke-width="1.6"/></svg>';
+  chordB.setAttribute("aria-haspopup", "true");
+  const chordP = el("div", { className: "se-float chords" });
   const moreB = btn("⚙", "Song: name, tempo, time, key, bars, text", () => toggle("more"));
   moreB.className = "icb";
   moreB.innerHTML = IC.gear;
@@ -328,7 +340,7 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
   toolsB.innerHTML = IC.tools;
   toolsB.setAttribute("aria-haspopup", "true");
   const toolsP = el("div", { className: "se-float menu" }, [octUp, octDn, tieB]);
-  const row = el("div", { className: "row" }, [...selBits, el("span", { className: "sp" }), selB, bankB, toolsB, undoB, redoB, moreB, done]);
+  const row = el("div", { className: "row" }, [...selBits, el("span", { className: "sp" }), selB, bankB, chordB, toolsB, undoB, redoB, moreB, done]);
   root.append(row);
 
   // --- panels -----------------------------------------------------------------------------------
@@ -370,7 +382,7 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
   const textP = el("div", { className: "se-float panel textp" }, [tabs, ta, err, help]);
   // (the bank, the song and the text float over the music: the bar never changes height — v163)
   const clipP = el("div", { className: "se-float clipp", hidden: true });
-  const floats = el("div", { className: "se-floats" }, [bankP, selP, toolsP, moreP, textP, clipP]);
+  const floats = el("div", { className: "se-floats" }, [bankP, chordP, selP, toolsP, moreP, textP, clipP]);
   // the clip: its knob, what it holds (up to 6 icons and how many more), ✕
   function fillClip() {
     const c = clip(), evs = (c?.evs || []).filter((e) => !e.fill);
@@ -595,6 +607,59 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
         e.kind = "note"; e.notes = m.notes.map((n) => ({ ...n })); e.tie = m.tie;
         if (m.syl !== undefined && "_syl" in e) e._syl = m.syl;
         delete E.restMem[e._u];
+      }
+    });
+  }
+  // (v183) the key's triads: degree k's root letter, its notes from a staff position, its names
+  const ROMAN = ["I", "II", "III", "IV", "V", "VI", "VII"];
+  const ACCS = { "-2": "𝄫", "-1": "♭", 0: "", 1: "♯", 2: "𝄪" };
+  function triads() {
+    const f = src.fifths, major = src.mode !== "minor";
+    const t = ((((f * 4) % 7) + 7) % 7 + (major ? 0 : 5)) % 7;
+    const list = [];
+    const make = (k, raise) => {
+      const r = (t + k) % 7;
+      const notesAt = (pos) => [0, 2, 4].map((o) => {
+        const n = stepTo(pos + o, f);
+        // (harmonic minor's V: its third the raised 7th)
+        return raise && o === 2 ? pitchOfStep(n.step, n.alter + 1, n.octave) : n;
+      });
+      const ns = notesAt(28 + r), a = ns[1].midi - ns[0].midi, b = ns[2].midi - ns[0].midi;
+      const q = a === 4 && b === 7 ? "" : a === 3 && b === 7 ? "m" : a === 3 && b === 6 ? "°" : a === 4 && b === 8 ? "+" : "?";
+      const rn = q === "m" || q === "°" ? ROMAN[k].toLowerCase() : ROMAN[k];
+      list.push({ k, r, raise, roman: rn + (q === "°" ? "°" : q === "+" ? "+" : ""), name: ns[0].step + (ACCS[ns[0].alter] ?? "") + q, notesAt });
+    };
+    for (let k = 0; k < 7; k++) make(k, false);
+    if (!major) make(4, true);
+    return list;
+  }
+  // a triad's root on the letter's position nearest pos
+  const triadNear = (c, pos) => { let p = pos - ((((pos - c.r) % 7) + 7) % 7); if (pos - p > 3) p += 7; return c.notesAt(p); };
+  let chordKey = "";
+  function paintChords() {
+    const key = `${src.fifths}:${src.mode}`;
+    if (key === chordKey) return;
+    chordKey = key;
+    chordP.replaceChildren(...triads().map((c, i) => {
+      const b = btn("", `${c.roman} · ${c.name}`);
+      b.className = "ci";
+      b.dataset.c = i;
+      b.innerHTML = `<b>${c.roman}</b><small>${c.name}</small>`;
+      return b;
+    }));
+  }
+  function setChord(c) {
+    if (!E.sel || (E.sel.part !== "rh" && E.sel.part !== "lh")) return;
+    const { part, i, j } = E.sel, evs = evsOf(part);
+    const objs = [];
+    for (let k = i; k <= j; k++) if (!isFill(evs[k]) || i === j) objs.push(k);
+    if (!objs.length) return;
+    const base = refPos();
+    apply((P) => {
+      for (const k of objs) {
+        const e = P[part][k], pos = e.kind === "note" ? Math.min(...e.notes.map(posOf)) : base;
+        delete e.fill;
+        e.kind = "note"; e.notes = triadNear(c, pos);
       }
     });
   }
@@ -880,7 +945,7 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
       if (!evs.length) return false;
       D = { kind: "paste", group: evs, d: evs[0].dur, rest: evs[0].kind === "rest", off: { x: 0, y: touch ? -64 : -10 }, geo, touch };
     } else {
-      D = { kind: "bank", d: spec.d, rest: !!spec.rest, off: { x: 0, y: touch ? -64 : -10 }, geo, touch };
+      D = { kind: "bank", d: spec.d, rest: !!spec.rest, chord: spec.chord || null, off: { x: 0, y: touch ? -64 : -10 }, geo, touch };
     }
     paddle.hidden = true;
     word.hidden = true;
@@ -1000,9 +1065,10 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
     const t = slotAt(part, B.bar, raw, g, 0, 0.25);
     const [lo, hi] = RANGE[part] || RANGE_ALL;
     const pos = Math.max(posOf(spell(lo)), Math.min(posOf(spell(hi)), posAt(S, py)));
-    const notes = D.rest ? null : [stepTo(pos, src.fifths)];
+    if (D.chord && part === "voice") return { px, py }; // (a chord goes in a hand)
+    const notes = D.rest ? null : D.chord ? triadNear(D.chord, pos) : [stepTo(pos, src.fifths)];
     return {
-      px, py, S, B, part, t, pos, notes, d, rest: D.rest, sig: `b${part}${t}${notes ? nameOf(notes[0]) : "r"}`,
+      px, py, S, B, part, t, pos: D.chord ? posOf(notes[0]) : pos, notes, d, rest: D.rest, chord: D.chord, sig: `b${part}${t}${notes ? notes.map(nameOf).join("") : "r"}`,
       op: (P) => {
         const ev = notes ? { kind: "note", notes: notes.map((n) => ({ ...n })), dur: d, tie: false, ...(part === "voice" ? { _syl: null } : {}) } : { kind: "rest", notes: [], dur: d, tie: false };
         ev._u = "hot";
@@ -1018,7 +1084,7 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
   const MAG = 0.6, MAG_OUT = 0.95;
   function mergeAt(px, py) {
     if (D.kind !== "bank" && D.kind !== "move") return null;
-    if (D.kind === "bank" && D.rest) return null;
+    if (D.kind === "bank" && (D.rest || D.chord)) return null;
     if (D.kind === "move" && (!D.ref || D.i !== D.j)) return null;
     const S = staffAt(D.geo, px, py, D.kind === "move" ? D.part : null);
     if (!S || (S.part !== "rh" && S.part !== "lh")) return null;
@@ -1225,6 +1291,7 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
       const g = svg("g", { class: "float", transform: `translate(${P.px - 10} ${P.py - 22})` });
       g.innerHTML = (D.rest ? restIcon(D.d) : noteIcon(D.d)).replace('class="ni"', 'width="20" height="28"');
       kids.push(g);
+      if (D.chord) { const lab = svg("text", { x: P.px + 14, y: P.py - 8, class: "lab" }); lab.textContent = D.chord.roman; kids.push(lab); }
       dim(null);
       ov.replaceChildren(...kids);
       return;
@@ -1241,7 +1308,7 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
     if (!P.rest && P.notes) {
       const x = xAt(B, P.t), top = Math.min(...P.notes.map((n) => yAt(S, posOf(n))));
       const lab = svg("text", { x, y: Math.min(top - sp * 1.2, S.top - sp * 1.3), class: "lab" });
-      lab.textContent = (P.merge ? "⊕ " : "") + P.notes.map(nameOf).join(" ");
+      lab.textContent = P.chord ? `${P.chord.roman} ${P.chord.name}` : (P.merge ? "⊕ " : "") + P.notes.map(nameOf).join(" ");
       kids.push(lab);
     }
     ov.replaceChildren(...kids);
@@ -1304,6 +1371,32 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
     bankP.addEventListener("pointerup", up);
     bankP.addEventListener("pointercancel", up);
     bankP.addEventListener("click", (e) => e.preventDefault());
+  }
+  // the chords: drag one out (a quarter); a tap: the selected notes of a hand become it
+  {
+    let g = null;
+    chordP.addEventListener("pointerdown", (e) => {
+      const b = e.target.closest(".ci");
+      if (!b) return;
+      e.preventDefault();
+      try { b.setPointerCapture(e.pointerId); } catch {}
+      g = { id: e.pointerId, x: e.clientX, y: e.clientY, c: triads()[Number(b.dataset.c)], on: false };
+    });
+    chordP.addEventListener("pointermove", (e) => {
+      if (!g || e.pointerId !== g.id) return;
+      if (!g.on && Math.hypot(e.clientX - g.x, e.clientY - g.y) > 6) g.on = startDrag({ kind: "bank", d: 24, chord: g.c }, e.clientX, e.clientY, e.pointerType !== "mouse");
+      if (g.on) moveDrag(e.clientX, e.clientY);
+    });
+    const up = (e) => {
+      if (!g || e.pointerId !== g.id) return;
+      const was = g;
+      g = null;
+      if (was.on) { endDrag(e.type === "pointerup"); return; }
+      if (e.type === "pointerup" && was.c) setChord(was.c);
+    };
+    chordP.addEventListener("pointerup", up);
+    chordP.addEventListener("pointercancel", up);
+    chordP.addEventListener("click", (e) => e.preventDefault());
   }
   // the clip: dragged onto the music (from anywhere on it but its ✕); let go there, it's put in
   {
@@ -1376,6 +1469,9 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
     }
     bankP.hidden = E.panel !== "bank";
     bankB.setAttribute("aria-expanded", String(E.panel === "bank"));
+    chordP.hidden = E.panel !== "chords";
+    chordB.setAttribute("aria-expanded", String(E.panel === "chords"));
+    if (E.panel === "chords") paintChords();
     moreB.setAttribute("aria-expanded", String(E.panel === "more"));
     const obj = on && evsOf(E.sel.part).slice(E.sel.i, E.sel.j + 1).some((x) => !isFill(x));
     if (!D) { bin.hidden = !obj; if (obj) { bin.dataset.idle = ""; placeBin(); } else delete bin.dataset.idle; }
