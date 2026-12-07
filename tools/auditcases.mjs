@@ -152,5 +152,58 @@ check(/Every bar is reviewed/.test(A.nextCall(z, "song", NUM, SHA).next_action),
 // 15 The done list stays small.
 check(z.done.length <= A.DONE_KEEP, `completed batches kept: ${z.done.length} ≤ ${A.DONE_KEEP}`);
 
+// 16 Part by part (2026-12-07.4: bar 48 called corrected after its lyrics were fixed, the piano's right hand
+// missing and its left hand wrong). A song of three parts.
+{
+  const PARTS = [{ id: "P1", name: "Voice" }, { id: "P2", name: "Piano" }, { id: "P3", name: "Bass" }];
+  const opn = (q, id, o = {}) => A.openBatch(q, NUM, SHA, { by: "x", id, now: now(), size: o.size ?? 2, from: o.from, parts: PARTS });
+  const fin = (q, id, results, corr = []) => A.complete(q, { batch: id, results, corrections: new Set(corr), sha: SHA, now: now(), by: "x", numbers: NUM, parts: PARTS });
+  let q = A.load(null, SHA);
+  let ob = opn(q, "p1");
+  check(ob.batch.measures.join() === "1,2", "parts: a batch of 1–2");
+  q = store(A.noteCorrection(store(ob.audit), "1", now(), "P1").audit);
+  check(q.batch.correctedParts.join() === "1|P1", "a correction notes its part on the batch");
+  let nca = A.nextCall(q, "song", NUM, SHA, 4, PARTS).next_action;
+  check(/parts: \[\{part: "P1", status: "…"\}, \{part: "P2"/.test(nca) && !/status: "ok"/.test(nca), "next_action asks a status per part, prefilling none as ok");
+  let rr = fin(q, "p1", [{ measure: "1", status: "corrected" }], ["1", "1|P1"]);
+  check(rr.error && /give parts/.test(rr.error) && /P2 “Piano”/.test(rr.error), "a bar-level status on a song of several parts is refused");
+  rr = fin(q, "p1", [{ measure: "1", status: "corrected", parts: [{ part: "Voice", status: "corrected" }] }], ["1", "1|P1"]);
+  check(rr.error && /parts make it “partial”/.test(rr.error), "corrected with one part named: refused as partial, not corrected");
+  rr = fin(q, "p1", [{ measure: "1", parts: [{ part: "P1", status: "ok" }] }], ["1", "1|P1"]);
+  check(rr.error && /corrected it in this batch/.test(rr.error), "a part corrected in this batch can't be called ok");
+  rr = fin(q, "p1", [{ measure: "1", parts: [{ part: "P2", status: "error" }] }], ["1", "1|P1"]);
+  check(rr.error && /needs a note/.test(rr.error), "error needs a note");
+  rr = fin(q, "p1", [{ measure: "2", parts: [{ part: "P2", status: "corrected" }] }], ["1", "1|P1"]);
+  check(rr.error && /no correction of this part/.test(rr.error), "corrected needs a correction of that part");
+  // the bar-48 case done right: the lyrics fixed, the right hand missing, the left hand not looked at
+  rr = fin(q, "p1", [{ measure: "1", parts: [{ part: "P1", status: "corrected" }, { part: "P2", status: "error", note: "right hand missing" }] }, { measure: "2", status: "not_reviewed" }], ["1", "1|P1"]);
+  check(!rr.error && rr.result.partial?.[0]?.measure === "1" && rr.result.still_to_review.join() === "1,2", "partly corrected: recorded as partial, still to review");
+  q = store(rr.audit);
+  check(A.stateOf(q, "1", SHA, PARTS) === "partial" && A.stateOf(q, "1", SHA) !== "ok", "bar 1 reads partial");
+  let pp = A.progress(q, NUM, SHA, PARTS);
+  check(pp.reviewed === 0 && pp.partial === 1 && pp.corrected === 0 && pp.partial_bars[0].parts_left.map((x) => `${x.part}:${x.left}`).join() === "P2:error,P3:not_reviewed", "progress: partial, P2 error and P3 left; not counted as corrected");
+  // the next batch takes bar 1 again; only its parts left need naming
+  ob = opn(q, "p2");
+  check(ob.batch.measures.join() === "1,2", "the partial bar comes up again");
+  q = store(ob.audit);
+  nca = A.nextCall(q, "song", NUM, SHA, 4, PARTS).next_action;
+  check(/measure: "1", parts: \[\{part: "P2", status: "…"\}, \{part: "P3", status: "…"\}\]/.test(nca), "next_action names only the parts left of bar 1");
+  q = store(A.noteCorrection(q, "1", now(), "P2").audit);
+  rr = fin(q, "p2", [{ measure: "1", parts: [{ part: "P2", status: "corrected" }, { part: "P3", status: "ok" }] }, { measure: "2", parts: PARTS.map((p) => ({ part: p.id, status: "ok" })) }], ["1", "1|P1", "1|P2"]);
+  check(!rr.error && A.stateOf(rr.audit, "1", SHA, PARTS) === "corrected" && A.stateOf(rr.audit, "2", SHA, PARTS) === "ok", "every part done: bar 1 corrected, bar 2 ok");
+  q = store(rr.audit);
+  // a later correction of one part undoes that part's check only
+  const ec = A.noteCorrection(q, "2", now(), "P3");
+  check(A.stateOf(ec.audit, "2", SHA, PARTS) === "partial" && A.partsLeft(ec.audit, "2", PARTS).map((x) => `${x.part}:${x.left}`).join() === "P3:edited since", "a part edited outside an audit: the bar is partial, that part to recheck");
+  // a bar-level check from before (no parts) reads recheck on a song of several parts
+  const old = A.load({ v: 2, checks: { "5": { st: "corrected", sha: SHA, at: "x" } }, batch: null, done: [] }, SHA);
+  check(A.stateOf(old, "5", SHA, PARTS) === "recheck" && A.stateOf(old, "5", SHA, [PARTS[0]]) === "corrected", "an older bar-level check: recheck with several parts, kept with one");
+  // one part: a bar-level status is that part's
+  q = A.load(null, SHA);
+  ob = A.openBatch(q, NUM, SHA, { by: "x", id: "s1", now: now(), size: 1, parts: [PARTS[0]] });
+  rr = A.complete(store(ob.audit), { batch: "s1", results: [{ measure: "1", status: "ok" }], corrections: new Set(), sha: SHA, now: now(), by: "x", numbers: NUM, parts: [PARTS[0]] });
+  check(!rr.error && A.stateOf(rr.audit, "1", SHA, [PARTS[0]]) === "ok", "one part: a bar-level ok is recorded");
+}
+
 console.log(fails ? `${fails} FAILED` : "all ok");
 process.exit(fails ? 1 : 0);

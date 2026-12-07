@@ -212,3 +212,7 @@ The owner: every time the connector was activated, the assistant spent a long ti
 ## 2026-12-07.3: audits in batches
 
 `read_resonate audit_batch` / `control_resonate audit_complete` (supabase/functions/mcp/audit.ts): only bars named in audit_complete count as reviewed; a batch left open is handed back to whichever assistant asks next; checks tied to the file's sha; answers carry `audit_pending` / `active_batch` / `next_action`; a new parameter type `list`. Descriptions say it in the catalog (live) and the instructions (after a refresh). Function version 17, read back byte-identical. tools/auditcases.mjs.
+
+## 2026-12-07.4: notation and part-by-part audits
+
+Corrections must be right as notation, not only as sound (the AI decides `<accidental>` for every pitch it changes, from the key and the bar's earlier accidentals; Resonate never adds or removes a sign). Audits record each part of a bar (ok / corrected / unsure / error / not_reviewed); the bar is ok / corrected only when every part is, else partial and still to review; a correction is never a check; older bar-level checks on multi-part songs read as recheck. In the catalog and guide (live) and the server instructions (after a refresh). Function version 18, read back byte-identical. tools/auditcases.mjs, tools/mcpcatalog.mjs.
