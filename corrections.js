@@ -10,7 +10,7 @@
 // (`resonate.corr.off` = { songId: 1 }: the song as converted). Signed out / sync off: none.
 
 // (assist.js and space.js only when the cloud is asked: the pure part runs in node — tools/corrcases.mjs)
-const cloud = () => Promise.all([import("./assist.js?v=188"), import("./space.js?v=188")]).then(([a, s]) => ({ ready: a.ready, activeSpace: s.activeSpace }));
+const cloud = () => Promise.all([import("./assist.js?v=189"), import("./space.js?v=189")]).then(([a, s]) => ({ ready: a.ready, activeSpace: s.activeSpace }));
 
 const KEY = "resonate.corr";      // { songId: { items, at } } — this space's, as the cloud last said
 const OFF = "resonate.corr.off";  // { songId: 1 } — device pref: shown as converted
@@ -25,8 +25,20 @@ export function setCorrHidden(id, off) {
   write(OFF, o);
   changed([id]);
 }
+// One bar shown as converted on this device (v189: the Score's card — Original / Corrected): the
+// items skipped, per song (`resonate.corr.skip` = { songId: [itemId] }, device only).
+const SKIP = "resonate.corr.skip";
+export const corrSkipped = (id) => new Set(Array.isArray(read(SKIP)[id]) ? read(SKIP)[id] : []);
+export function setCorrSkip(id, itemIds, skip) {
+  const o = read(SKIP), now = new Set(Array.isArray(o[id]) ? o[id] : []);
+  for (const x of itemIds) { if (skip) now.add(x); else now.delete(x); }
+  const keep = [...now].filter((x) => corrItems(id).some((it) => it.id === x));
+  if (keep.length) o[id] = keep; else delete o[id];
+  write(SKIP, o);
+  changed([id]);
+}
 // (what a page compares to see the song's corrections changed: items, and whether they're shown)
-export const corrSig = (id) => { const it = corrItems(id); return it.length ? `${corrHidden(id) ? "off" : "on"}:${it.map((x) => `${x.id}@${x.at}`).join(",")}` : ""; };
+export const corrSig = (id) => { const it = corrItems(id); return it.length ? `${corrHidden(id) ? "off" : "on"}:${[...corrSkipped(id)].join("+")}:${it.map((x) => `${x.id}@${x.at}`).join(",")}` : ""; };
 
 // --- Applying them -----------------------------------------------------------------------------------
 const PART_RE = /<part(?=[\s>])[^>]*>[\s\S]*?<\/part>/g;
@@ -81,8 +93,12 @@ export function applyCorr(id, xml, { raw = false } = {}) {
   const items = corrItems(id);
   if (!items.length || typeof xml !== "string") { last.delete(id); return xml; }
   const r = applyItems(xml, items);
-  last.set(id, { ...r, xml: undefined, hidden: corrHidden(id), n: items.length });
-  return raw || corrHidden(id) ? xml : r.xml;
+  const skip = corrSkipped(id), byId = new Map(items.map((it) => [it.id, it]));
+  // (each applied bar with what the card shows: why, by whom, when, and whether it's shown as converted)
+  const applied = r.applied.map((a) => ({ ...a, by: byId.get(a.id)?.by || "", at: byId.get(a.id)?.at || "", skipped: skip.has(a.id) }));
+  last.set(id, { ...r, applied, xml: undefined, hidden: corrHidden(id), n: items.length });
+  if (raw || corrHidden(id)) return xml;
+  return skip.size ? applyItems(xml, items.filter((it) => !skip.has(it.id))).xml : r.xml;
 }
 // → { n, hidden, applied, missing, stale } for the song as last loaded, or null with none
 export function corrReport(id) {
@@ -115,6 +131,26 @@ export function refreshCorr() {
     changed(ids);
   })().catch((err) => console.warn("corrections:", err)).finally(() => { busy = null; });
   return busy;
+}
+// Undo corrections (the Score's card): the items taken out of the song's row in the cloud (the row
+// deleted when none is left), then read again — every device shows the bars as converted. → true | the
+// reason it couldn't.
+export async function undoCorr(songId, itemIds) {
+  try {
+    const { ready } = await cloud();
+    const c = await ready();
+    if (!c) return "Sign in with sync on to undo a correction.";
+    const { data, error } = await c.sb.from("score_corrections").select("data").eq("song", songId).maybeSingle();
+    if (error) return error.message || "Couldn't reach the cloud.";
+    const items = Array.isArray(data?.data?.items) ? data.data.items : [];
+    const left = items.filter((it) => !itemIds.includes(it.id));
+    const r = left.length
+      ? await c.sb.from("score_corrections").update({ data: { ...data.data, items: left } }).eq("song", songId)
+      : await c.sb.from("score_corrections").delete().eq("song", songId);
+    if (r.error) return r.error.message || "Couldn't undo it.";
+    await refreshCorr();
+    return true;
+  } catch (err) { return err?.message || "Couldn't undo it."; }
 }
 // The song is gone (forget.js): its corrections go too (best effort).
 export async function dropCorr(id) {
