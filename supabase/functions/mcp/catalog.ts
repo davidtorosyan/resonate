@@ -9,13 +9,14 @@
 // Rules: never remove or rename an entry or a parameter (old chats and old snapshots still send
 // them); add, then bump VERSION and add a line to CHANGES. No imports: node can test this file.
 
-export const VERSION = "2026-12-05";
+export const VERSION = "2026-12-07";
 export const CHANGES: { version: string; note: string }[] = [
   { version: "2026-11-20", note: "get_capabilities and read_resonate; control_resonate takes any action listed by get_capabilities, its parameters as fields or inside args." },
   { version: "2026-11-21", note: "The device switch is the AI button at the top of Resonate (it was 📡 Remote), shown once an assistant has connected; answers and the playbook name it." },
   { version: "2026-11-22", note: "Highlights at note / beat resolution: get_score_view's highlight names its exact span (start and end as bar + beat, first and last notes; a stretch, or one note / chord the user double-tapped) and lists only its notes, the rest of those bars as context; score_select takes from_beat / to_beat." },
   { version: "2026-11-23", note: "read_resonate fingering {song, from_measure?, to_measure?, hand?}: Resonate's suggested piano fingering, bars as text — hand and finger per note, hand positions, notes moved to the other hand, keys out of reach. get_score_view's highlight text has the fingers too, once worked out." },
   { version: "2026-12-05", note: "Corrections: control_resonate correct_bar / remove_correction / clear_corrections keep corrected bars beside a song (never in its file; no device needed), read_resonate corrections lists them (stale = the song changed since), read_resonate audit_guide says how to audit a song against its PDF." },
+  { version: "2026-12-07", note: "The vocal-coaching playbook is gone: start_vocal_coaching and read_resonate coaching removed, answers no longer end with a reminder." },
 ];
 
 export type Param = {
@@ -27,7 +28,7 @@ export type Param = {
   about?: string;
 };
 // starts = makes sound or starts a take (can't be queued for a page that isn't in front);
-// score = the sheet music (its answers carry no coaching reminder); server = done here, no device needed.
+// score = the sheet music; server = done here, no device needed.
 export type Entry = { about: string; params?: Record<string, Param>; starts?: boolean; score?: boolean; server?: boolean; tool?: string };
 
 const song: Param = { type: "string", about: "song title (or part of it) or id" };
@@ -68,7 +69,6 @@ export const ACTIONS = {
 
 export const QUERIES = {
   status: { tool: "get_status", about: "What Resonate is doing: devices (whose AI button is on, in front, what each shows), a live take, the start delay." },
-  coaching: { tool: "start_vocal_coaching", about: "The coaching playbook and what Resonate shows now." },
   songs: { tool: "list_songs", about: "Every song (My songs and samples), with when each was last sung." },
   song: { tool: "get_song", about: "A song's melody as Resonate reads it: key, tempo, meter, range, every lyric line with its notes.", params: { song: { ...song, required: true } } },
   takes: { tool: "list_takes", about: "Recent takes (newest first), optionally of one song.", params: { song, limit: { type: "int", min: 1, max: 30 } } },
@@ -165,7 +165,7 @@ export function capabilitiesData() {
     changes: CHANGES.slice(-5),
   };
 }
-// The short form in get_status / start_vocal_coaching answers.
+// The short form in get_status answers.
 export function capabilitiesBrief() {
   return { version: VERSION, control_resonate: Object.keys(ACTION_BOOK), read_resonate: Object.keys(QUERY_BOOK), details: "get_capabilities" };
 }

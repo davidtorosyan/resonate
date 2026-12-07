@@ -164,7 +164,7 @@ No tool changed: one new query of `read_resonate`, `fingering {song, from_measur
 
 ## Deploy (the integrator)
 
-With the Supabase connector's `deploy_edge_function`: name `mcp`, `verify_jwt: false`, `import_map_path: "deno.json"`. Include the files `index.ts`, `resonate.ts`, `highlight.ts`, `coaching.ts`, `catalog.ts`, `deno.json` and `deno.lock` (all seven, every time).
+With the Supabase connector's `deploy_edge_function`: name `mcp`, `verify_jwt: false`, `import_map_path: "deno.json"`. Include the files `index.ts`, `resonate.ts`, `highlight.ts`, `catalog.ts`, `deno.json` and `deno.lock` (all six, every time; `coaching.ts` is gone since 2026-12-07). Read the deployed files back (`get_edge_function`) and compare them with the checkout: a hand-copied file once lost a sentence.
 
 Then — **always, before calling it done** — make one real signed-in call: a local run proves nothing about the edge runtime.
 1. Run `tools/mcp1.cjs` and `tools/mcp2.cjs` (live, test user) — or, quicker, call a Resonate tool from a session that has the connector (list_songs, get_score_xml).
@@ -199,3 +199,8 @@ Fixed in version 8 (21:19 UTC): `readOnce` reads the body once and passes the SD
 - **`subscriptions/listen` in the logs.** Claude's client speaks the 2026 protocol (#88172 shows `server/discover`). If `mcp subscriptions/listen` lines appear, each one is a stream that holds the function open until the client leaves. In that case, answer it at once in `index.ts` before `createMcpHandler`. It hasn't been seen yet; the logs will tell.
 - **ChatGPT's per-tool switches.** Switching a tool off is the user's choice. With no new tools there's nothing new to switch on.
 - **If a new tool is ever unavoidable** (an MCP App UI resource, a separate destructive tool): follow the owner's steps above once more, and add a `CHANGES` line that says so.
+
+## 2026-12-07: the coaching playbook removed
+
+The owner: every time the connector was activated, the assistant spent a long time reading the vocal-coaching playbook, and we don't yet know how vocal coaching should go. Removed: the `start_vocal_coaching` tool (the one exception to the frozen list — 14 tools now), `read_resonate coaching`, `coaching.ts` (PLAYBOOK / REMINDER), the `reminder` every answer ended with, and the coaching rules in the server instructions (now three short lines: what Resonate is, the sheet-music tools, `get_capabilities`). Kept: every score tool and action, corrections, fingering, and the singing tools (takes, live lines, progress, voice profile, sing / listen / loop…). `catalog.ts` VERSION 2026-12-07. A client that cached the old list still offers `start_vocal_coaching` and the old instructions until the connector is refreshed (ChatGPT: Refresh; Claude: remove and add again); calling it answers "unknown tool". Deployed as function version 15, read back byte-identical.
+

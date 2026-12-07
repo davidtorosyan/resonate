@@ -14,7 +14,7 @@ let fails = 0;
 const check = (ok, msg) => { if (!ok) fails++; console.log(`${ok ? "PASS" : "FAIL"} ${msg}`); };
 
 // 1 The frozen tool list: never add, rename or remove one (a new ability is a catalog entry).
-const FROZEN = ["start_vocal_coaching", "get_status", "list_songs", "get_song", "list_takes", "get_take", "get_live_lines", "get_progress", "get_voice_profile", "get_score_view", "get_score_xml", "get_score_pdf", "get_capabilities", "read_resonate", "control_resonate"];
+const FROZEN = ["get_status", "list_songs", "get_song", "list_takes", "get_take", "get_live_lines", "get_progress", "get_voice_profile", "get_score_view", "get_score_xml", "get_score_pdf", "get_capabilities", "read_resonate", "control_resonate"];
 const index = fs.readFileSync(path.join(DIR, "index.ts"), "utf8");
 const names = [...index.matchAll(/registerTool\("([^"]+)"/g)].map((m) => m[1]);
 check(names.join() === FROZEN.join(), `tools registered = the frozen 15, in order (${names.length}: ${names.filter((n) => !FROZEN.includes(n)).join(", ") || "no extras"})`);
@@ -70,7 +70,8 @@ check(/hand must be rh \| lh/.test(r.error || ""), `fingering: hand rh | lh only
 r = q("fingering", { hand: "lh" });
 check(/needs song/.test(r.error || ""), `fingering needs a song: ${r.error}`);
 check(C.CHANGES.some((c) => c.version === "2026-11-23" && /fingering/.test(c.note)), "2026-11-23's CHANGES line names the fingering read");
-check(C.VERSION === "2026-12-05" && /correct_bar/.test(C.CHANGES.at(-1).note), `VERSION ${C.VERSION}: its CHANGES line names the corrections`);
+check(C.CHANGES.some((c) => c.version === "2026-12-05" && /correct_bar/.test(c.note)), "2026-12-05's CHANGES line names the corrections");
+check(C.VERSION === "2026-12-07" && /coaching/.test(C.CHANGES.at(-1).note) && !("coaching" in C.QUERIES), `VERSION ${C.VERSION}: the coaching playbook gone`);
 for (const a of ["correct_bar", "remove_correction", "clear_corrections"]) check(C.ACTIONS[a]?.server && C.ACTIONS[a]?.score, `${a}: done on the server, a score action`);
 r = C.checkParams("correct_bar", C.ACTIONS.correct_bar, { song: "x", measure: 3 });
 check(/needs xml/.test(r.error || ""), `correct_bar needs xml: ${r.error}`);

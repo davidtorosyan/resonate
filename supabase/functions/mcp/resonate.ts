@@ -1,9 +1,8 @@
-// Resonate's MCP tools: what an assistant may read (songs, takes, coaching, progress, voice
+// Resonate's MCP tools: what an assistant may read (songs, takes, progress, voice
 // profile, devices) and the one tool that acts in the open app (control_resonate). Every query
 // runs as the signed-in user, so RLS decides (supabase/migrations/…_assistants.sql): an
 // assistant reads only its own account's data and can't write anything but commands.
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { PLAYBOOK, REMINDER } from "./coaching.ts";
 import { action as findAction, capabilitiesBrief, capabilitiesData, checkParams, gather, query as findQuery, ACTIONS, QUERIES, type QueryName } from "./catalog.ts";
 import { sameSpan } from "./highlight.ts";
 import { PDFDocument } from "pdf-lib";
@@ -11,10 +10,8 @@ import { PDFDocument } from "pdf-lib";
 type Sb = SupabaseClient;
 type Json = Record<string, unknown>;
 
-export const INSTRUCTIONS = `Resonate is the user's singing-practice app (karaoke against sheet music; it grades each note's pitch and timing from the microphone and writes its own coaching).
-When the user mentions Resonate, wants to practise singing, or asks for a vocal or singing coach, call start_vocal_coaching first: it gives you the coaching playbook to follow for the rest of the conversation, and what Resonate shows right now.
-The core rules, always: Resonate's data is the only judge of the singing — never judge it from what you hear; fetch it (get_take, get_live_lines) before saying anything about a take. Whenever the user wants to sing, call control_resonate with action "sing" — never just say "go ahead". Never read scores, percentages or cents out as grades.
-Sheet music (separate from coaching; the singing rules don't apply): Resonate's Score shows a song as sheet music, often read by OCR from the user's PDF. get_score_view = what the Score shows and the bars the user highlighted (their notes as text, a picture of the drawn bars, the same bars on the original PDF with a red border); get_score_xml and get_score_pdf = the song's own files. Use them for questions about the music and its transcription ("is this bar read right?": compare the PDF picture with the notes, bar by bar, and say exactly what differs). control_resonate's score_* actions move, highlight and play the Score.
+export const INSTRUCTIONS = `Resonate is the user's singing and piano app: songs as sheet music, sung along with (it grades each note's pitch and timing from the microphone) or played on the piano.
+Sheet music: Resonate's Score shows a song as sheet music, often read by OCR from the user's PDF. get_score_view = what the Score shows and the bars the user highlighted (their notes as text, a picture of the drawn bars, the same bars on the original PDF with a red border); get_score_xml and get_score_pdf = the song's own files. Use them for questions about the music and its transcription ("is this bar read right?": compare the PDF picture with the notes, bar by bar, and say exactly what differs). control_resonate's score_* actions move, highlight and play the Score.
 Resonate gains abilities without new tools: get_capabilities lists every control_resonate action and read_resonate query it has now, with their parameters. Call it when the user asks for something no tool here obviously covers, or when an action is refused as unknown.`;
 
 // How takes an assistant starts go (Assistants page): the "Get ready" countdown before them.
@@ -31,11 +28,9 @@ const LIB_ID = /^s[0-9a-z]{6,}$/; // songs imported into My songs; anything else
 const ONLINE_MS = 75000;
 const LIVE_MS = 120000;
 
-// Every answer ends with the coaching playbook's core rules (in a long voice chat the playbook
-// itself, read once at the start, fades).
-export const ok = (obj: Json) => ({ content: [{ type: "text" as const, text: JSON.stringify({ ...obj, reminder: REMINDER }) }] });
-export const fail = (message: string, extra: Json = {}) => ({ content: [{ type: "text" as const, text: JSON.stringify({ error: message, ...extra, reminder: REMINDER }) }], isError: true });
-// The sheet-music tools' answers: no coaching reminder (they're about the music, not the singing).
+export const ok = (obj: Json) => ({ content: [{ type: "text" as const, text: JSON.stringify(obj) }] });
+export const fail = (message: string, extra: Json = {}) => ({ content: [{ type: "text" as const, text: JSON.stringify({ error: message, ...extra }) }], isError: true });
+// The sheet-music tools' answers (the same shape as ok / fail).
 type Content = { type: "text"; text: string } | { type: "image"; data: string; mimeType: string } | { type: "resource"; resource: { uri: string; mimeType: string; blob: string } };
 export const okData = (obj: Json, more: Content[] = []) => ({ content: [{ type: "text" as const, text: JSON.stringify(obj) } as Content, ...more] });
 export const failData = (message: string, extra: Json = {}) => ({ content: [{ type: "text" as const, text: JSON.stringify({ error: message, ...extra }) }], isError: true });
@@ -240,24 +235,6 @@ export async function getStatus(sb: Sb) {
   return ok(await statusData(sb));
 }
 
-// The coach: the playbook and everything it starts from — what the page shows, the voice
-// profile, the last few takes.
-export async function startCoaching(sb: Sb) {
-  const [st, profiles, takes] = await Promise.all([
-    statusData(sb),
-    profilesData(sb),
-    sb.from("coach_takes").select("id,song_id,status,started_at,updated_at,meta,headline:review->>headline").order("started_at", { ascending: false }).limit(3),
-  ]);
-  const sid = ((st.devices.find((d) => d.remote_on)?.showing as Json)?.song as Json)?.id;
-  let song: Json | null = null;
-  if (sid) {
-    const { data } = await sb.from("song_scores").select("data").eq("song_id", String(sid)).maybeSingle();
-    const d = (data?.data as Json) || null;
-    if (d) song = { song: sid, title: d.title, key: d.key, tempo: d.tempo, meter: d.meter, range: d.range, lines: ((d.lines as Json[]) || []).length };
-  }
-  return ok({ playbook: PLAYBOOK, now: { ...st, song, voice_profiles: profiles, recent_takes: (takes.data || []).map((t) => ({ ...takeHead(t as Json), headline: (t as Json).headline ?? null })) } });
-}
-
 // An action of the catalogue (catalog.ts), sent to the device whose AI button is on. The input is
 // the tool call's fields plus its args object; only the parameters the action takes go to the page.
 export async function control(sb: Sb, input: Json, by = "Assistant") {
@@ -319,7 +296,6 @@ export function capabilities() {
 const str = (v: unknown) => (v === undefined || v === null ? undefined : String(v));
 const READERS = {
   status: (sb) => getStatus(sb),
-  coaching: (sb) => startCoaching(sb),
   songs: (sb) => listSongs(sb),
   song: (sb, a) => getSong(sb, String(a.song)),
   takes: (sb, a) => listTakes(sb, str(a.song), Number(a.limit ?? 10)),

@@ -91,7 +91,7 @@ async function tool(token, name, args = {}) {
   const tl = await mcp(T, 'tools/list');
   const names = (tl.msg?.result?.tools || []).map((t) => t.name).sort();
   // The frozen tool list (docs/CONNECTOR.md): these 15 names, forever — a new ability is a catalog.ts entry.
-  check(names.join(',') === 'control_resonate,get_capabilities,get_live_lines,get_progress,get_score_pdf,get_score_view,get_score_xml,get_song,get_status,get_take,get_voice_profile,list_songs,list_takes,read_resonate,start_vocal_coaching', `tools: ${names.join(', ')}`); // (v88: + the score tools, mcp2.cjs; 2026-11-20: + get_capabilities, read_resonate)
+  check(names.join(',') === 'control_resonate,get_capabilities,get_live_lines,get_progress,get_score_pdf,get_score_view,get_score_xml,get_song,get_status,get_take,get_voice_profile,list_songs,list_takes,read_resonate', `tools: ${names.join(', ')}`); // (v88: + the score tools, mcp2.cjs; 2026-11-20: + get_capabilities, read_resonate; 2026-12-07: − start_vocal_coaching)
   const ctl = (tl.msg?.result?.tools || []).find((t) => t.name === 'control_resonate');
   check(ctl?.annotations?.readOnlyHint === false && (tl.msg?.result?.tools || []).filter((t) => t.name !== 'control_resonate').every((t) => t.annotations?.readOnlyHint === true), 'only control_resonate is marked as acting; the rest read-only');
   // The live catalogue: the deployed version is the repo's, actions take any name it lists.
@@ -133,13 +133,7 @@ async function tool(token, name, args = {}) {
   await dp.waitForFunction(() => document.getElementById('remote-btn').dataset.on === 'true', null, { timeout: 10000 });
   const st = await tool(T, 'get_status');
   check(st.data?.remote_device && st.data.devices.some((d) => d.remote_on && d.online), `get_status: the AI button on, online (${st.data?.remote_device})`);
-  check(st.data?.start_delay_s === 4 && !('standing_instructions' in (st.data || {})) && /judge/i.test(st.data?.reminder || ''), `get_status: start delay ${st.data?.start_delay_s}, the coaching reminder, no standing instructions`);
-  const coach = await tool(T, 'start_vocal_coaching');
-  const csrc = fs.readFileSync('/home/user/resonate/supabase/functions/mcp/coaching.ts', 'utf8');
-  const lit = (name) => csrc.match(new RegExp('export const ' + name + ' = `([\\s\\S]*?)`;\\n'))[1].replace(/\\([`\\$])/g, '$1');
-  check(coach.data?.playbook === lit('PLAYBOOK') && coach.data?.reminder === lit('REMINDER'), `the deployed playbook and reminder are the repo's, exactly (${(coach.data?.playbook || '').length} / ${lit('PLAYBOOK').length} chars)`);
-  check(!coach.error && (coach.data?.playbook || '').length > 3000 && /control_resonate/.test(coach.data.playbook) && /get_take/.test(coach.data.playbook) && coach.data.now?.remote_device === st.data.remote_device && coach.data.now?.devices?.length && Array.isArray(coach.data.now?.voice_profiles) && Array.isArray(coach.data.now?.recent_takes) && coach.data.reminder,
-    `start_vocal_coaching: the playbook (${(coach.data?.playbook || '').length} chars) and now (${JSON.stringify({ remote: coach.data?.now?.remote_device, showing: coach.data?.now?.devices?.[0]?.showing?.song?.title, takes: coach.data?.now?.recent_takes?.length })})`);
+  check(st.data?.start_delay_s === 4 && !('standing_instructions' in (st.data || {})) && !('reminder' in (st.data || {})), `get_status: start delay ${st.data?.start_delay_s}, no reminder (coaching playbook gone, 2026-12-07), no standing instructions`);
   // The assistant's chip by the AI button (its registered name; the dot lit just after a call)
   await dp.waitForFunction(() => !document.getElementById('assistant-chip').hidden, null, { timeout: 10000 }).catch(() => {});
   const chip = await dp.evaluate(() => { const c = document.getElementById('assistant-chip'); return { hidden: c.hidden, text: c.textContent, active: c.dataset.active }; });
@@ -170,7 +164,7 @@ async function tool(token, name, args = {}) {
   check(dn.data?.status === 'didnt_start' && !(await dp.evaluate(() => window.resonateDebug().session)), `a countdown cancelled on the page → get_live_lines: ${dn.data?.status}`);
   c = await tool(T, 'control_resonate', { action: 'sing', to_line: 2 });
   const gr = await dp.evaluate(() => { const g = document.getElementById('getready'); return { hidden: g.hidden, by: g.querySelector('.by').textContent, n: g.querySelector('.n').textContent, doing: window.resonateDebug().session?.kind || null }; });
-  check(!c.error && c.data?.starts_in_s === 4 && c.data?.to_line === 2 && /stay quiet/.test(c.data?.now || '') && !!c.data?.reminder, `sing: answered at once, starts in ${c.data?.starts_in_s} s, to line ${c.data?.to_line}`);
+  check(!c.error && c.data?.starts_in_s === 4 && c.data?.to_line === 2 && /stay quiet/.test(c.data?.now || '') && !('reminder' in c.data), `sing: answered at once, starts in ${c.data?.starts_in_s} s, to line ${c.data?.to_line}`);
   check(!gr.hidden && /Resonate test assistant — get ready/.test(gr.by) && Number(gr.n) >= 2 && gr.doing !== 'sing', `“Get ready” countdown on the page (${JSON.stringify(gr)})`);
   await dp.waitForTimeout(1200); // (the device's row follows 0.8 s after a change)
   const ns = await tool(T, 'get_live_lines', { after_line: 99, wait_seconds: 1 });

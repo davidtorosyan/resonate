@@ -25,7 +25,7 @@ import {
   parseLyrics, lyricsText, partEvents, partText, totalOf, setLength, padParts, dropBar, syllableIndex, timeOf,
   spell, stepTo, posOf, pitchOfStep, durLetter, START_OCTAVE, placeEvent, eventAt, onsetOf,
   insertAt, removeRange, resize, isFill, fillersOf,
-} from "./composer.js?v=186";
+} from "./composer.js?v=187";
 const PN = ["voice", "rh", "lh"];
 const CLIP = "resonate.compose.clip";
 const HOLD_MS = 500;
@@ -164,14 +164,14 @@ select.chip { touch-action: manipulation; text-align: center; padding: 0 6px; }
 .se-float.chords .clb small { font-size: 12px; opacity: .8; }
 .se-float.chords .cg { display: grid; grid-template-columns: repeat(4, 64px); gap: 6px; }
 .se-float.chords .cg[hidden], .se-float.chords .cls[hidden] { display: none; }
-.se-float.chords .cls { display: flex; flex-direction: column; gap: 8px; padding: 8px; border-radius: 12px; background: #f4efe6; color: #2a2540; }
+.se-float.chords .cls { display: flex; flex-direction: column; gap: 8px; padding: 8px; border-radius: 12px; background: #34336a; border: 1px solid rgba(255,255,255,0.14); color: #e8e8f0; }
 .se-float.chords .cls .cls-head { display: flex; align-items: center; gap: 6px; font: 600 14px system-ui, -apple-system, "Segoe UI", sans-serif; }
-.se-float.chords .cls .back { min-height: 36px; padding: 0 10px; border-radius: 8px; border: 0; background: rgba(42,37,64,0.1); color: #2a2540; font: 600 14px system-ui, -apple-system, "Segoe UI", sans-serif; }
+.se-float.chords .cls .back { min-height: 36px; padding: 0 10px; border-radius: 8px; border: 0; background: rgba(255,255,255,0.1); color: #e8e8f0; font: 600 14px system-ui, -apple-system, "Segoe UI", sans-serif; }
 .se-float.chords .cls .grid { display: grid; grid-template-columns: repeat(4, 64px); gap: 6px; }
-.se-float.chords .cls .grid button { min-height: 56px; display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 0; border-radius: 10px; border: 1px solid rgba(42,37,64,0.2); background: #fff; color: #2a2540; }
+.se-float.chords .cls .grid button { min-height: 56px; display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 0; border-radius: 10px; border: 1px solid rgba(255,255,255,0.16); background: rgba(255,255,255,0.06); color: #e8e8f0; }
 .se-float.chords .cls .grid button .ni { width: 18px; height: 27px; }
-.se-float.chords .cls .grid button small { font-size: 10px; color: rgba(42,37,64,0.7); }
-.se-float.chords .cls .grid button[aria-pressed="true"] { border: 2px solid #ff7a1a; background: #fff3e6; }
+.se-float.chords .cls .grid button small { font-size: 10px; color: rgba(232,232,240,0.7); }
+.se-float.chords .cls .grid button[aria-pressed="true"] { border: 1.5px solid #ff9f40; background: rgba(255,159,64,0.16); }
 .se-float.chords .ci { min-width: 64px; min-height: 52px; display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; padding: 0; touch-action: none; cursor: grab; }
 .se-float.chords .ci b { font: 600 17px Georgia, "Times New Roman", serif; line-height: 1.1; }
 .se-float.chords .ci small { font-size: 12px; color: rgba(232,232,240,0.7); }
