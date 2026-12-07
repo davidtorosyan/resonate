@@ -125,7 +125,7 @@ function build(sb: Parameters<typeof R.listSongs>[0]) {
       args: z.record(z.string(), z.unknown()).optional().describe("Any other parameters of the read, e.g. {\"take\": \"latest\"}"),
     }),
     annotations: READ,
-  }, (input) => gate(() => R.read(sb, input), `read:${R.queryName(input.what)}`));
+  }, (input) => gate(() => R.read(sb, input, who), `read:${R.queryName(input.what)}`));
 
   // The one tool that acts. Its input schema is open on purpose (an action is any name in
   // catalog.ts, checked there; extra fields and args pass through) so a new action never needs a

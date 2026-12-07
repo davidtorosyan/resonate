@@ -1,0 +1,173 @@
+// An audit's state (v190; a request relayed by the owner, 2026-12-07: an assistant applied a correction
+// and stopped without recording what it had looked at, so the next one couldn't tell which bars were
+// checked). The audit goes in batches the server keeps (public.score_audit): read_resonate audit_batch
+// opens one — or hands back the one still open, to whoever asks — and control_resonate audit_complete
+// closes it with a disposition per bar. Only a bar named there counts as reviewed: fetching a bar, or
+// correcting it, is not proof it was checked. A check is tied to the song's file as it was (`sha`): the
+// file converted again, or a bar edited outside an audit since, reads as "recheck", never as verified.
+//
+// Pure — no imports, no I/O (resonate.ts does the reading and writing): node tests it (tools/auditcases.mjs).
+
+type Json = Record<string, unknown>;
+export type Status = "ok" | "corrected" | "unsure";
+export type Check = { st: Status; sha: string | null; at: string; by?: string; part?: string; note?: string; edited?: string };
+export type Batch = { id: string; measures: string[]; sha: string | null; opened: string; by: string; corrected: string[] };
+export type Done = { id: string; at: string; result: Json };
+export type Audit = { v: 2; checks: Record<string, Check>; batch: Batch | null; done: Done[]; at?: string };
+export type Result = { measure: string; status: string; part?: string; note?: string };
+
+export const SIZE = 4, SIZE_MAX = 8, DONE_KEEP = 8;
+export const DISPOSITIONS = ["ok", "corrected", "unsure", "not_reviewed"] as const;
+
+// The stored row's data, whatever its version. v1 (2026-12-07.2: { checked, unsure }) kept no file
+// version: its checks are taken as made on the file as it is now (they're hours old at most).
+export function load(d: unknown, sha: string | null): Audit {
+  const o = (d && typeof d === "object" ? d : {}) as Json;
+  if (o.v === 2) {
+    const checks = o.checks && typeof o.checks === "object" ? { ...(o.checks as Record<string, Check>) } : {};
+    const batch = o.batch && typeof o.batch === "object" ? o.batch as Batch : null;
+    return { v: 2, checks, batch, done: Array.isArray(o.done) ? o.done as Done[] : [], at: o.at as string | undefined };
+  }
+  const checks: Record<string, Check> = {};
+  const at = typeof o.at === "string" ? o.at : new Date(0).toISOString();
+  for (const m of Array.isArray(o.checked) ? o.checked as string[] : []) checks[String(m)] = { st: "ok", sha, at };
+  for (const u of Array.isArray(o.unsure) ? o.unsure as Json[] : []) {
+    checks[String(u.measure)] = { st: "unsure", sha, at, ...(u.part ? { part: String(u.part) } : {}), note: String(u.note ?? "unsure") };
+  }
+  return { v: 2, checks, batch: null, done: [], at: o.at as string | undefined };
+}
+
+// A bar's state now: reviewed (ok / corrected / unsure, on this file), recheck (reviewed on another
+// version of the file, or edited since), or not reviewed.
+export type BarState = Status | "recheck" | "not_reviewed";
+export function stateOf(a: Audit, m: string, sha: string | null): BarState {
+  const c = a.checks[m];
+  if (!c) return "not_reviewed";
+  if (c.edited) return "recheck";
+  if ((c.sha ?? null) !== (sha ?? null)) return "recheck";
+  return c.st;
+}
+const reviewed = (s: BarState) => s === "ok" || s === "corrected" || s === "unsure";
+
+// The runs of bars in a set, as "12–18, 40, 52–60".
+export function runs(numbers: string[], keep: (m: string) => boolean, cap = 40): string[] {
+  const out: string[] = [];
+  let start = -1;
+  for (let i = 0; i <= numbers.length; i++) {
+    const on = i < numbers.length && keep(numbers[i]);
+    if (on && start < 0) start = i;
+    if (!on && start >= 0) { out.push(start === i - 1 ? numbers[start] : `${numbers[start]}–${numbers[i - 1]}`); start = -1; }
+  }
+  return out.slice(0, cap);
+}
+
+export function progress(a: Audit, numbers: string[], sha: string | null) {
+  const by: Record<BarState, string[]> = { ok: [], corrected: [], unsure: [], recheck: [], not_reviewed: [] };
+  for (const m of numbers) by[stateOf(a, m, sha)].push(m);
+  const left = by.recheck.length + by.not_reviewed.length;
+  return {
+    bars: numbers.length,
+    reviewed: numbers.length - left,
+    verified: by.ok.length, corrected: by.corrected.length, unsure: by.unsure.length,
+    recheck: by.recheck.length, not_reviewed: by.not_reviewed.length,
+    left_to_review: runs(numbers, (m) => !reviewed(stateOf(a, m, sha))),
+    unresolved: by.unsure.map((m) => ({ measure: m, ...(a.checks[m].part ? { part: a.checks[m].part } : {}), note: a.checks[m].note || "" })),
+    ...(by.recheck.length ? { recheck_bars: runs(numbers, (m) => stateOf(a, m, sha) === "recheck") } : {}),
+    complete: left === 0,
+  };
+}
+
+// The next bars to review, in song order: recheck and not-reviewed ones, from `from` on (wrapping).
+export function nextBars(a: Audit, numbers: string[], sha: string | null, size = SIZE, from?: string): string[] {
+  const n = Math.max(1, Math.min(SIZE_MAX, Math.round(size) || SIZE));
+  let i0 = from != null ? numbers.indexOf(String(from)) : 0;
+  if (i0 < 0) i0 = 0;
+  const order = [...numbers.slice(i0), ...numbers.slice(0, i0)];
+  const out: string[] = [];
+  for (const m of order) {
+    if (reviewed(stateOf(a, m, sha))) { if (out.length) break; continue; } // (one stretch of the song: pictures of one or two lines)
+    out.push(m);
+    if (out.length >= n) break;
+  }
+  return out;
+}
+
+// Open a batch — or hand back the one already open (to whichever assistant asks: an audit resumes).
+// → { audit, batch, resumed } | { error }
+export function openBatch(a: Audit, numbers: string[], sha: string | null, o: { size?: number; from?: string; by: string; id: string; now: string }) {
+  if (a.batch) return { audit: a, batch: a.batch, resumed: true };
+  if (o.from != null && !numbers.includes(String(o.from))) return { error: `No measure numbered “${o.from}”.` };
+  const measures = nextBars(a, numbers, sha, o.size ?? SIZE, o.from);
+  if (!measures.length) return { audit: a, batch: null, resumed: false };
+  const batch: Batch = { id: o.id, measures, sha, opened: o.now, by: o.by, corrected: [] };
+  return { audit: { ...a, batch, at: o.now }, batch, resumed: false };
+}
+
+// A correction made: inside the open batch it's noted for audit_complete; outside an audit a check of
+// that bar no longer holds (the bar differs from what was checked) — it reads as recheck.
+export function noteCorrection(a: Audit, measure: string, now: string): { audit: Audit; inBatch: boolean } {
+  const m = String(measure);
+  // (a check made before the bar changed no longer holds, in a batch or not: the batch records it again)
+  const checks = a.checks[m] ? { ...a.checks, [m]: { ...a.checks[m], edited: now } } : a.checks;
+  if (a.batch?.measures.includes(m)) {
+    const corrected = a.batch.corrected.includes(m) ? a.batch.corrected : [...a.batch.corrected, m];
+    return { audit: { ...a, checks, batch: { ...a.batch, corrected } }, inBatch: true };
+  }
+  return { audit: { ...a, checks }, inBatch: false };
+}
+
+// Close the open batch with a disposition per bar. Bars left out, or "not_reviewed", stay to review.
+// The same batch id again (a retry) answers what it answered the first time.
+// → { audit, result } | { error, details? }
+export function complete(a: Audit, o: { batch: string; results: unknown; abandon?: boolean; corrections: Set<string>; sha: string | null; now: string; by: string; numbers: string[] }) {
+  const prev = a.done.find((d) => d.id === o.batch);
+  if (prev) return { audit: a, result: { ...prev.result, repeated: true } };
+  const b = a.batch;
+  if (!b) return { error: "No audit batch is open for this song.", details: "read_resonate audit_batch opens the next one." };
+  if (b.id !== o.batch) return { error: `Batch “${o.batch}” isn't the open one: “${b.id}” (bars ${b.measures.join(", ")}) is.`, details: "Complete that one (or abandon it) — read_resonate audit_batch hands it back." };
+  const list = o.abandon ? [] : Array.isArray(o.results) ? o.results as Json[] : null;
+  if (!list) return { error: "results must be a list of { measure, status } — one for each bar of the batch you reviewed." };
+  const seen = new Set<string>(), errs: string[] = [], checks = { ...a.checks }, recorded: Json[] = [];
+  for (const r of list) {
+    const m = String(r?.measure ?? "").trim(), st = String(r?.status ?? "").trim();
+    if (!b.measures.includes(m)) { errs.push(`bar “${m}” isn't in this batch (${b.measures.join(", ")})`); continue; }
+    if (seen.has(m)) { errs.push(`bar ${m} twice`); continue; }
+    seen.add(m);
+    if (!(DISPOSITIONS as readonly string[]).includes(st)) { errs.push(`bar ${m}: status “${st}” — one of ${DISPOSITIONS.join(", ")}`); continue; }
+    const note = String(r?.note ?? "").trim().slice(0, 300), part = String(r?.part ?? "").trim().slice(0, 40);
+    if (st === "unsure" && !note) { errs.push(`bar ${m}: unsure needs a note (what you couldn't tell)`); continue; }
+    if (st === "corrected" && !o.corrections.has(m)) { errs.push(`bar ${m}: no correction of it is kept — control_resonate correct_bar first, or call it ok / unsure`); continue; }
+    if (st === "not_reviewed") continue;
+    checks[m] = { st: st as Status, sha: b.sha, at: o.now, by: o.by, ...(part ? { part } : {}), ...(note ? { note } : {}) };
+    recorded.push({ measure: m, status: st });
+  }
+  if (errs.length) return { error: `Nothing recorded: ${errs.join("; ")}.`, details: "Fix those and call audit_complete again with the whole list (the batch is still open)." };
+  // (a bar corrected in this batch but not named: it was changed, so it can't be called unchecked silently)
+  const unnamed = b.corrected.filter((m) => !seen.has(m));
+  const skipped = b.measures.filter((m) => !recorded.some((x) => x.measure === m));
+  const stale = (b.sha ?? null) !== (o.sha ?? null);
+  const after: Audit = { ...a, checks, batch: null, at: o.now };
+  const pr = progress(after, o.numbers, o.sha);
+  const result: Json = {
+    batch: b.id, recorded: recorded.length,
+    ...(skipped.length ? { still_to_review: skipped } : {}),
+    ...(unnamed.length ? { warning: `Corrected in this batch but not recorded: ${unnamed.join(", ")} — they stay to review.` } : {}),
+    ...(stale ? { warning_file: "The song's file changed while this batch was open: these bars read as recheck." } : {}),
+    ...(o.abandon ? { abandoned: true } : {}),
+  };
+  result.progress = pr;
+  after.done = [...a.done, { id: b.id, at: o.now, result }].slice(-DONE_KEEP);
+  return { audit: after, result };
+}
+
+// What to do next, as the exact call. `song` is the song's id.
+export function nextCall(a: Audit, song: string, numbers: string[], sha: string | null, size = SIZE): Json {
+  if (a.batch) {
+    return { audit_pending: true, active_batch: { id: a.batch.id, measures: a.batch.measures, corrected: a.batch.corrected },
+      next_action: `When every bar of batch ${a.batch.id} is looked at: control_resonate audit_complete {song: "${song}", batch: "${a.batch.id}", results: [${a.batch.measures.map((m) => `{measure: "${m}", status: "${a.batch!.corrected.includes(m) ? "corrected" : "ok"}"}`).join(", ")}]} — status per bar ok | corrected | unsure (with part and note) | not_reviewed.` };
+  }
+  const next = nextBars(a, numbers, sha, size);
+  return next.length
+    ? { audit_pending: false, next_action: `read_resonate audit_batch {song: "${song}"} — the next bars: ${next.join(", ")}.` }
+    : { audit_pending: false, next_action: "Every bar is reviewed: tell the user what you corrected and the bars left unsure." };
+}

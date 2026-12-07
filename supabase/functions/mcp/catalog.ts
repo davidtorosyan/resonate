@@ -9,7 +9,7 @@
 // Rules: never remove or rename an entry or a parameter (old chats and old snapshots still send
 // them); add, then bump VERSION and add a line to CHANGES. No imports: node can test this file.
 
-export const VERSION = "2026-12-07.2";
+export const VERSION = "2026-12-07.3";
 export const CHANGES: { version: string; note: string }[] = [
   { version: "2026-11-20", note: "get_capabilities and read_resonate; control_resonate takes any action listed by get_capabilities, its parameters as fields or inside args." },
   { version: "2026-11-21", note: "The device switch is the AI button at the top of Resonate (it was 📡 Remote), shown once an assistant has connected; answers and the playbook name it." },
@@ -18,10 +18,11 @@ export const CHANGES: { version: string; note: string }[] = [
   { version: "2026-12-05", note: "Corrections: control_resonate correct_bar / remove_correction / clear_corrections keep corrected bars beside a song (never in its file; no device needed), read_resonate corrections lists them (stale = the song changed since), read_resonate audit_guide says how to audit a song against its PDF." },
   { version: "2026-12-07", note: "The vocal-coaching playbook is gone: start_vocal_coaching and read_resonate coaching removed, answers no longer end with a reminder." },
   { version: "2026-12-07.2", note: "Auditing with no device open: read_resonate bars {song, from_measure, to_measure} gives the original PDF's lines holding those bars as pictures plus their notes (corrections applied); read_resonate audit {song} and control_resonate audit_mark / audit_reset keep an audit's progress so it resumes where it left off; audit_guide rewritten around them." },
+  { version: "2026-12-07.3", note: "Audits in batches the server keeps: read_resonate audit_batch {song, size?} opens the next bars (or hands back the one still open, to any assistant) with their pictures and compact notes; control_resonate audit_complete {song, batch, results: [{measure, status: ok|corrected|unsure|not_reviewed, part?, note?}]} closes it — only bars named there count as reviewed, a check is tied to the song's file (recheck once it changes or the bar is edited outside an audit), retries are safe. correct_bar, bars and audit answer with audit_pending / active_batch / next_action. audit_mark kept for old chats." },
 ];
 
 export type Param = {
-  type: "string" | "int" | "number" | "boolean" | "bar";
+  type: "string" | "int" | "number" | "boolean" | "bar" | "list";
   min?: number;
   max?: number;
   values?: readonly (string | number)[];
@@ -60,13 +61,17 @@ export const ACTIONS = {
     params: { from_measure: bar, to_measure: bar, loop: { type: "boolean" }, speed: { type: "number", min: 50, max: 100, about: "percent" } } },
   score_stop: { about: "Stop the Score's ▶.", score: true },
   score_pdf: { about: "Show (on: true) or hide the original PDF, zoomed onto the bars in focus.", score: true, params: { on: { type: "boolean" } } },
-  correct_bar: { about: "Correct one bar of a song (a misread, or a light edit the user asks for): the whole corrected <measure> of one part, kept beside the song — never written into its file — and shown on every device (a small dot on the bar; the user can hide corrections). Replaces an earlier correction of that bar. Read the bar first (get_score_xml) and keep everything you aren't fixing exactly as it is. read_resonate audit_guide first when auditing.", score: true, server: true,
+  correct_bar: { about: "Correct one bar of a song (a misread, or a light edit the user asks for): the whole corrected <measure> of one part, kept beside the song — never written into its file — and shown on every device (a small dot on the bar; the user can hide corrections). Replaces an earlier correction of that bar. Read the bar first (get_score_xml) and keep everything you aren't fixing exactly as it is. In an audit a correction is NOT a check: close the batch with audit_complete (its answer says audit_pending and the exact next call).", score: true, server: true,
     params: { song: { ...song, required: true }, measure: { ...bar, required: true }, part: { type: "string", about: "part id (P1…) or name; default the first part" },
       xml: { type: "string", required: true, about: "the whole corrected <measure number=…>…</measure> element, in the file's divisions" }, why: { type: "string", about: "a few words: what was wrong (\"G4 read as A4\", \"tie lost\")" } } },
   remove_correction: { about: "Undo a correction: the bar as converted again.", score: true, server: true,
     params: { song: { ...song, required: true }, measure: { ...bar, required: true }, part: { type: "string" } } },
   clear_corrections: { about: "Remove every correction of a song.", score: true, server: true, params: { song: { ...song, required: true } } },
-  audit_mark: { about: "Record an audit's progress: bars from_measure–to_measure looked at against the PDF (status ok: fine or corrected) or left unsure (with a note). read_resonate audit then resumes after them.", score: true, server: true,
+  audit_complete: { about: "Close an audit batch (read_resonate audit_batch) — REQUIRED after reviewing it, even partly: a status for each bar you looked at (ok = matches the print; corrected = you called correct_bar on it; unsure = can't tell confidently, give part + note; not_reviewed = didn't get to it). Bars left out stay to review; only bars named here count as checked. Retrying the same call is safe. abandon: true closes it with nothing recorded. Answers with progress and the exact next call.", score: true, server: true,
+    params: { song: { ...song, required: true }, batch: { type: "string", required: true, about: "the batch id audit_batch gave" },
+      results: { type: "list", about: "[{measure, status: ok|corrected|unsure|not_reviewed, part?, note?}] — one per bar of the batch you reviewed" },
+      abandon: { type: "boolean", about: "close the batch recording nothing (you looked at none of it)" } } },
+  audit_mark: { about: "(Older way; prefer audit_batch + audit_complete.) Record bars from_measure–to_measure looked at against the PDF (status ok) or left unsure (with a note).", score: true, server: true,
     params: { song: { ...song, required: true }, from_measure: { ...bar, required: true }, to_measure: bar, status: { type: "string", values: ["ok", "unsure"], about: "default ok" }, part: { type: "string", about: "for unsure: the part it concerns" }, note: { type: "string", about: "for unsure: what you couldn't tell" } } },
   audit_reset: { about: "Forget an audit's progress on a song (start over; corrections stay).", score: true, server: true, params: { song: { ...song, required: true } } },
 } satisfies Record<string, Entry>;
@@ -87,8 +92,10 @@ export const QUERIES = {
     params: { song: { ...song, required: true }, from_measure: bar, to_measure: bar, hand: { type: "string", values: ["rh", "lh"], about: "one hand only (rh = right, lh = left)" } } },
   corrections: { score: true, about: "A song's corrected bars (correct_bar): part, measure, why, when — stale ones were corrected on a version of the song that has changed since (converted again): check them against the PDF again.", params: { song: { ...song, required: true } } },
   audit_guide: { score: true, about: "How to audit a song (or some bars) against its PDF and correct what's misread — read it first when the user asks to fix up or check a song." },
-  audit: { score: true, about: "An audit's progress on a song: bars checked, left, the next bar, corrected and unsure ones.", params: { song: { ...song, required: true } } },
-  bars: { score: true, about: "Pictures of the original PDF's lines holding some bars (at most 8), with those bars' MusicXML as Resonate reads them now — no device needed.", params: { song: { ...song, required: true }, from_measure: bar, to_measure: bar } },
+  audit: { score: true, about: "An audit's progress on a song: bars reviewed (ok / corrected / unsure), to recheck (the song changed since), not reviewed, the open batch and the exact next call.", params: { song: { ...song, required: true } } },
+  audit_batch: { score: true, about: "The next bars of an audit to review (or the batch still open — finish it first): pictures of the PDF's lines holding them and their notes, compact. Close it with control_resonate audit_complete — only then do its bars count as checked.",
+    params: { song: { ...song, required: true }, size: { type: "int", min: 1, max: 8, about: "bars in a new batch (default 4)" }, from_measure: { ...bar, about: "start a new batch at this bar" }, pictures: { type: "boolean", about: "false: leave the pictures out (a smaller answer)" } } },
+  bars: { score: true, about: "Pictures of the original PDF's lines holding some bars (at most 8), with those bars' notes as Resonate reads them now — no device needed. Looking doesn't record a check (audits: audit_batch).", params: { song: { ...song, required: true }, from_measure: bar, to_measure: bar } },
   capabilities: { tool: "get_capabilities", about: "This list." },
 } satisfies Record<string, Entry>;
 
@@ -114,6 +121,12 @@ function coerce(p: Param, v: unknown): unknown {
   let out: unknown = BAD;
   if (p.type === "string" && (typeof v === "string" || typeof v === "number")) out = String(v).trim();
   else if (p.type === "boolean") out = typeof v === "boolean" ? v : v === "true" ? true : v === "false" ? false : BAD;
+  else if (p.type === "list") {
+    let x = v;
+    if (typeof x === "string") { try { x = JSON.parse(x); } catch { x = BAD; } }
+    out = Array.isArray(x) ? x : BAD;
+    if (out !== BAD) return out;
+  }
   else if (p.type === "bar") out = typeof v === "number" && Number.isInteger(v) ? v : typeof v === "string" && v.trim() ? v.trim() : BAD;
   else if (p.type === "int" || p.type === "number") {
     const n = typeof v === "number" ? v : typeof v === "string" && v.trim() ? Number(v) : NaN;
@@ -129,7 +142,7 @@ function coerce(p: Param, v: unknown): unknown {
 export function describeParam(p: Param): string {
   const kind = p.values ? p.values.join(" | ")
     : p.type === "int" || p.type === "number" ? `${p.type === "int" ? "integer" : "number"}${p.min !== undefined && p.max !== undefined ? ` ${p.min}…${p.max}` : p.min !== undefined ? ` ≥ ${p.min}` : p.max !== undefined ? ` ≤ ${p.max}` : ""}`
-    : p.type === "boolean" ? "true | false" : p.type === "bar" ? "measure number" : "text";
+    : p.type === "boolean" ? "true | false" : p.type === "bar" ? "measure number" : p.type === "list" ? "list" : "text";
   return `${kind}${p.required ? " (required)" : ""}${p.about ? ` — ${p.about}` : ""}`;
 }
 

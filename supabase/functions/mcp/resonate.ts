@@ -5,6 +5,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { action as findAction, capabilitiesBrief, capabilitiesData, checkParams, gather, query as findQuery, ACTIONS, QUERIES, type QueryName } from "./catalog.ts";
 import { sameSpan } from "./highlight.ts";
+import * as A from "./audit.ts";
 import { PDFDocument } from "pdf-lib";
 
 type Sb = SupabaseClient;
@@ -12,7 +13,7 @@ type Json = Record<string, unknown>;
 
 export const INSTRUCTIONS = `Resonate is the user's singing and piano app: songs as sheet music, sung along with (it grades each note's pitch and timing from the microphone) or played on the piano.
 Sheet music: Resonate's Score shows a song as sheet music, often read by OCR from the user's PDF. get_score_view = what the Score shows and the bars the user highlighted (their notes as text, a picture of the drawn bars, the same bars on the original PDF with a red border); get_score_xml and get_score_pdf = the song's own files. Use them for questions about the music and its transcription ("is this bar read right?": compare the PDF picture with the notes, bar by bar, and say exactly what differs). control_resonate's score_* actions move, highlight and play the Score.
-To check or fix a song's transcription against its PDF ("fix up this song", "look for errors"), read_resonate audit_guide first: it gives the procedure and the tools, and works with no device open.
+To check or fix a song's transcription against its PDF ("fix up this song", "look for errors"), read_resonate audit_guide first: it gives the procedure and the tools, and works with no device open. An audit goes in batches: read_resonate audit_batch, then always control_resonate audit_complete — a correction alone doesn't count as a check.
 Resonate gains abilities without new tools: get_capabilities lists every control_resonate action and read_resonate query it has now, with their parameters. Call it when the user asks for something no tool here obviously covers, or when an action is refused as unknown.`;
 
 // How takes an assistant starts go (Assistants page): the "Get ready" countdown before them.
@@ -253,7 +254,7 @@ export async function control(sb: Sb, input: Json, by = "Assistant") {
   if (entry.server) {
     const a = checked.args as Json;
     const r = action === "correct_bar" ? await correctBar(sb, a, by) : action === "remove_correction" ? await removeCorrection(sb, a)
-      : action === "audit_mark" ? await auditMark(sb, a) : action === "audit_reset" ? await auditReset(sb, a) : await clearCorrections(sb, a);
+      : action === "audit_mark" ? await auditMark(sb, a, by) : action === "audit_reset" ? await auditReset(sb, a) : action === "audit_complete" ? await auditComplete(sb, a, by) : await clearCorrections(sb, a);
     return r;
   }
   const { data: devs } = await sb.from("devices").select("id,name,remote,seen_at,state").eq("remote", true).limit(1);
@@ -312,18 +313,19 @@ const READERS = {
   corrections: (sb, a) => getCorrections(sb, String(a.song)),
   bars: (sb, a) => getBars(sb, String(a.song), a.from_measure as number | string | undefined, a.to_measure as number | string | undefined),
   audit: (sb, a) => getAudit(sb, String(a.song)),
+  audit_batch: (sb, a, by) => getAuditBatch(sb, a, by),
   audit_guide: () => Promise.resolve(okData({ guide: AUDIT_GUIDE })),
   fingering: (sb, a) => getFingering(sb, String(a.song), a.from_measure as number | string | undefined, a.to_measure as number | string | undefined, str(a.hand)),
-} satisfies Record<QueryName, (sb: Sb, a: Json) => Promise<unknown>>;
+} satisfies Record<QueryName, (sb: Sb, a: Json, by: string) => Promise<unknown>>;
 export function queryName(what: unknown): string {
   return findQuery(what)?.name ?? String(what ?? "");
 }
-export async function read(sb: Sb, input: Json) {
+export async function read(sb: Sb, input: Json, by = "Assistant") {
   const found = findQuery(input.what);
   if (!found) return failData(`Nothing called “${String(input.what ?? "")}” to read.`, { what: Object.keys(QUERIES), details: "get_capabilities describes each and its parameters." });
   const checked = checkParams(`read_resonate “${found.name}”`, found.entry, gather(input, ["what"]));
   if ("error" in checked) return (found.entry.score ? failData : fail)(checked.error, { details: "get_capabilities lists each query's parameters." });
-  return await READERS[found.name](sb, checked.args);
+  return await READERS[found.name](sb, checked.args, by);
 }
 
 // --- Sheet music: the Score on the user's devices, what they highlighted, the song's own files ------
@@ -621,7 +623,8 @@ export async function getScoreView(sb: Sb) {
 const CORR_MAX = 400; // corrections a song
 const BAR_MAX = 60000; // characters a corrected <measure>
 type CorrItem = { id: string; part: string; measure: string; xml: string; was: string | null; why: string; by: string; at: string };
-const normXml = (s: string) => s.replace(/>\s+</g, "><").replace(/\s+/g, " ").trim();
+// (the engraver's positions left out: compactBars hands bars out without them)
+const normXml = (s: string) => s.replace(/\s(?:default|relative)-[xy]="[^"]*"/g, "").replace(/>\s+</g, "><").replace(/\s+/g, " ").trim();
 
 // The song's parts as the cloud file has them, or null when it has no file there (a sample, or not
 // uploaded): its bars can't be checked then — a correction is kept with no `was`.
@@ -700,7 +703,8 @@ export async function correctBar(sb: Sb, a: Json, by: string) {
   const { error } = await corrSave(sb, s.id, items);
   if (error) return failData(`Couldn't keep it: ${error.message}`);
   return okData({ corrected: { song: s.id, title: s.title, part: pp.id || "(first)", measure }, corrections: items.length,
-    note: `Every device shows it now (a small dot on the bar).${parts ? "" : " This song's file isn't in the cloud: the bar couldn't be checked against it."}` });
+    note: `Every device shows it now (a small dot on the bar).${parts ? "" : " This song's file isn't in the cloud: the bar couldn't be checked against it."}`,
+    ...(await auditAfterCorrection(sb, s, measure)) });
 }
 export async function removeCorrection(sb: Sb, a: Json) {
   const s = await findSong(sb, String(a.song));
@@ -737,11 +741,11 @@ export async function getCorrections(sb: Sb, q: string) {
   });
 }
 // --- Auditing a song against its PDF without a device (v188): the PDF's systems cut by a device
-// (public/barshare.js → public.score_bars), the audit's progress (public.score_audit) -------------------
+// (public/barshare.js → public.score_bars), the audit's state (public.score_audit, audit.ts: batches,
+// a disposition per bar, tied to the file's sha — v190) -------------------------------------------------
 
 const BARS_MAX = 8;      // bars in one read_resonate bars answer
 const BARS_PICS = 4;     // pictures in one answer
-type AuditData = { v: 1; checked: string[]; unsure: { measure: string; part?: string; note: string }[]; at?: string };
 
 // The song's bar numbers in order: the cloud MusicXML's first part, else the cut pages'.
 async function barNumbers(sb: Sb, s: SongRef): Promise<string[] | null> {
@@ -761,6 +765,53 @@ function rangeIdx(numbers: string[], from: unknown, to: unknown): { a: number; b
   if (b < 0) return { error: `No measure numbered “${to}” (${range}).` };
   return b < a ? { a: b, b: a } : { a, b };
 }
+// The song's file version now (sync's sha256 of the stored MusicXML), or null.
+async function songSha(sb: Sb, id: string): Promise<string | null> {
+  const { data: row } = await sb.from("sync_items").select("data").eq("kind", "song").eq("id", id).eq("deleted", false).maybeSingle();
+  const sha = (row?.data as Json)?.sha;
+  return typeof sha === "string" ? sha : null;
+}
+
+// The print's lines holding some bars: [text label, image] pairs, ≤ BARS_PICS lines.
+async function pdfPictures(sb: Sb, s: SongRef, want: Set<string>) {
+  const { data: meta } = await sb.from("score_bars").select("page,sha,measures").eq("song", s.id).order("page");
+  if (!meta?.length) return null;
+  const pages = meta.filter((r) => ((r.measures as string[]) || []).some((m) => want.has(m))).map((r) => r.page as number);
+  const pics: Content[] = [], shown: Json[] = [];
+  if (pages.length) {
+    const { data: rows } = await sb.from("score_bars").select("page,data").eq("song", s.id).in("page", pages).order("page");
+    for (const r of rows || []) {
+      for (const sys of (((r.data as Json)?.systems as Json[]) || [])) {
+        const ms = (sys.measures as string[]) || [];
+        if (!ms.some((m) => want.has(m)) || shown.length >= BARS_PICS) continue;
+        pics.push({ type: "text", text: `PDF page ${r.page}, the line with bars ${ms[0]}–${ms[ms.length - 1]}:` });
+        pics.push({ type: "image", data: String(sys.img), mimeType: "image/jpeg" });
+        shown.push({ page: r.page, bars: `${ms[0]}–${ms[ms.length - 1]}` });
+      }
+    }
+  }
+  return { meta, pics, shown };
+}
+// Some bars' MusicXML, compact: no file header; per part its id, name and what's in effect at the first
+// bar (divisions, key, time, clefs), then the measures with the engraver's positions taken out
+// (default-x / -y, relative-x / -y: they don't change what's played, and correct_bar doesn't need them).
+function compactBars(xml: string, measures: string[]): string {
+  const head = xml.slice(0, xml.search(/<part(?=[\s>])/));
+  const names = new Map<string, string>();
+  for (const m of head.matchAll(/<score-part[^>]*\bid="([^"]+)"[^>]*>([\s\S]*?)<\/score-part>/g)) names.set(m[1], (/<part-name[^>]*>([^<]*)<\/part-name>/.exec(m[2])?.[1] || "").trim());
+  const want = new Set(measures);
+  let out = "";
+  for (const pm of xml.matchAll(PART_RE)) {
+    const id = /^<part[^>]*\bid="([^"]*)"/.exec(pm[0])?.[1] || "";
+    const ms = pm[0].match(MEASURE_RE) || [];
+    const i0 = ms.findIndex((m) => want.has(barNo(m)));
+    if (i0 < 0) continue;
+    const carry = i0 > 0 ? inEffect(ms.slice(0, i0)) : "";
+    out += `<!-- part ${id}${names.get(id) ? ` “${names.get(id)}”` : ""}${carry ? `; in effect: ${carry}` : ""} -->\n`;
+    for (const m of ms) if (want.has(barNo(m))) out += m.replace(/\s(?:default|relative)-[xy]="[^"]*"/g, "") + "\n";
+  }
+  return out;
+}
 
 export async function getBars(sb: Sb, q: string, from?: number | string, to?: number | string) {
   const s = await findSong(sb, q);
@@ -770,131 +821,160 @@ export async function getBars(sb: Sb, q: string, from?: number | string, to?: nu
     return failData("The PDF's bars aren't ready for this song yet.", { song: s.id, title: s.title,
       note: "A device that has this song's PDF cuts it into its systems by itself, within a minute of opening Resonate (signed in, with an assistant connected). Until then: get_score_view on a device showing the Score (control_resonate score_select those bars first), or get_score_pdf." });
   }
-  const order = meta.flatMap((r) => ((r.measures as string[]) || []).map((m) => ({ m, page: r.page as number })));
-  const numbers = order.map((x) => x.m);
+  const numbers = meta.flatMap((r) => (r.measures as string[]) || []);
   const fromN = from ?? numbers[0];
   const r0 = rangeIdx(numbers, fromN, to ?? fromN);
   if ("error" in r0) return failData(r0.error);
   const b = Math.min(r0.b, r0.a + BARS_MAX - 1);
   const want = new Set(numbers.slice(r0.a, b + 1));
-  const pages = [...new Set(order.slice(r0.a, b + 1).map((x) => x.page))];
-  const { data: rows } = await sb.from("score_bars").select("page,data").eq("song", s.id).in("page", pages).order("page");
-  const pics: Content[] = [], shown: Json[] = [];
-  for (const r of rows || []) {
-    for (const sys of (((r.data as Json)?.systems as Json[]) || [])) {
-      const ms = (sys.measures as string[]) || [];
-      if (!ms.some((m) => want.has(m)) || pics.length >= 2 * BARS_PICS) continue;
-      pics.push({ type: "text", text: `The original PDF, page ${r.page}: the line holding bars ${ms[0]}–${ms[ms.length - 1]}` });
-      pics.push({ type: "image", data: String(sys.img), mimeType: "image/jpeg" });
-      shown.push({ page: r.page, bars: `${ms[0]}–${ms[ms.length - 1]}` });
-    }
-  }
-  // The notes as Resonate reads them now (the corrections applied)
+  const pp = (await pdfPictures(sb, s, want))!;
   const items = await corrRow(sb, s.id);
   const cx = await cloudXml(sb, s.id);
   let notes: Content[] = [], corrected: string[] = [], stale = false;
+  const sha = await songSha(sb, s.id);
   if (!("error" in cx)) {
-    const sl = sliceScore(withCorrections(cx.xml, items), numbers[r0.a], numbers[b]);
-    if (!("error" in sl)) notes = [{ type: "text", text: `The bars' MusicXML as Resonate reads them now${items.length ? " (corrections applied)" : ""}:\n${sl.out}` }];
+    notes = [{ type: "text", text: `The bars as Resonate reads them now${items.length ? " (corrections applied)" : ""}:\n${compactBars(withCorrections(cx.xml, items), [...want])}` }];
     corrected = items.filter((x) => want.has(x.measure)).map((x) => `${x.measure}${x.part ? ` (${x.part})` : ""}`);
-    const { data: row } = await sb.from("sync_items").select("data").eq("kind", "song").eq("id", s.id).eq("deleted", false).maybeSingle();
-    const sha = (row?.data as Json)?.sha;
-    stale = typeof sha === "string" && meta.some((m) => m.sha && m.sha !== sha);
+    stale = !!sha && meta.some((m) => m.sha && m.sha !== sha);
   }
+  const audit = A.load((await auditData(sb, s.id)), sha);
   return okData({
     song: s.id, title: s.title,
     bars: `${numbers[r0.a]}–${numbers[b]}`, ...(b < r0.b ? { more: `At most ${BARS_MAX} bars an answer: ask again from_measure ${numbers[b + 1]}.`, next_from_measure: numbers[b + 1] } : {}),
-    next_bar_after: numbers[b + 1] ?? null,
-    pictures: shown, ...(corrected.length ? { corrected_here: corrected } : {}),
+    pictures: pp.shown, ...(corrected.length ? { corrected_here: corrected } : {}),
     ...(stale ? { stale: "These pictures were cut from an older conversion of the song: bar numbers may not match the notes. Compare carefully, or wait for a device to cut it again." } : {}),
     ...("error" in cx ? { notes_missing: cx.error } : {}),
-    how: "Compare each picture (the print) with the notes, staff by staff. Each picture is a whole line of the print, so it may hold bars beyond the ones asked: only judge the bars asked.",
-  }, [...pics, ...notes]);
+    ...(audit.batch ? A.nextCall(audit, s.id, numbers, sha) : { audit: "Looking at bars here doesn't record them as checked: an audit goes through read_resonate audit_batch and control_resonate audit_complete." }),
+  }, [...pp.pics, ...notes]);
 }
 
-async function auditRow(sb: Sb, song: string): Promise<AuditData> {
+async function auditData(sb: Sb, song: string): Promise<unknown> {
   const { data } = await sb.from("score_audit").select("data").eq("song", song).maybeSingle();
-  const d = (data?.data as Json) || {};
-  return { v: 1, checked: Array.isArray(d.checked) ? (d.checked as string[]) : [], unsure: Array.isArray(d.unsure) ? (d.unsure as AuditData["unsure"]) : [], at: d.at as string | undefined };
+  return data?.data ?? null;
 }
-// The runs of bars not checked yet, as "12–18, 40, 52–60".
-function runsOf(numbers: string[], done: Set<string>): string[] {
-  const out: string[] = [];
-  let start = -1;
-  for (let i = 0; i <= numbers.length; i++) {
-    const open = i < numbers.length && !done.has(numbers[i]);
-    if (open && start < 0) start = i;
-    if (!open && start >= 0) { out.push(start === i - 1 ? numbers[start] : `${numbers[start]}–${numbers[i - 1]}`); start = -1; }
-  }
-  return out;
+async function auditSave(sb: Sb, song: string, a: A.Audit) {
+  return await sb.from("score_audit").upsert({ song, data: a, updated_at: new Date().toISOString() }, { onConflict: "user_id,song" });
+}
+// The song, its bar numbers, its file version and its audit — or why not.
+type AuditCtx = { s: SongRef; numbers: string[]; sha: string | null; audit: A.Audit };
+async function auditCtx(sb: Sb, q: string): Promise<AuditCtx | { error: ReturnType<typeof failData> }> {
+  const s = await findSong(sb, q);
+  if (!s) return { error: failData(`No song like “${q}”.`, { songs: (await songs(sb)).map((x) => x.title) }) };
+  const [numbers, sha, d] = await Promise.all([barNumbers(sb, s), songSha(sb, s.id), auditData(sb, s.id)]);
+  if (!numbers) return { error: failData(`“${s.title}” has no notes in the cloud to audit.`) };
+  return { s, numbers, sha, audit: A.load(d, sha) };
 }
 
 export async function getAudit(sb: Sb, q: string) {
-  const s = await findSong(sb, q);
-  if (!s) return failData(`No song like “${q}”.`, { songs: (await songs(sb)).map((x) => x.title) });
-  const [numbers, audit, items, bars] = await Promise.all([barNumbers(sb, s), auditRow(sb, s.id), corrRow(sb, s.id), sb.from("score_bars").select("page").eq("song", s.id)]);
-  if (!numbers) return failData(`“${s.title}” has no notes in the cloud to audit.`);
-  const done = new Set(audit.checked);
-  const left = numbers.filter((n) => !done.has(n));
-  const next = left[0] ?? null;
+  const c = await auditCtx(sb, q);
+  if ("error" in c) return c.error;
+  const { s, numbers, sha, audit } = c;
+  const [items, bars] = await Promise.all([corrRow(sb, s.id), sb.from("score_bars").select("page").eq("song", s.id)]);
   return okData({
     song: s.id, title: s.title,
-    bars_in_song: numbers.length, checked: numbers.length - left.length, left: left.length,
-    not_checked: runsOf(numbers, done).slice(0, 40),
-    next_bar: next,
-    unsure: audit.unsure,
-    corrected: items.map((x) => `${x.measure}${x.part ? ` (${x.part})` : ""}`),
-    pdf_pictures: bars.data?.length ? "ready (read_resonate bars)" : "not cut yet — a device with the song's PDF does it on its own once Resonate is open; meanwhile get_score_view on a device showing the Score",
-    last_marked: audit.at ? ago(audit.at) : null,
-    next_step: next ? `read_resonate bars {song: "${s.id}", from_measure: "${next}", to_measure: "${left[Math.min(3, left.length - 1)]}"}` : "Every bar is checked: tell the user what you corrected and what you left unsure.",
+    progress: A.progress(audit, numbers, sha),
+    corrections: items.map((x) => `${x.measure}${x.part ? ` (${x.part})` : ""}`),
+    pdf_pictures: bars.data?.length ? "ready" : "not cut yet — a device with the song's PDF does it on its own once Resonate is open there; meanwhile get_score_view on a device showing the Score",
+    last_activity: audit.at ? ago(audit.at) : null,
+    ...A.nextCall(audit, s.id, numbers, sha),
   });
 }
 
-export async function auditMark(sb: Sb, a: Json) {
-  const s = await findSong(sb, String(a.song));
-  if (!s) return failData(`No song like “${a.song}”.`);
-  const numbers = await barNumbers(sb, s);
-  if (!numbers) return failData(`“${s.title}” has no notes in the cloud to audit.`);
+// The next batch of an audit (or the one still open — whoever opened it): its bars' pictures and notes,
+// and the exact audit_complete call to close it.
+export async function getAuditBatch(sb: Sb, a: Json, by = "Assistant") {
+  const c = await auditCtx(sb, String(a.song));
+  if ("error" in c) return c.error;
+  const { s, numbers, sha } = c;
+  const now = new Date().toISOString();
+  const o = A.openBatch(c.audit, numbers, sha, { size: a.size == null ? undefined : Number(a.size), from: a.from_measure == null ? undefined : String(a.from_measure), by, id: crypto.randomUUID().slice(0, 6), now });
+  if ("error" in o) return failData(o.error!);
+  if (!o.batch) return okData({ song: s.id, title: s.title, progress: A.progress(o.audit, numbers, sha), done: "Every bar is reviewed: tell the user what you corrected and the bars left unsure." });
+  if (!o.resumed) {
+    const { error } = await auditSave(sb, s.id, o.audit);
+    if (error) return failData(`Couldn't open a batch: ${error.message}`);
+  }
+  const b = o.batch, want = new Set(b.measures);
+  const items = await corrRow(sb, s.id);
+  const pp = a.pictures === false ? null : await pdfPictures(sb, s, want);
+  const cx = await cloudXml(sb, s.id);
+  const content: Content[] = [...(pp?.pics || [])];
+  if (!("error" in cx)) content.push({ type: "text", text: `Bars ${b.measures.join(", ")} as Resonate reads them now${items.some((x) => want.has(x.measure)) ? " (corrections applied)" : ""}:\n${compactBars(withCorrections(cx.xml, items), b.measures)}` });
+  const pr = A.progress(o.audit, numbers, sha);
+  return okData({
+    song: s.id, title: s.title,
+    batch: b.id, measures: b.measures,
+    ...(o.resumed ? { resumed: `This batch was opened ${ago(b.opened) ?? "earlier"}${b.by && b.by !== by ? ` by ${b.by}` : ""} and isn't closed: finish it first (a new one opens only after audit_complete).` } : {}),
+    ...(b.corrected.length ? { corrected_in_batch: b.corrected } : {}),
+    pictures: pp ? pp.shown : "left out (pictures: false)",
+    ...(pp && !pp.shown.length ? { pictures_missing: "No picture of these bars yet — a device with the song's PDF cuts them once Resonate is open there. Don't call a bar ok without seeing it: not_reviewed." } : {}),
+    ...("error" in cx ? { notes_missing: cx.error } : {}),
+    progress: { reviewed: pr.reviewed, of: pr.bars },
+    rules: "Judge only these bars (a picture is a whole printed line). Clear misreads: control_resonate correct_bar, one bar a call. Then ALWAYS close the batch with audit_complete — a disposition for every bar you looked at; bars you didn't get to: not_reviewed. Nothing counts as checked until then.",
+    ...A.nextCall(o.audit, s.id, numbers, sha),
+  }, content);
+}
+
+export async function auditComplete(sb: Sb, a: Json, by = "Assistant") {
+  const c = await auditCtx(sb, String(a.song));
+  if ("error" in c) return c.error;
+  const { s, numbers, sha } = c;
+  const items = await corrRow(sb, s.id);
+  const corrections = new Set(items.map((x) => x.measure));
+  const r = A.complete(c.audit, { batch: String(a.batch ?? ""), results: a.results, abandon: a.abandon === true, corrections, sha, now: new Date().toISOString(), by, numbers });
+  if ("error" in r) return failData(r.error!, { ...(r.details ? { details: r.details } : {}), ...A.nextCall(c.audit, s.id, numbers, sha) });
+  if (!(r.result as Json).repeated) {
+    const { error } = await auditSave(sb, s.id, r.audit);
+    if (error) return failData(`Couldn't record it: ${error.message} — call audit_complete again with the same batch.`);
+  }
+  return okData({ song: s.id, ...r.result, ...A.nextCall(r.audit, s.id, numbers, sha) });
+}
+
+// (2026-12-07.2's audit_mark: kept for old chats — bars looked at, outside a batch)
+export async function auditMark(sb: Sb, a: Json, by = "Assistant") {
+  const c = await auditCtx(sb, String(a.song));
+  if ("error" in c) return c.error;
+  const { s, numbers, sha, audit } = c;
   const r = rangeIdx(numbers, a.from_measure, a.to_measure);
   if ("error" in r) return failData(r.error);
   const bars = numbers.slice(r.a, r.b + 1);
-  const audit = await auditRow(sb, s.id);
-  const done = new Set(audit.checked);
-  for (const n of bars) done.add(n);
-  const status = String(a.status ?? "ok");
-  if (status === "unsure") {
-    const note = String(a.note ?? "").trim().slice(0, 200);
-    for (const n of bars) {
-      audit.unsure = audit.unsure.filter((u) => !(u.measure === n && (u.part ?? "") === String(a.part ?? "")));
-      audit.unsure.push({ measure: n, ...(a.part ? { part: String(a.part) } : {}), note: note || "unsure" });
-    }
-  } else {
-    audit.unsure = audit.unsure.filter((u) => !bars.includes(u.measure));
-  }
-  audit.checked = numbers.filter((n) => done.has(n));
-  audit.at = new Date().toISOString();
-  const { error } = await sb.from("score_audit").upsert({ song: s.id, data: audit, updated_at: audit.at }, { onConflict: "user_id,song" });
+  const status = String(a.status ?? "ok") === "unsure" ? "unsure" : "ok";
+  const note = String(a.note ?? "").trim().slice(0, 300);
+  if (status === "unsure" && !note) return failData("unsure needs a note: what you couldn't tell.");
+  const corrected = new Set((await corrRow(sb, s.id)).map((x) => x.measure));
+  const now = new Date().toISOString();
+  const checks = { ...audit.checks };
+  for (const n of bars) checks[n] = { st: status === "unsure" ? "unsure" : corrected.has(n) ? "corrected" : "ok", sha, at: now, by, ...(a.part ? { part: String(a.part) } : {}), ...(note ? { note } : {}) };
+  const next: A.Audit = { ...audit, checks, at: now };
+  const { error } = await auditSave(sb, s.id, next);
   if (error) return failData(`Couldn't keep it: ${error.message}`);
-  const left = numbers.filter((n) => !done.has(n));
-  return okData({ marked: { song: s.id, bars: bars.length > 1 ? `${bars[0]}–${bars[bars.length - 1]}` : bars[0], status },
-    checked: numbers.length - left.length, of: numbers.length, next_bar: left[0] ?? null });
+  return okData({ marked: { song: s.id, bars: bars.length > 1 ? `${bars[0]}–${bars[bars.length - 1]}` : bars[0], status }, progress: A.progress(next, numbers, sha), ...A.nextCall(next, s.id, numbers, sha) });
 }
 export async function auditReset(sb: Sb, a: Json) {
   const s = await findSong(sb, String(a.song));
   if (!s) return failData(`No song like “${a.song}”.`);
   const { error } = await sb.from("score_audit").delete().eq("song", s.id);
   if (error) return failData(`Couldn't reset it: ${error.message}`);
-  return okData({ reset: s.id });
+  return okData({ reset: s.id, next_action: `read_resonate audit_batch {song: "${s.id}"} starts again from the first bar.` });
+}
+// After correct_bar: where the audit stands (inside a batch: noted for audit_complete; outside one: a
+// check of that bar no longer holds).
+async function auditAfterCorrection(sb: Sb, s: SongRef, measure: string) {
+  try {
+    const d = await auditData(sb, s.id);
+    if (!d) return { audit_pending: false, note_audit: "Outside an audit: this bar isn't recorded as checked." };
+    const [numbers, sha] = await Promise.all([barNumbers(sb, s), songSha(sb, s.id)]);
+    const r = A.noteCorrection(A.load(d, sha), measure, new Date().toISOString());
+    await auditSave(sb, s.id, r.audit);
+    return { ...A.nextCall(r.audit, s.id, numbers || [], sha), ...(r.inBatch ? {} : { note_audit: r.audit.batch ? `Bar ${measure} isn't in the open batch (${r.audit.batch.measures.join(", ")}).` : "Outside an audit batch: this bar isn't recorded as checked." }) };
+  } catch { return {}; }
 }
 
-export const AUDIT_GUIDE = `Auditing a song against its PDF ("fix up this song", "look for errors", "check bars 12–20"). No device needs to be open.
-1. read_resonate audit {song}: what's checked already, what's left, the next bar, the bars corrected and left unsure. Pick up where it left off — never start over unless the user asks (then control_resonate audit_reset {song}).
-2. Loop, about 4 bars at a time, from audit's next_bar (or the bars the user asked for):
-   a. read_resonate bars {song, from_measure, to_measure}: pictures of the original PDF's lines holding those bars, and the bars' MusicXML as Resonate reads them now (corrections applied). A picture shows a whole line of the print — judge only the bars asked.
-   b. Compare part by part, staff by staff: pitches (with the key and accidentals), rhythms (each voice must fill its bar), ties, rests, clefs, key / time changes, the lyrics under the tune. Only what is clearly wrong against the print — not engraving differences (beaming, stem direction, spacing, layout).
-   c. Each clear misread: control_resonate correct_bar {song, measure, part, xml, why} — the whole corrected <measure> of that part, everything you aren't fixing kept exactly as it is (get_score_xml {song, from_measure, to_measure, part} has the bar as stored). why = a few words ("G4 read as A4", "tie lost"). One bar a call.
-   d. Something you can't tell from the picture (a smudge, too small, a guess): don't change it — control_resonate audit_mark {song, from_measure, to_measure, status: "unsure", part?, note}.
-   e. Then control_resonate audit_mark {song, from_measure, to_measure} (status "ok": looked at, corrected or fine). Mark every stretch before moving on: that's how an interrupted audit resumes.
-3. Keep the user posted briefly as you go (every page or so: "bars 1–24 checked, 3 fixed"). Don't read out every change unless asked. If the conversation or the user stops you, everything marked so far is kept.
-4. At the end: how many bars were checked, which you corrected (and why, in a few words each), and the unsure ones for the user to look at.
-If read_resonate bars says the pictures aren't ready: a device with the song's PDF cuts them by itself once Resonate is open there (signed in); meanwhile control_resonate score_select those bars on a device showing the Score, then get_score_view has the PDF picture. Light edits the user asks for (a note, a word) on any song: the same correct_bar.`;
+export const AUDIT_GUIDE = `Auditing a song against its PDF ("fix up this song", "look for errors", "check bars 12–20"). No device needs to be open. The server keeps the audit's state; it resumes where it stopped, with any assistant.
+1. read_resonate audit_batch {song} (size 1–8 bars, default 4; from_measure to start elsewhere): the next bars to review — pictures of the original PDF's lines holding them and their notes as Resonate reads them now. If a batch is still open (yours or an earlier conversation's), it hands that one back: finish it.
+2. Compare part by part, staff by staff: pitches (with the key and accidentals), rhythms (each voice fills its bar), ties, rests, clefs, key / time changes, the lyrics under the tune. Only what is clearly wrong against the print — not engraving (beaming, stems, spacing). Judge only the batch's bars.
+3. Each clear misread: control_resonate correct_bar {song, measure, part, xml, why} — the whole corrected <measure> of that part, everything you aren't fixing kept as it is; why = a few words ("G4 read as A4"). One bar a call.
+4. ALWAYS close the batch: control_resonate audit_complete {song, batch, results: [{measure, status}]} — status ok (matches the print), corrected (you called correct_bar on it), unsure (you can't tell confidently: give part and note; don't guess a correction), not_reviewed (you didn't get to it). Bars left out stay to review. Retrying the same call is safe. Nothing counts as checked until audit_complete — a correction alone doesn't.
+5. Its answer has the progress and the exact next call: repeat from 1. Keep the user posted briefly (every page or so). If you must stop, close the open batch first (not_reviewed for what you didn't look at; abandon: true if you looked at nothing).
+6. At the end (read_resonate audit {song} for the totals): what you corrected, and the unsure bars for the user.
+If the pictures aren't ready: a device with the song's PDF cuts them once Resonate is open there; meanwhile mark those bars not_reviewed. read_resonate bars {song, from_measure, to_measure} looks at any bars without an audit; light edits the user asks for: correct_bar alone.`;

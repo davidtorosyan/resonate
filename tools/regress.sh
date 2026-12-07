@@ -93,6 +93,7 @@ run importcontract 60 node importcontract.mjs   # every recorded real import run
 run synclib 120 node synclib.mjs                # the real sync.js against a fake cloud (offline)
 run syncvol 60 node syncvol.mjs                 # a profile's volume calibration stays per device (E5), its name / range synced
 run mcpcatalog 60 node --experimental-strip-types --no-warnings mcpcatalog.mjs # the frozen MCP tool list
+run auditcases 30 node --experimental-strip-types --no-warnings auditcases.mjs # audits: batches, partial / interrupted / resumed
 run corrcases 30 node corrcases.mjs # corrections: bars an assistant corrected, applied
 run vcheck 60 node vcheck.mjs                   # ?v=<badge> on every local module address; every page's badge
 run accuracy-constants 30 node accuracy/constcheck.mjs # the native runs' -constant s = the web worker's

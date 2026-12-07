@@ -208,3 +208,7 @@ The owner: every time the connector was activated, the assistant spent a long ti
 
 `read_resonate bars` (the original PDF's lines as pictures + the bars' MusicXML with corrections), `read_resonate audit` and `control_resonate audit_mark` / `audit_reset` (progress, so an audit resumes), `audit_guide` rewritten, one line in the instructions pointing to it (a client sees that line only after a refresh). The pictures come from a device (public/barshare.js → public.score_bars). Deployed as function version 16, read back byte-identical. CLAUDE.md "Auditing without a device (v188)".
 
+
+## 2026-12-07.3: audits in batches
+
+`read_resonate audit_batch` / `control_resonate audit_complete` (supabase/functions/mcp/audit.ts): only bars named in audit_complete count as reviewed; a batch left open is handed back to whichever assistant asks next; checks tied to the file's sha; answers carry `audit_pending` / `active_batch` / `next_action`; a new parameter type `list`. Descriptions say it in the catalog (live) and the instructions (after a refresh). Function version 17, read back byte-identical. tools/auditcases.mjs.

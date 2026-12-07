@@ -72,7 +72,10 @@ check(/needs song/.test(r.error || ""), `fingering needs a song: ${r.error}`);
 check(C.CHANGES.some((c) => c.version === "2026-11-23" && /fingering/.test(c.note)), "2026-11-23's CHANGES line names the fingering read");
 check(C.CHANGES.some((c) => c.version === "2026-12-05" && /correct_bar/.test(c.note)), "2026-12-05's CHANGES line names the corrections");
 check(C.CHANGES.some((c) => c.version === "2026-12-07" && /coaching/.test(c.note)) && !("coaching" in C.QUERIES), "2026-12-07: the coaching playbook gone");
-check(C.VERSION === "2026-12-07.2" && C.QUERIES.bars && C.QUERIES.audit && C.ACTIONS.audit_mark?.server && C.ACTIONS.audit_reset?.server && /audit_mark/.test(C.CHANGES.at(-1).note), `VERSION ${C.VERSION}: bars, audit, audit_mark / audit_reset (server)`);
+check(C.CHANGES.some((c) => c.version === "2026-12-07.2") && C.QUERIES.bars && C.QUERIES.audit && C.ACTIONS.audit_mark?.server && C.ACTIONS.audit_reset?.server, `2026-12-07.2: bars, audit, audit_mark / audit_reset (server)`);
+check(C.VERSION === "2026-12-07.3" && C.QUERIES.audit_batch && C.ACTIONS.audit_complete?.server && C.ACTIONS.audit_complete.params.results.type === "list" && C.ACTIONS.audit_complete.params.batch.required && /audit_complete/.test(C.CHANGES.at(-1).note), `VERSION ${C.VERSION}: audit_batch, audit_complete (server, results a list)`);
+{ const ok = C.checkParams("t", C.ACTIONS.audit_complete, { song: "x", batch: "b1", results: '[{"measure":"3","status":"ok"}]' }); check(!("error" in ok) && Array.isArray(ok.args.results), "a results list given as JSON text is read as a list"); }
+{ const bad = C.checkParams("t", C.ACTIONS.audit_complete, { song: "x", batch: "b1", results: "ok" }); check("error" in bad, "results that aren't a list are refused"); }
 r = C.checkParams("audit_mark", C.ACTIONS.audit_mark, { song: "x", from_measure: "12", to_measure: 15, status: "UNSURE" });
 check(r.args?.status === "unsure" && r.args.from_measure === "12" && r.args.to_measure === 15, `audit_mark's params: ${JSON.stringify(r.args)}`);
 for (const a of ["correct_bar", "remove_correction", "clear_corrections"]) check(C.ACTIONS[a]?.server && C.ACTIONS[a]?.score, `${a}: done on the server, a score action`);
@@ -82,7 +85,7 @@ const res = fs.readFileSync(path.join(DIR, "resonate.ts"), "utf8");
 check(/audit_guide first/.test(res) && /\bbars: \(sb, a\) => getBars\(/.test(res) && /\baudit: \(sb, a\) => getAudit\(/.test(res), "resonate.ts: the instructions point at audit_guide; READERS.bars / audit");
 check(/\bfingering: \(sb, a\) => getFingering\(/.test(res) && /from\("score_fingering"\)/.test(res) && /Not worked out yet — open the song on the Score once\./.test(res), "resonate.ts: READERS.fingering → getFingering on score_fingering, the not-yet answer");
 const caps = C.capabilitiesData();
-check(caps.version === C.VERSION && caps.control_resonate.score_play.params.speed.startsWith("number 50…100") && caps.read_resonate.status.same_as === "get_status" && JSON.stringify(caps).length < 12000, `get_capabilities answer (${JSON.stringify(caps).length} chars)`);
+check(caps.version === C.VERSION && caps.control_resonate.score_play.params.speed.startsWith("number 50…100") && caps.read_resonate.status.same_as === "get_status" && JSON.stringify(caps).length < 14000, `get_capabilities answer (${JSON.stringify(caps).length} chars)`);
 check(C.capabilitiesBrief().control_resonate.length === Object.keys(C.ACTIONS).length, "the brief in get_status names every action");
 
 // 3 still_highlighted (get_score_view): the stored focus' span vs the device state's selection.
