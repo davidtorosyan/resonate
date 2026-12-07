@@ -25,7 +25,7 @@ import {
   parseLyrics, lyricsText, partEvents, partText, totalOf, setLength, padParts, dropBar, syllableIndex, timeOf,
   spell, stepTo, posOf, pitchOfStep, durLetter, START_OCTAVE, placeEvent, eventAt, onsetOf,
   insertAt, removeRange, resize, isFill, fillersOf,
-} from "./composer.js?v=184";
+} from "./composer.js?v=185";
 const PN = ["voice", "rh", "lh"];
 const CLIP = "resonate.compose.clip";
 const HOLD_MS = 500;
@@ -154,7 +154,14 @@ select.chip { touch-action: manipulation; text-align: center; padding: 0 6px; }
 .se-float.bank { display: grid; grid-template-columns: repeat(5, 48px); gap: 6px; }
 .se-float.bank .bi { min-width: 48px; min-height: 52px; display: inline-flex; align-items: center; justify-content: center; touch-action: none; cursor: grab; padding: 0; }
 .se-float.bank .ni { width: 20px; height: 30px; }
-.se-float.chords { display: grid; grid-template-columns: repeat(4, 64px); gap: 6px; }
+.se-float.chords { display: flex; flex-direction: column; gap: 6px; }
+.se-float.chords .cg { display: grid; grid-template-columns: repeat(4, 64px); gap: 6px; }
+.se-float.chords .clb { align-self: flex-start; min-height: 40px; display: inline-flex; align-items: center; gap: 6px; padding: 0 10px; }
+.se-float.chords .clb .ni, .se-float.chords .cls .ni { width: 18px; height: 27px; }
+.se-float.chords .cls { display: grid; grid-template-columns: repeat(4, 64px); gap: 6px; }
+.se-float.chords .cls[hidden] { display: none; }
+.se-float.chords .cls button { min-height: 44px; display: inline-flex; align-items: center; justify-content: center; padding: 0; }
+.se-float.chords .cls button[aria-pressed="true"] { outline: 2px solid #ff9f40; }
 .se-float.chords .ci { min-width: 64px; min-height: 52px; display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; padding: 0; touch-action: none; cursor: grab; }
 .se-float.chords .ci b { font: 600 17px Georgia, "Times New Roman", serif; line-height: 1.1; }
 .se-float.chords .ci small { font-size: 12px; color: rgba(232,232,240,0.7); }
@@ -306,7 +313,26 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
   chordB.className = "icb chb";
   chordB.innerHTML = '<svg viewBox="0 0 22 26" aria-hidden="true"><g fill="currentColor"><ellipse cx="9" cy="20" rx="4.6" ry="3.3" transform="rotate(-20 9 20)"/><ellipse cx="9" cy="13" rx="4.6" ry="3.3" transform="rotate(-20 9 13)"/><ellipse cx="9" cy="6" rx="4.6" ry="3.3" transform="rotate(-20 9 6)"/></g><path d="M13.2 4.5V22" stroke="currentColor" stroke-width="1.6"/></svg>';
   chordB.setAttribute("aria-haspopup", "true");
-  const chordP = el("div", { className: "se-float chords" });
+  // (v185) the length chords come in with: a button opening the lengths (a quarter at first)
+  E.chordLen = 24;
+  const clB = btn("", "Chord length", () => { clS.hidden = !clS.hidden; clB.setAttribute("aria-expanded", String(!clS.hidden)); });
+  clB.className = "clb";
+  const clS = el("div", { className: "cls" });
+  clS.hidden = true;
+  for (const [d, t] of LENS) {
+    const b = btn("", t, () => { E.chordLen = d; clS.hidden = true; clB.setAttribute("aria-expanded", "false"); paintLen(); });
+    b.dataset.d = d;
+    b.innerHTML = noteIcon(d);
+    clS.append(b);
+  }
+  function paintLen() {
+    const t = LENS.find((x) => x[0] === E.chordLen)[1];
+    clB.innerHTML = `${noteIcon(E.chordLen)}<span>${t}</span><span aria-hidden="true">▾</span>`;
+    for (const b of clS.children) b.setAttribute("aria-pressed", String(Number(b.dataset.d) === E.chordLen));
+  }
+  paintLen();
+  const chordG = el("div", { className: "cg" });
+  const chordP = el("div", { className: "se-float chords" }, [clB, clS, chordG]);
   const moreB = btn("⚙", "Song: name, tempo, time, key, bars, text", () => toggle("more"));
   moreB.className = "icb";
   moreB.innerHTML = IC.gear;
@@ -640,7 +666,7 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
     const key = `${src.fifths}:${src.mode}`;
     if (key === chordKey) return;
     chordKey = key;
-    chordP.replaceChildren(...triads().map((c, i) => {
+    chordG.replaceChildren(...triads().map((c, i) => {
       const b = btn("", `${c.roman} · ${c.name}`);
       b.className = "ci";
       b.dataset.c = i;
@@ -1384,7 +1410,7 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
     });
     chordP.addEventListener("pointermove", (e) => {
       if (!g || e.pointerId !== g.id) return;
-      if (!g.on && Math.hypot(e.clientX - g.x, e.clientY - g.y) > 6) g.on = startDrag({ kind: "bank", d: 24, chord: g.c }, e.clientX, e.clientY, e.pointerType !== "mouse");
+      if (!g.on && Math.hypot(e.clientX - g.x, e.clientY - g.y) > 6) g.on = startDrag({ kind: "bank", d: E.chordLen, chord: g.c }, e.clientX, e.clientY, e.pointerType !== "mouse");
       if (g.on) moveDrag(e.clientX, e.clientY);
     });
     const up = (e) => {
