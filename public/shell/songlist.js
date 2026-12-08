@@ -7,16 +7,16 @@
 // them all. The conversions run one after another in the tray (tray.js: its queue), each row says
 // what its song is and where it is: "PDF only · 2d", "PDF · 2d" (converted), "queued", "converting
 // 3/7" — and, only when a newer engine would read it again, a quiet "v9 → v10" beside that.
-import { listSongs, addSong, addPdfSong, listPdfIds } from "../library.js?v=198";
-import { SAMPLES, songInfo } from "../catalog.js?v=198";
-import { readScoreFile, parseMusicXml } from "../musicxml.js?v=198";
-import { spaceChanged } from "../nav.js?v=198";
-import { forgetSong } from "../forget.js?v=198";
-import { titleFromFileName } from "../omr/importer.js?v=198";
-import { staleness, engineLabel, ENGINE_LABEL } from "../omr/engine.js?v=198";
-import { ic, fic, esc, openOverlay, closeOverlay, overlayOpen } from "./chrome.js?v=198";
-import { offers, takeOffer, listLinks, createLink, removeLink, copyShared } from "../shared.js?v=198";
-import { savedUser } from "../auth.js?v=198";
+import { listSongs, addSong, addPdfSong, listPdfIds } from "../library.js?v=199";
+import { SAMPLES, songInfo } from "../catalog.js?v=199";
+import { readScoreFile, parseMusicXml } from "../musicxml.js?v=199";
+import { spaceChanged } from "../nav.js?v=199";
+import { forgetSong } from "../forget.js?v=199";
+import { titleFromFileName } from "../omr/importer.js?v=199";
+import { staleness, engineLabel, ENGINE_LABEL } from "../omr/engine.js?v=199";
+import { ic, fic, esc, openOverlay, closeOverlay, overlayOpen } from "./chrome.js?v=199";
+import { offers, takeOffer, listLinks, createLink, removeLink, copyShared } from "../shared.js?v=199";
+import { savedUser } from "../auth.js?v=199";
 
 const SONG_KEY = "resonate.sing.song";
 const $ = (id) => document.getElementById(id);
@@ -242,7 +242,7 @@ export function mountSongs({ tray, view = () => null, onDeleted = () => {} }) {
         return;
       }
       say("Getting its PDF…");
-      import("../sync.js?v=198").then((m) => m.fetchPdf(id)).catch(() => false).then((ok) => {
+      import("../sync.js?v=199").then((m) => m.fetchPdf(id)).catch(() => false).then((ok) => {
         if (!ok) return say("Its PDF isn't on this device — sign in with sync on to get it.", "error");
         say("");
         tray.convert([id], { force: true });
@@ -267,7 +267,7 @@ export function mountSongs({ tray, view = () => null, onDeleted = () => {} }) {
   // and copied in one tap. Anyone with a link sees the song as it is here, signed in or not.
   const fmtDay = (ms) => new Date(ms).toLocaleDateString(undefined, { month: "short", day: "numeric" });
   const ends = (l) => (l.expires_at ? `Ends <em>${esc(new Date(l.expires_at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }))}</em>` : "<em>No end</em>");
-  const opened = (l) => (typeof l.opens !== "number" ? "" : ` · ${l.opens ? `opened by ${l.opens}` : "not opened yet"}`);
+  const opened = (l) => (typeof l.opens !== "number" ? "" : ` · ${l.opens ? `opened by ${l.opens}` : "not opened"}`);
   let share = null, shareId = null, toastT = 0;
   function shareEl() {
     if (share) return share;
@@ -278,16 +278,20 @@ export function mountSongs({ tray, view = () => null, onDeleted = () => {} }) {
       <div class="sh-head"><div class="sh-t"><h3 id="sh-title"></h3><small>Anyone with the link can open it</small></div>
         <button type="button" class="sh-plus" data-sh="plus" aria-label="New link" aria-expanded="false">+</button>
         <button type="button" class="sh-x" data-sh="close" aria-label="Close">✕</button></div>
+      <div class="sh-list"></div><div class="sh-toast" role="status"></div></div>
       <div class="sh-new" role="menu" hidden><div class="sh-lbl">Link lasts</div>
         <button type="button" role="menuitem" data-sh="new" data-h="24">1 day <small></small></button>
         <button type="button" role="menuitem" data-sh="new" data-h="168">1 week <small></small></button>
-        <button type="button" role="menuitem" data-sh="new" data-h="0">No end <small></small></button></div>
-      <div class="sh-list"></div><div class="sh-toast" role="status"></div></div>`;
+        <button type="button" role="menuitem" data-sh="new" data-h="0">No end <small></small></button></div>`;
     sheet.append(share);
     share.addEventListener("click", (e) => {
       e.stopPropagation();
       const b = e.target.closest("[data-sh]");
-      if (!b) { if (e.target === share) closeShare(); else plusMenu(false); return; }
+      if (!b) {
+        if (!share.querySelector(".sh-new").hidden) plusMenu(false);
+        else if (e.target === share) closeShare();
+        return;
+      }
       const act = b.dataset.sh;
       if (act === "close") closeShare();
       else if (act === "plus") plusMenu(share.querySelector(".sh-new").hidden);
@@ -320,7 +324,10 @@ export function mountSongs({ tray, view = () => null, onDeleted = () => {} }) {
       const sm = m.querySelectorAll("small");
       sm[0].textContent = fmtDay(Date.now() + day);
       sm[1].textContent = fmtDay(Date.now() + 7 * day);
-      m.style.top = `${Math.round(p.offsetTop + p.offsetHeight + 6)}px`;
+      // (above the +: the sheet sits at the screen's foot)
+      const sr = share.getBoundingClientRect(), pr = p.getBoundingClientRect();
+      m.style.bottom = `${Math.round(sr.bottom - pr.top + 8)}px`;
+      m.style.right = `${Math.round(sr.right - pr.right)}px`;
     }
     m.hidden = !on;
     p.setAttribute("aria-expanded", String(on));
@@ -464,7 +471,7 @@ export function mountSongs({ tray, view = () => null, onDeleted = () => {} }) {
     closeAdd();
     if (spaceChanged()) return;
     try {
-      const { buildScore } = await import("../composer.js?v=198");
+      const { buildScore } = await import("../composer.js?v=199");
       const n = (await listSongs()).filter((x) => /^New song( \d+)?$/.test(x.title)).length;
       const title = n ? `New song ${n + 1}` : "New song";
       const id = await addSong(title, buildScore({ title }).xml, { source: "compose" });
