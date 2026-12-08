@@ -30,22 +30,26 @@
 //       reading in English for the rest; patch 0033: a word the text font can't draw sized as
 //       Latin, not dropped as too big ("Siro Yerg", v196)
 export const ENGINE_N = 35;
-// The minor counts the clean-ups' versions on its own (a new major doesn't reset it): v21.1 = engine
-// 21 with the clean-ups of v152.
-//   1  the first minor kept (v152): every clean-up up to v151's, extras.js's text, at conversion only
-//   2  a lone "3" in Russian lyrics is "э" (v158)
-export const CLEAN_N = 2;
+// The minor counts the clean-ups' versions within a major, and starts again at 0 with each new
+// major (the owner, v197: 34.2 → 35.0, not 35.2). The clean-ups' history, for reference:
+//   v152  the first minor kept (then 1): every clean-up up to v151's, extras.js's text, at conversion only
+//   v158  a lone "3" in Russian lyrics is "э" (then 2)
+//   35.0  = the clean-ups of v158 (v196 stamped them 35.2: read as 35.0, minorOf)
+export const CLEAN_N = 0;
+// A song's minor as this numbering reads it: v196 stamped engine 35's songs with the old running
+// minor (2), which is this major's 0.
+export const minorOf = (n, m) => (n === 35 && m === 2 ? 0 : m || 0);
 
 // A song (its index entry: eng = major, engm = minor, raw = 1 when it keeps the engine's output) →
 // what bringing it up to date takes: "full" (the engine again), "quick" (the clean-ups again, from
 // its raw output), or null (current). Only for songs converted from a PDF (k "conv").
 export function staleness(e) {
   if (!e || e.k !== "conv") return null;
-  const n = e.eng || 0, m = e.engm || 0;
+  const n = e.eng || 0, m = minorOf(n, e.engm);
   if (n < ENGINE_N) return "full";
   if (m < CLEAN_N) return e.raw ? "quick" : "full";
   return null;
 }
 // "v20.1" (a song's engine: unknown → "≤v9"; before minors → "v20.0").
-export const engineLabel = (n, m) => (n ? `v${n}.${m || 0}` : "≤v9");
+export const engineLabel = (n, m) => (n ? `v${n}.${minorOf(n, m)}` : "≤v9");
 export const ENGINE_LABEL = engineLabel(ENGINE_N, CLEAN_N);
