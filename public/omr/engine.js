@@ -26,7 +26,9 @@
 //       (the browser's "ли" in the romance's bar 13 read as two halves, and refused) (v159)
 //   34  OCR: a book not in English also read by Tesseract's LSTM engine, its spelling taken for
 //       the legacy engine's words of the same length ("пой" → "лой", "пет" → "лет") (v160)
-export const ENGINE_N = 34;
+//   35  OCR: Armenian — the LSTM's hye+eng words on Armenian lyric lines, the legacy engine
+//       reading in English for the rest ("Siro Yerg", v196)
+export const ENGINE_N = 35;
 // The minor counts the clean-ups' versions on its own (a new major doesn't reset it): v21.1 = engine
 // 21 with the clean-ups of v152.
 //   1  the first minor kept (v152): every clean-up up to v151's, extras.js's text, at conversion only

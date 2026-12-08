@@ -9,6 +9,7 @@ Used by `pdf-import.html`. Everything runs client-side:
 | `tesseract/` | [tesseract.js-core](https://github.com/naptha/tesseract.js-core) 6.1.2 (Tesseract OCR compiled to WebAssembly, with the legacy engine Audiveris needs) | Apache-2.0 |
 | `tessdata/eng.traineddata.gz` | Tesseract English model, tessdata 4.1.0 (legacy + LSTM) | Apache-2.0 |
 | `tessdata/rus.traineddata.gz` | Tesseract Russian model, [tessdata](https://github.com/tesseract-ocr/tessdata) (legacy + LSTM); fetched only for a book whose text reads as Russian | Apache-2.0 |
+| `tessdata/hye.traineddata.gz` | Tesseract Armenian model, [tessdata](https://github.com/tesseract-ocr/tessdata) (LSTM only: Armenian has no legacy model); fetched only for a book whose text reads as Armenian | Apache-2.0 |
 | `fonts/Bravura.otf` | [Bravura](https://github.com/steinbergmedia/bravura) music font (Steinberg), the copy Audiveris ships in `res/`; handed to Java in memory | SIL Open Font License 1.1 (license text embedded in the font) |
 | `pdfjs/` | [pdf.js](https://github.com/mozilla/pdf.js) 6.5.438 | Apache-2.0 |
 | `pdfjs/wasm/` | pdf.js's image decoders for scanned PDFs, loaded on demand: JBIG2 (from PDFium), JPEG 2000 (OpenJPEG), color profiles (qcms), with JS fallbacks | BSD-3-Clause (PDFium), BSD-2-Clause (OpenJPEG), MIT (qcms); license files alongside |

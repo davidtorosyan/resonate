@@ -103,7 +103,7 @@ export function pdfTitle(pages, firstMusic) {
  *   onEvent(ev)       the Reader's events (readerstate.js): page, meta, phase, engine, sheet, step,
  *                     grid, sym, measures, words, notes — from pdfprep, the worker and the live trace
  *   onBook(s, bytes)  the engine's book (.omr) right after sheet s was stored in it: a resume point
- *   onLang(lang)      the text's language once found from the first page ('eng' | 'rus'): a resumed run
+ *   onLang(lang)      the text's language once found from the first page ('eng' | 'rus' | 'hye'): a resumed run
  *                     passes it back (resume.lang) so every page is read in it
  *   previews          make each page's small preview (the 'page' events carry it)
  *   dir               the book's folder in CheerpJ's /files (stable per job: '/files/omr-<id>')

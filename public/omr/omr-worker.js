@@ -6,14 +6,14 @@
 //        dir: the book's folder in /files (stable per import job: '/files/omr-<job>')
 //        trace: true → Audiveris's live trace (patch 0009, -Daudiveris.web.trace=web)
 //        book: a stored .omr to continue (a resumed import): put back at <dir>/score.omr and run on it
-//        lang: the OCR language this book was found to be in ('eng' | 'rus'), or null: found from the
+//        lang: the OCR language this book was found to be in ('eng' | 'rus' | 'hye'), or null: found from the
 //              first page's words (a resumed import says it again: every page in one language)
 // out: { type: 'log', line }                       every line Java prints (and the worker's own)
 //      { type: 'engine', milestone, detail? }       real start-up milestones: fetch, jvm, start, font; the
 //                                                   latest one again with detail '↓ N MB' while files download
 //      { type: 'trace', block }                     one WebTrace block, as Java emitted it (omr/trace.js)
 //      { type: 'ocr', width, height, psm, words }   the OCR engine's words (boxes in the OCR image)
-//      { type: 'ocrlang', lang }                    the book's text language, once found ('eng' | 'rus')
+//      { type: 'ocrlang', lang }                    the book's text language, once found ('eng' | 'rus' | 'hye')
 //      { type: 'book', s, bytes: ArrayBuffer }      the .omr right after sheet s was stored in it
 //      { type: 'export', at: 'book'|'sheet'|'write', s? }   export progress (End of Book, Loaded /sheet#N, Exporting)
 //      … then { type: 'done', mxls: [ArrayBuffer] } | { type: 'error', message }
@@ -163,7 +163,15 @@ async function run(job) {
   // A book not in English is also read by Tesseract's LSTM engine for its words' spelling
   // (ocr-engine.js spellFromLstm: the legacy engine reads Cyrillic "л" as "п"). English keeps the
   // legacy reading alone: there it changed mostly chord-name text, for no clear gain.
+  // Armenian ('hye', Dec 8: "Siro Yerg", Armenian lyrics over a Latin transliteration): Tesseract
+  // has no legacy model for it, so the legacy engine reads in English (boxes, fonts, the Latin
+  // line) and the LSTM's hye+eng reading gives the Armenian lines' words whole (ocr-engine.js
+  // wholeWords). Tried first when English reads poorly: a page with ≥ 8 Armenian words placed is it.
+  const ARMENIAN = /\p{Script=Armenian}/u;
+  const hyeArgs = (args) => ({ ...args, lang: 'eng', lstm: true, lstmLang: 'hye+eng', script: ARMENIAN });
+  const NAMES = { eng: 'English', rus: 'Russian', hye: 'Armenian' };
   async function readText(args, lang) {
+    if (ocrLang === 'hye') return self.OmrOcr.recognize(hyeArgs(args));
     if (lang !== 'eng') return self.OmrOcr.recognize({ ...args, lang, lstm: true });
     if (ocrLang) return self.OmrOcr.recognize({ ...args, lang: ocrLang, lstm: ocrLang !== 'eng' });
     let records = await self.OmrOcr.recognize({ ...args, lang: 'eng', stats: true });
@@ -172,6 +180,19 @@ async function run(job) {
     const enShare = en.dict / en.letters;
     let pick = 'eng';
     if (enShare < 0.65) {
+      try {
+        const hr = await self.OmrOcr.recognize(hyeArgs(args));
+        const placed = (self.OmrOcr.lastSpell || []).length;
+        log(`[ocr] language: English ${Math.round(enShare * 100)}% of ${en.letters} words in its dictionary, ${placed} Armenian words read`);
+        if (placed >= 8) {
+          pick = 'hye';
+          records = hr;
+        }
+      } catch (err) {
+        log(`[ocr] Armenian unavailable: ${err && err.message || err}`);
+      }
+    }
+    if (pick === 'eng' && enShare < 0.65) {
       try {
         const rr = await self.OmrOcr.recognize({ ...args, lang: 'rus', stats: true });
         const ru = self.OmrOcr.lastStats || { letters: 0, dict: 0 };
@@ -186,7 +207,7 @@ async function run(job) {
       }
     }
     ocrLang = pick;
-    log(`[ocr] the text is ${pick === 'rus' ? 'Russian' : 'English'}: every page read in it`);
+    log(`[ocr] the text is ${NAMES[pick]}: every page read in it`);
     post({ type: 'ocrlang', lang: pick });
     return records;
   }

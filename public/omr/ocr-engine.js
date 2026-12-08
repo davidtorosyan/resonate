@@ -73,7 +73,10 @@ const enc = (s) => encodeURIComponent(s ?? '');
 // aren't (omr-worker.js tells the book's language from it).
 const LETTER_WORD = /^[«"'(„“]?\p{L}{2,}[.,!?:;»"')”]*$/u;
 
-async function recognize({ gray, width, height, lang, psm, dpi, stats = false, lstm = false }) {
+// lstmLang: the LSTM reading's language when it isn't lang (Armenian: hye has no legacy model, so
+// the legacy engine reads in English — its words' boxes and fonts — and hye+eng's LSTM gives the
+// words; `script` = the words taken whole, see spellFromLstm).
+async function recognize({ gray, width, height, lang, psm, dpi, stats = false, lstm = false, lstmLang = null, script = null }) {
   // gray: Uint8Array or ArrayBuffer, width*height bytes
   const TessModule = await loadModule();
   const api = await getApi(lang);
@@ -123,7 +126,7 @@ async function recognize({ gray, width, height, lang, psm, dpi, stats = false, l
       out.push(['S', s.x0, s.y0, s.x1 - s.x0, s.y1 - s.y0, enc(it.GetUTF8Text(RIL_SYMBOL))].join('\t'));
     } while (it.Next(nextLevel));
     TessModule.destroy(it);
-    if (lstm) await spellFromLstm(TessModule, out, { ptr, width, height, lang, psm, dpi });
+    if (lstm) await spellFromLstm(TessModule, out, { ptr, width, height, lang: lstmLang || lang, psm, dpi, script });
     return out.join('\n');
   } finally {
     api.Clear();
@@ -142,8 +145,10 @@ async function recognize({ gray, width, height, lang, psm, dpi, stats = false, l
 // take the new letters one by one (only where there's one symbol per character).
 const LETTER = /\p{L}/u;
 let lastSpell = [];
-async function spellFromLstm(TessModule, out, { ptr, width, height, lang, psm, dpi }) {
+let lastLstm = [];
+async function spellFromLstm(TessModule, out, { ptr, width, height, lang, psm, dpi, script = null }) {
   lastSpell = [];
+  lastLstm = [];
   let api;
   try { api = await getApi(lang, OEM_LSTM_ONLY); } catch { return; } // no LSTM model in this data
   const words = [];
@@ -154,15 +159,19 @@ async function spellFromLstm(TessModule, out, { ptr, width, height, lang, psm, d
     if (api.Recognize(null) !== 0) return;
     const it = api.GetIterator();
     if (!it) return;
+    let line = -1;
     do {
       if (it.Empty(RIL_WORD)) continue;
+      if (it.IsAtBeginningOf(RIL_TEXTLINE)) line++;
       const b = it.getBoundingBox(RIL_WORD);
-      words.push({ x0: b.x0, y0: b.y0, x1: b.x1, y1: b.y1, text: (it.GetUTF8Text(RIL_WORD) || '').trim() });
+      words.push({ line, x0: b.x0, y0: b.y0, x1: b.x1, y1: b.y1, text: (it.GetUTF8Text(RIL_WORD) || '').trim(), conf: it.Confidence(RIL_WORD) });
     } while (it.Next(RIL_WORD));
     TessModule.destroy(it);
   } finally {
     api.Clear();
   }
+  lastLstm = words;
+  if (script) { wholeWords(out, words, script); return; } // (the other words: the legacy reading)
   for (let i = 0; i < out.length; i++) {
     if (out[i][0] !== 'W') continue;
     const f = out[i].split('\t');
@@ -215,10 +224,84 @@ async function spellFromLstm(TessModule, out, { ptr, width, height, lang, psm, d
   }
 }
 
+// A script the legacy engine can't read at all (Armenian: no legacy model; read in English it gives
+// Latin nonsense of another length): every LSTM word with a letter of that script replaces the
+// legacy words lying on it (≥ ½ of a legacy word's box inside the LSTM word's, a little grown) —
+// the first keeps its record (font attributes, baseline) with the LSTM word's box, text and
+// confidence, its symbols the word's box cut evenly, one a character; the others go. An LSTM word
+// no legacy word lies on is left out (no font attributes: Audiveris would skip it anyway).
+// Only on lines of that script: the LSTM also reads stems, heads and flags as short Armenian
+// letters ("լ", "ր", "աաա" — some at 90%), so a line counts when ≥ 3 of its words have ≥ 2 of the
+// script's letters at ≥ 70% (a lyric line); its words of the script are all taken.
+function wholeWords(out, words, script) {
+  const all = new RegExp(script.source, script.flags.includes('g') ? script.flags : script.flags + 'g');
+  const strong = new Map();
+  for (const w of words) {
+    if ((w.text.match(all) || []).length >= 2 && w.conf >= 70) strong.set(w.line, (strong.get(w.line) || 0) + 1);
+  }
+  words = words.filter((w) => (strong.get(w.line) || 0) >= 3);
+  const ws = [];
+  for (let i = 0; i < out.length; i++) {
+    if (out[i][0] !== 'W') continue;
+    const f = out[i].split('\t');
+    let j = i + 1;
+    while (j < out.length && out[j][0] === 'S') j++;
+    ws.push({ i, end: j, f, x0: +f[1], y0: +f[2], x1: +f[1] + +f[3], y1: +f[2] + +f[4], gone: false });
+  }
+  const repl = new Map(); // record index → replacement lines ([] = removed)
+  for (const w of words) {
+    if (!script.test(w.text)) continue;
+    const pad = Math.max(2, (w.y1 - w.y0) * 0.15);
+    const on = ws.filter((v) => {
+      if (v.gone) return false;
+      const ix = Math.min(v.x1, w.x1 + pad) - Math.max(v.x0, w.x0 - pad);
+      const iy = Math.min(v.y1, w.y1 + pad) - Math.max(v.y0, w.y0 - pad);
+      return ix > 0 && iy > 0 && ix * iy >= 0.5 * (v.x1 - v.x0) * (v.y1 - v.y0);
+    });
+    if (!on.length) continue;
+    const first = on[0], f = first.f.slice();
+    const chars = [...w.text];
+    f[1] = w.x0; f[2] = w.y0; f[3] = w.x1 - w.x0; f[4] = w.y1 - w.y0;
+    f[5] = w.conf;
+    f[f.length - 1] = enc(w.text);
+    const lines = [f.join('\t')];
+    const cw = (w.x1 - w.x0) / chars.length;
+    chars.forEach((c, k) => {
+      const x = Math.round(w.x0 + k * cw);
+      lines.push(['S', x, w.y0, Math.max(1, Math.round(w.x0 + (k + 1) * cw) - x), w.y1 - w.y0, enc(c)].join('\t'));
+    });
+    repl.set(first.i, lines);
+    lastSpell.push([decodeURIComponent(first.f[first.f.length - 1]), w.text]);
+    for (const v of on) {
+      v.gone = true;
+      if (v !== first) repl.set(v.i, []);
+    }
+  }
+  if (!repl.size) return;
+  const byStart = new Map(ws.map((v) => [v.i, v]));
+  const res = [];
+  for (let i = 0; i < out.length; i++) {
+    const v = byStart.get(i);
+    if (v && repl.has(i)) {
+      res.push(...repl.get(i));
+      i = v.end - 1;
+      continue;
+    }
+    res.push(out[i]);
+  }
+  // a line left with no word ("L" then another "L" or the end) loses its marker
+  out.length = 0;
+  for (let i = 0; i < res.length; i++) {
+    if (res[i] === 'L' && (i + 1 === res.length || res[i + 1] === 'L')) continue;
+    out.push(res[i]);
+  }
+}
+
 self.OmrOcr = {
   configure: (c) => Object.assign(config, c),
   warmup: (lang = 'eng') => getApi(lang),
   recognize,
   lastStats: null,
   get lastSpell() { return lastSpell; },
+  get lastLstm() { return lastLstm; },
 };
