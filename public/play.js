@@ -14,28 +14,28 @@
 //
 // A PDF only (added, not converted yet: docs/LIBRARY.md) opens straight into its PDF (📄's view, no
 // Verovio): ‹ › and the pedals turn its pages, the keyboard stays under it, ⟳ reads Convert.
-import { spaceChanged } from "./nav.js?v=192";
-import { SAMPLES, loadSong, songChoices, songRev } from "./catalog.js?v=192";
-import { prepare, buildView, VIEW_LABELS, keeps } from "./playprep.js?v=192";
-import { decorate, fullName, labelOf } from "./playnames.js?v=192";
-import { loadPiano, pianoNow, holdPiano, primeHold, playPiano, keepAlive, pianoBus } from "./piano.js?v=192";
-import { parseMusicXml, DEFAULT_TEMPO } from "./musicxml.js?v=192";
-import { timeline, track, onsets, nextOnset, barAt } from "./playtime.js?v=192";
-import { listPdfIds, getPdf, persistent, dbGen } from "./library.js?v=192";
-import * as lib from "./library.js?v=192"; // (getSong; getPages where this library has it)
-import { readLayout, matchMeasures, sheetPages, focusRects, musicPages } from "./pdfmap.js?v=192";
-import { mountKeyboard } from "./keyboard.js?v=192";
-import { chordMoments } from "./chords.js?v=192";
-import { barsText, sliceMeasures, spanInfo, placeOf, textLegend } from "./scoretext.js?v=192";
-import { remote, hasAssistant, shareFocus, shareFingering } from "./assist.js?v=192";
-import { fingerText } from "./fingertext.js?v=192";
-import { fingeringFor, stats as fingStats } from "./fingering.js?v=192";
-import { sungXml } from "./unfoldxml.js?v=192";
-import { transposeXml, scoreShift, keyFor } from "./transposexml.js?v=192";
-import { transposeKey, keyName } from "./music.js?v=192";
-import { buildScore, readSource } from "./composer.js?v=192";
-import { mountEditor } from "./scoreedit.js?v=192";
-import { corrReport, setCorrHidden, setCorrSkip, undoCorr, corrItems, applyItems } from "./corrections.js?v=192";
+import { spaceChanged } from "./nav.js?v=193";
+import { SAMPLES, loadSong, songChoices, songRev } from "./catalog.js?v=193";
+import { prepare, buildView, VIEW_LABELS, keeps } from "./playprep.js?v=193";
+import { decorate, fullName, labelOf } from "./playnames.js?v=193";
+import { loadPiano, pianoNow, holdPiano, primeHold, playPiano, keepAlive, pianoBus } from "./piano.js?v=193";
+import { parseMusicXml, DEFAULT_TEMPO } from "./musicxml.js?v=193";
+import { timeline, track, onsets, nextOnset, barAt } from "./playtime.js?v=193";
+import { listPdfIds, getPdf, persistent, dbGen } from "./library.js?v=193";
+import * as lib from "./library.js?v=193"; // (getSong; getPages where this library has it)
+import { readLayout, matchMeasures, sheetPages, focusRects, musicPages } from "./pdfmap.js?v=193";
+import { mountKeyboard } from "./keyboard.js?v=193";
+import { chordMoments } from "./chords.js?v=193";
+import { barsText, sliceMeasures, spanInfo, placeOf, textLegend } from "./scoretext.js?v=193";
+import { remote, hasAssistant, shareFocus, shareFingering } from "./assist.js?v=193";
+import { fingerText } from "./fingertext.js?v=193";
+import { fingeringFor, stats as fingStats } from "./fingering.js?v=193";
+import { sungXml } from "./unfoldxml.js?v=193";
+import { transposeXml, scoreShift, keyFor } from "./transposexml.js?v=193";
+import { transposeKey, keyName } from "./music.js?v=193";
+import { buildScore, readSource } from "./composer.js?v=193";
+import { mountEditor } from "./scoreedit.js?v=193";
+import { corrReport, setCorrHidden, setCorrSkip, undoCorr, corrItems, applyItems } from "./corrections.js?v=193";
 
 const $ = (id) => document.getElementById(id);
 const stage = $("stage"), msgEl = $("msg"), pgEl = $("pg");
@@ -3308,7 +3308,7 @@ const TAB_PAD = [6, 7, 3]; // the tab's box round its ribbon: over, each side, u
 // bar's end (hollow when stale — the song converted again since — or shown as converted here); a tap
 // opens its card (corrCard) and tints that bar alone (corrBand). None while the corrections are hidden.
 function drawCorr() {
-  for (const t of stage.querySelectorAll(".page .corr, .page .corrtag")) t.remove();
+  for (const t of stage.querySelectorAll(".page .corr, .page .corrtag, .page .corrflash")) t.remove();
   const cr = corrReport(S.song);
   if (!cr || cr.hidden || !cr.applied.length || !S.ready || pdf.on || S.pdfOnly || !S.P) { if (CC.el && !cr?.applied?.length) corrClose(); return; }
   const by = new Map();
@@ -3323,9 +3323,19 @@ function drawCorr() {
     tag.dataset.bar = n;
     if (o.stale) tag.dataset.stale = "";
     if (o.skipped) tag.dataset.orig = "";
-    tag.setAttribute("aria-label", `Bar ${n}: corrected — details`);
+    tag.setAttribute("aria-label", `Bar ${n}: ${o.skipped ? "original" : "corrected"} — tap to switch, hold for details`);
+    tag.title = "Tap: original ⇄ corrected · hold: details";
     tag.style.cssText = `left:${(x1 - pr.left - 6).toFixed(1)}px;top:${(y0 - pr.top - pad - 12).toFixed(1)}px`;
     pg.appendChild(tag);
+    const age = CT.flash?.bar === n ? performance.now() - CT.flash.at : Infinity;
+    if (age < 1400) { // (the word that says what a tap just showed, fading by the dot — again after the redrawing)
+      const w = document.createElement("span");
+      w.className = "corrflash";
+      w.textContent = o.skipped ? "Original" : "Corrected";
+      if (o.skipped) w.dataset.orig = "";
+      w.style.cssText = `right:${(pr.width - (x1 - pr.left) - 8).toFixed(1)}px;top:${(y0 - pr.top - pad - 34).toFixed(1)}px;animation-delay:-${Math.round(age)}ms`;
+      pg.appendChild(w);
+    }
   }
   if (CC.bar) corrCard(CC.bar); // (the card kept across a redrawing: its bar's new place)
 }
@@ -3407,7 +3417,7 @@ function partName(id) {
 // The card of a corrected bar: why, who and when, Original / Corrected (that bar only, this device),
 // ▶ (the bar once), Undo (two taps: every device back to the bar as converted).
 const CC = { el: null, bar: null, song: null, arm: 0 };
-function corrClose() { CC.el?.remove(); CC.el = null; CC.bar = null; clearTimeout(CC.arm); corrBand(null); }
+function corrClose() { CC.el?.remove(); CC.el = null; CC.bar = null; CC.pos = null; clearTimeout(CC.arm); corrBand(null); }
 function corrGo(n) {
   const mi = barNumbers().indexOf(String(n));
   if (mi < 0) return;
@@ -3459,16 +3469,6 @@ function corrCard(n) {
   el.append(who);
   const acts = document.createElement("div");
   acts.className = "cc-acts";
-  const seg = document.createElement("div");
-  seg.className = "cc-seg";
-  seg.setAttribute("role", "group");
-  for (const [label, val] of [["Original", true], ["Corrected", false]]) {
-    const b = document.createElement("button");
-    b.type = "button"; b.textContent = label;
-    b.setAttribute("aria-pressed", String(orig === val));
-    b.onclick = () => { if (orig !== val) setCorrSkip(S.song, items.map((a) => a.id), val, { bar: n }); };
-    seg.append(b);
-  }
   const play = document.createElement("button");
   play.type = "button"; play.className = "cc-play"; play.textContent = "▶"; play.setAttribute("aria-label", `Play bar ${n}`);
   play.onclick = async () => {
@@ -3492,7 +3492,7 @@ function corrCard(n) {
     if (r !== true) { undo.disabled = false; undo.textContent = "Undo"; delete undo.dataset.arm; showMsg(r); setTimeout(() => showMsg(""), 3000); return; }
     corrClose();
   };
-  acts.append(seg, play);
+  acts.append(play);
   if (pdf.has && !(S.song in SAMPLES)) { // (v191: the PDF under the notes, a slider between them)
     const cmp = document.createElement("button");
     cmp.type = "button"; cmp.className = "cc-play cc-cmp"; cmp.textContent = "PDF"; cmp.setAttribute("aria-label", `Compare bar ${n} with the PDF`);
@@ -3501,9 +3501,18 @@ function corrCard(n) {
   }
   acts.append(undo);
   el.append(acts);
-  placeCard(el, tag, n);
+  // (v193, the owner: the card moved when the bar was switched, and covered music wherever it went: it
+  // stays where it was while its dot stays put — placed again only for another bar, or a new layout)
+  const at = { x: tag.offsetLeft, y: tag.offsetTop };
+  if (!fresh && CC.pos && Math.hypot(at.x - CC.pos.tx, at.y - CC.pos.ty) < 40) {
+    tag.closest(".page").appendChild(el);
+    const pr = el.parentElement.getBoundingClientRect();
+    const x = Math.min(Math.max(4, CC.pos.x + at.x - CC.pos.tx), pr.width - el.offsetWidth - 4), y = Math.min(Math.max(4, CC.pos.y + at.y - CC.pos.ty), pr.height - el.offsetHeight - 4);
+    el.style.left = `${x.toFixed(1)}px`; el.style.top = `${y.toFixed(1)}px`;
+  } else placeCard(el, tag, n);
+  CC.pos = { x: el.offsetLeft, y: el.offsetTop, tx: at.x, ty: at.y };
   CC.el = el;
-  if (fresh) seg.querySelector("[aria-pressed=true]")?.focus({ preventScroll: true });
+  if (fresh) play.focus({ preventScroll: true });
 }
 // Where the card covers the least music (v191, the owner: it covered the next bar): below or above the
 // bar, its own system's edge, or beside it — whichever overlaps the drawn bars least (the corrected
@@ -3585,9 +3594,41 @@ function drawMarks() {
 // (a press on a tab that went to a head — nearer it than the ribbon: struck, not a tab's tap; by its
 // mark's id: the tabs may be drawn again before the click, a double-tap's chord picked)
 let tabStruck = null;
+// A corrected bar's dot (v193, the owner: "clicking on the teal circle would toggle, and holding it would
+// show the full … pop-up"): a tap shows the bar as converted ⇄ as corrected, in place; a hold (450 ms, or
+// a right click) opens its card.
+const CT = { timer: 0, held: false, flash: null, x: 0, y: 0 };
+function corrFlipBar(n) {
+  const items = (corrReport(S.song)?.applied || []).filter((a) => a.measure === n);
+  if (!items.length) return;
+  const orig = items.every((a) => a.skipped);
+  CT.flash = { bar: n, at: performance.now() };
+  setCorrSkip(S.song, items.map((a) => a.id), !orig, { bar: n });
+}
+stage.addEventListener("pointerdown", (e) => {
+  const ct = e.target.closest?.(".corrtag");
+  clearTimeout(CT.timer);
+  if (!ct || e.button > 0) return;
+  CT.held = false; CT.x = e.clientX; CT.y = e.clientY;
+  CT.timer = setTimeout(() => { CT.held = true; corrCard(ct.dataset.bar); navigator.vibrate?.(8); }, 450);
+});
+stage.addEventListener("pointermove", (e) => { if (CT.timer && Math.hypot(e.clientX - CT.x, e.clientY - CT.y) > 10) clearTimeout(CT.timer); });
+for (const ev of ["pointerup", "pointercancel"]) stage.addEventListener(ev, () => clearTimeout(CT.timer));
+stage.addEventListener("contextmenu", (e) => {
+  const ct = e.target.closest?.(".corrtag");
+  if (!ct) return;
+  e.preventDefault();
+  clearTimeout(CT.timer);
+  if (!CT.held) corrCard(ct.dataset.bar);
+});
 stage.addEventListener("click", (e) => {
   const ct = e.target.closest?.(".corrtag");
-  if (ct) { ct.blur(); if (CC.bar === ct.dataset.bar && CC.el) corrClose(); else corrCard(ct.dataset.bar); return; }
+  if (ct) {
+    ct.blur();
+    if (CT.held) { CT.held = false; return; } // (a hold opened the card: not a tap)
+    corrFlipBar(ct.dataset.bar);
+    return;
+  }
   const t = e.target.closest?.(".mtab");
   if (!t) return;
   t.blur();
@@ -5046,7 +5087,7 @@ async function songMap(doc) {
     const kept = S.st.pdfMusic;
     if (kept && kept.n === n && Array.isArray(kept.music) && kept.music.length >= last) music = kept.music;
     else {
-      const { findStaves } = await import("./omr/pdfprep.js?v=192");
+      const { findStaves } = await import("./omr/pdfprep.js?v=193");
       const t0 = performance.now();
       music = await musicPages(doc, findStaves, { need: last });
       S.t.pdfMusic = ms(t0);
