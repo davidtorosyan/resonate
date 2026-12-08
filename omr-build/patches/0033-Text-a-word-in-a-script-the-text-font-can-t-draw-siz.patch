@@ -1,12 +1,14 @@
-From a0b0943c687e74933ac1f94d151d78522dd19fe8 Mon Sep 17 00:00:00 2001
+From a80b43f8d972716a99525b94b5a853185e06a18d Mon Sep 17 00:00:00 2001
 From: build <build@localhost>
 Date: Tue, 8 Dec 2026 01:45:17 +0000
 Subject: [PATCH] Text: a word in a script the text font can't draw sized as
- Latin of its length, not dropped as too big (Armenian lyrics)
+ Latin of its length, not dropped as too big (Armenian lyrics); a word's
+ sections read within the buffer
 
 ---
  .../java/org/audiveris/omr/text/FontInfo.java | 34 +++++++++++++++++--
- 1 file changed, 32 insertions(+), 2 deletions(-)
+ .../org/audiveris/omr/text/TextBuilder.java   | 10 +++++-
+ 2 files changed, 41 insertions(+), 3 deletions(-)
 
 diff --git a/app/src/main/java/org/audiveris/omr/text/FontInfo.java b/app/src/main/java/org/audiveris/omr/text/FontInfo.java
 index 7d5885f89..337b6d4ea 100644
@@ -63,6 +65,27 @@ index 7d5885f89..337b6d4ea 100644
                  sizeTotal += (fontSize * length);
                  charCount += length;
  
+diff --git a/app/src/main/java/org/audiveris/omr/text/TextBuilder.java b/app/src/main/java/org/audiveris/omr/text/TextBuilder.java
+index 58ee60521..2c3549281 100644
+--- a/app/src/main/java/org/audiveris/omr/text/TextBuilder.java
++++ b/app/src/main/java/org/audiveris/omr/text/TextBuilder.java
+@@ -606,7 +606,15 @@ public class TextBuilder
+ 
+         for (TextLine line : lines) {
+             for (TextWord word : line.getWords()) {
+-                Rectangle roi = word.getBounds();
++                // (within the buffer: a word box the OCR drew past its edge — an LSTM word's, on a
++                // crop — made the runs read pixels that aren't there)
++                Rectangle roi = word.getBounds().intersection(
++                        new Rectangle(0, 0, buffer.getWidth(), buffer.getHeight()));
++
++                if (roi.isEmpty()) {
++                    continue;
++                }
++
+                 List<Section> wordSections = factory.createSections(buffer, roi);
+                 allSections.addAll(wordSections);
+             }
 -- 
 2.43.0
 
