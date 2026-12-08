@@ -14,28 +14,28 @@
 //
 // A PDF only (added, not converted yet: docs/LIBRARY.md) opens straight into its PDF (📄's view, no
 // Verovio): ‹ › and the pedals turn its pages, the keyboard stays under it, ⟳ reads Convert.
-import { spaceChanged } from "./nav.js?v=193";
-import { SAMPLES, loadSong, songChoices, songRev } from "./catalog.js?v=193";
-import { prepare, buildView, VIEW_LABELS, keeps } from "./playprep.js?v=193";
-import { decorate, fullName, labelOf } from "./playnames.js?v=193";
-import { loadPiano, pianoNow, holdPiano, primeHold, playPiano, keepAlive, pianoBus } from "./piano.js?v=193";
-import { parseMusicXml, DEFAULT_TEMPO } from "./musicxml.js?v=193";
-import { timeline, track, onsets, nextOnset, barAt } from "./playtime.js?v=193";
-import { listPdfIds, getPdf, persistent, dbGen } from "./library.js?v=193";
-import * as lib from "./library.js?v=193"; // (getSong; getPages where this library has it)
-import { readLayout, matchMeasures, sheetPages, focusRects, musicPages } from "./pdfmap.js?v=193";
-import { mountKeyboard } from "./keyboard.js?v=193";
-import { chordMoments } from "./chords.js?v=193";
-import { barsText, sliceMeasures, spanInfo, placeOf, textLegend } from "./scoretext.js?v=193";
-import { remote, hasAssistant, shareFocus, shareFingering } from "./assist.js?v=193";
-import { fingerText } from "./fingertext.js?v=193";
-import { fingeringFor, stats as fingStats } from "./fingering.js?v=193";
-import { sungXml } from "./unfoldxml.js?v=193";
-import { transposeXml, scoreShift, keyFor } from "./transposexml.js?v=193";
-import { transposeKey, keyName } from "./music.js?v=193";
-import { buildScore, readSource } from "./composer.js?v=193";
-import { mountEditor } from "./scoreedit.js?v=193";
-import { corrReport, setCorrHidden, setCorrSkip, undoCorr, corrItems, applyItems } from "./corrections.js?v=193";
+import { spaceChanged } from "./nav.js?v=194";
+import { SAMPLES, loadSong, songChoices, songRev } from "./catalog.js?v=194";
+import { prepare, buildView, VIEW_LABELS, keeps } from "./playprep.js?v=194";
+import { decorate, fullName, labelOf } from "./playnames.js?v=194";
+import { loadPiano, pianoNow, holdPiano, primeHold, playPiano, keepAlive, pianoBus } from "./piano.js?v=194";
+import { parseMusicXml, DEFAULT_TEMPO } from "./musicxml.js?v=194";
+import { timeline, track, onsets, nextOnset, barAt } from "./playtime.js?v=194";
+import { listPdfIds, getPdf, persistent, dbGen } from "./library.js?v=194";
+import * as lib from "./library.js?v=194"; // (getSong; getPages where this library has it)
+import { readLayout, matchMeasures, sheetPages, focusRects, musicPages } from "./pdfmap.js?v=194";
+import { mountKeyboard } from "./keyboard.js?v=194";
+import { chordMoments } from "./chords.js?v=194";
+import { barsText, sliceMeasures, spanInfo, placeOf, textLegend } from "./scoretext.js?v=194";
+import { remote, hasAssistant, shareFocus, shareFingering } from "./assist.js?v=194";
+import { fingerText } from "./fingertext.js?v=194";
+import { fingeringFor, stats as fingStats } from "./fingering.js?v=194";
+import { sungXml } from "./unfoldxml.js?v=194";
+import { transposeXml, scoreShift, keyFor } from "./transposexml.js?v=194";
+import { transposeKey, keyName } from "./music.js?v=194";
+import { buildScore, readSource } from "./composer.js?v=194";
+import { mountEditor } from "./scoreedit.js?v=194";
+import { corrReport, setCorrHidden, setCorrSkip, undoCorr, corrItems, applyItems } from "./corrections.js?v=194";
 
 const $ = (id) => document.getElementById(id);
 const stage = $("stage"), msgEl = $("msg"), pgEl = $("pg");
@@ -5087,7 +5087,7 @@ async function songMap(doc) {
     const kept = S.st.pdfMusic;
     if (kept && kept.n === n && Array.isArray(kept.music) && kept.music.length >= last) music = kept.music;
     else {
-      const { findStaves } = await import("./omr/pdfprep.js?v=193");
+      const { findStaves } = await import("./omr/pdfprep.js?v=194");
       const t0 = performance.now();
       music = await musicPages(doc, findStaves, { need: last });
       S.t.pdfMusic = ms(t0);

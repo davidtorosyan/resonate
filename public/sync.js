@@ -22,11 +22,11 @@
 // pages' "resonate:data" events (debounced), when the page becomes visible, and every 2 minutes
 // while it's open — one at a time across tabs (Web Locks).
 
-import { supabase, savedUser } from "./auth.js?v=193";
-import { activeSpace, SYNC_META } from "./space.js?v=193";
-import { listSongs, getSong, putSong, replaceSong, removeSong, getPdf, putPdf, listPdfIds, countVoices, countClips, listTakes, getTake, putTake, removeTake, persistent, dbGen, isMusicXml } from "./library.js?v=193";
-import { dropFromQueue } from "./omr/queue.js?v=193";
-import { deleteJobsFor } from "./omr/jobs.js?v=193";
+import { supabase, savedUser } from "./auth.js?v=194";
+import { activeSpace, SYNC_META } from "./space.js?v=194";
+import { listSongs, getSong, putSong, replaceSong, removeSong, getPdf, putPdf, listPdfIds, countVoices, countClips, listTakes, getTake, putTake, removeTake, persistent, dbGen, isMusicXml } from "./library.js?v=194";
+import { dropFromQueue } from "./omr/queue.js?v=194";
+import { deleteJobsFor } from "./omr/jobs.js?v=194";
 
 export const SONG_LIMIT = 20; // (the server's: 20261120010000_sync_limits_20.sql — applied before this ships)
 const FILE_LIMIT = 10 * 1024 * 1024;
@@ -698,9 +698,12 @@ async function ready() {
   const { data: { session } } = await sb.auth.getSession();
   if (!session || session.user.id !== user.id) return null;
   if (approved === null) {
-    const { data, error } = await sb.from("accounts").select("approved").maybeSingle();
+    let { data, error } = await sb.from("accounts").select("approved,admin").maybeSingle();
+    if (error) ({ data, error } = await sb.from("accounts").select("approved").maybeSingle()); // (before the admin column)
     if (error) return null;
     approved = !!data?.approved;
+    // (v194: the account menu's Admin row — this device knows the account signed in is an admin)
+    try { if (data?.admin) localStorage.setItem("resonate.admin", user.id); else localStorage.removeItem("resonate.admin"); } catch {}
   }
   return approved ? { sb, uid: user.id } : null;
 }
