@@ -14,28 +14,28 @@
 //
 // A PDF only (added, not converted yet: docs/LIBRARY.md) opens straight into its PDF (📄's view, no
 // Verovio): ‹ › and the pedals turn its pages, the keyboard stays under it, ⟳ reads Convert.
-import { spaceChanged } from "./nav.js?v=194";
-import { SAMPLES, loadSong, songChoices, songRev } from "./catalog.js?v=194";
-import { prepare, buildView, VIEW_LABELS, keeps } from "./playprep.js?v=194";
-import { decorate, fullName, labelOf } from "./playnames.js?v=194";
-import { loadPiano, pianoNow, holdPiano, primeHold, playPiano, keepAlive, pianoBus } from "./piano.js?v=194";
-import { parseMusicXml, DEFAULT_TEMPO } from "./musicxml.js?v=194";
-import { timeline, track, onsets, nextOnset, barAt } from "./playtime.js?v=194";
-import { listPdfIds, getPdf, persistent, dbGen } from "./library.js?v=194";
-import * as lib from "./library.js?v=194"; // (getSong; getPages where this library has it)
-import { readLayout, matchMeasures, sheetPages, focusRects, musicPages } from "./pdfmap.js?v=194";
-import { mountKeyboard } from "./keyboard.js?v=194";
-import { chordMoments } from "./chords.js?v=194";
-import { barsText, sliceMeasures, spanInfo, placeOf, textLegend } from "./scoretext.js?v=194";
-import { remote, hasAssistant, shareFocus, shareFingering } from "./assist.js?v=194";
-import { fingerText } from "./fingertext.js?v=194";
-import { fingeringFor, stats as fingStats } from "./fingering.js?v=194";
-import { sungXml } from "./unfoldxml.js?v=194";
-import { transposeXml, scoreShift, keyFor } from "./transposexml.js?v=194";
-import { transposeKey, keyName } from "./music.js?v=194";
-import { buildScore, readSource } from "./composer.js?v=194";
-import { mountEditor } from "./scoreedit.js?v=194";
-import { corrReport, setCorrHidden, setCorrSkip, undoCorr, corrItems, applyItems } from "./corrections.js?v=194";
+import { spaceChanged } from "./nav.js?v=195";
+import { SAMPLES, loadSong, songChoices, songRev } from "./catalog.js?v=195";
+import { prepare, buildView, VIEW_LABELS, keeps } from "./playprep.js?v=195";
+import { decorate, fullName, labelOf } from "./playnames.js?v=195";
+import { loadPiano, pianoNow, holdPiano, primeHold, playPiano, keepAlive, pianoBus } from "./piano.js?v=195";
+import { parseMusicXml, DEFAULT_TEMPO } from "./musicxml.js?v=195";
+import { timeline, track, onsets, nextOnset, barAt } from "./playtime.js?v=195";
+import { listPdfIds, getPdf, persistent, dbGen } from "./library.js?v=195";
+import * as lib from "./library.js?v=195"; // (getSong; getPages where this library has it)
+import { readLayout, matchMeasures, sheetPages, focusRects, musicPages } from "./pdfmap.js?v=195";
+import { mountKeyboard } from "./keyboard.js?v=195";
+import { chordMoments, romanOf } from "./chords.js?v=195";
+import { barsText, sliceMeasures, spanInfo, placeOf, textLegend } from "./scoretext.js?v=195";
+import { remote, hasAssistant, shareFocus, shareFingering } from "./assist.js?v=195";
+import { fingerText } from "./fingertext.js?v=195";
+import { fingeringFor, stats as fingStats } from "./fingering.js?v=195";
+import { sungXml } from "./unfoldxml.js?v=195";
+import { transposeXml, scoreShift, keyFor } from "./transposexml.js?v=195";
+import { transposeKey, keyName, guessMinor } from "./music.js?v=195";
+import { buildScore, readSource } from "./composer.js?v=195";
+import { mountEditor } from "./scoreedit.js?v=195";
+import { corrReport, setCorrHidden, setCorrSkip, undoCorr, corrItems, applyItems } from "./corrections.js?v=195";
 
 const $ = (id) => document.getElementById(id);
 const stage = $("stage"), msgEl = $("msg"), pgEl = $("pg");
@@ -56,7 +56,7 @@ const K = {
   names: "resonate.play.names", // the level a song opened for the first time starts at — this device's
   keys: "resonate.play.keys",   // the keyboard under the music (🎹): "on" | "off" (none: on a tablet or a desktop, off on a phone) — this device's
   rhythm: "resonate.play.rhythm", // the beat grid (v179): "beats" | "lengths" (none: off) — this device's
-  chords: "resonate.play.chords", // chord names under the piano: "on" | "off" (none: on) — this device's
+  chords: "resonate.play.chords", // chord names under the piano: "on" | "roman" (names + numerals, v195) | "off" (none: on) — this device's
   gen: "resonate.play.gen",     // the songs' database generation seen at the last visit — this device's
   song: "resonate.sing.song",   // the song open, shared with Sing
   timing: "resonate.sing.timing", // Sing's: { songId: { bpm (a tempo typed or tapped for the song), … } } — read only
@@ -198,6 +198,7 @@ const S = {
   hear: null,       // { P, view, groups }: what ▶ can play in the view, a chip each (hearGroups)
   rhythm: ["beats", "lengths"].includes(recall(K.rhythm)) ? recall(K.rhythm) : "off", // the beat grid (v179)
   chords: recall(K.chords) !== "off", // chord names under the piano (the 𝄢 chord button)
+  roman: recall(K.chords) === "roman", // (v195) and each chord's number in the key under its name
   cm: null,         // { P, view, list }: the view's chord moments (chordMoments) — built once a view
 };
 useSize();
@@ -1266,10 +1267,31 @@ function chordList() {
       if (f) notes.push({ id: e.id, q: e.q, end: e.q + e.d, midi: e.midi, step: f.step, alter: f.alter, struck: !e.tieStop });
     }
     list = chordMoments(notes);
+    // (v195) each chord's number in the key in effect at its bar: the score's <key> (its <mode>, else
+    // the song's major / minor as Sing reads it)
+    const keyOf = keysByBar(T), minor = !!songSing()?.minor;
+    for (const m of list) {
+      const mi = barAt(T, m.q), k = keyOf[mi] || { fifths: 0, mode: null };
+      m.roman = romanOf(m.root, m.suffix, { fifths: k.fifths, minor: k.mode ? k.mode === "minor" : minor });
+    }
     S.t.chords = ms(t);
   }
   S.cm = { P: S.P, view: S.view, list, hand };
   return list;
+}
+// The key in effect in each written bar ({ fifths, mode | null }): the first part that writes keys, a
+// <key> with no staff number (or staff 1's).
+function keysByBar(T) {
+  const out = [], parts = [...S.P.doc.documentElement.children].filter((c) => c.nodeName === "part");
+  const part = parts.find((p) => p.querySelector("key")) || parts[0];
+  let cur = { fifths: 0, mode: null };
+  [...(part?.children || [])].filter((m) => m.nodeName === "measure").forEach((m, mi) => {
+    const k = [...m.querySelectorAll("attributes > key")].find((x) => !x.getAttribute("number") || x.getAttribute("number") === "1");
+    if (k) cur = { fifths: Number(k.querySelector("fifths")?.textContent) || 0, mode: k.querySelector("mode")?.textContent?.trim() || null };
+    out[mi] = cur;
+  });
+  for (let mi = out.length; mi < T.bars.length; mi++) out[mi] = cur;
+  return out;
 }
 // A name's width in ems (measured once in the badges' font), for keeping names apart.
 const chordEms = new Map();
@@ -1323,20 +1345,22 @@ function drawChords() {
     if (next && next.closest(".page") === sys.closest(".page")) { try { limit = next.getBBox().y; } catch {} }
     const ctm = sys.getScreenCTM(), pr = sys.closest(".page")?.getBoundingClientRect();
     if (ctm && pr && ctm.d) limit = Math.min(limit, (pr.bottom - ctm.f) / ctm.d);
+    // (v195: with numerals a second line under each name — `extra` of its own height)
+    const rr = S.roman ? 0.88 : 0;
     let fs = 1.7 * sp, base = Math.max(L.bottom + 1.2 * sp, lowInk.bottom + 0.45 * sp) + 0.74 * fs, how = "under";
-    if (base + 0.26 * fs > limit - 0.2 * sp) {
+    if (base + 0.26 * fs + rr * fs > limit - 0.2 * sp) {
       // no room under it (the page's last line): between it and the hands' staff above where the
       // gap holds them, else squeezed in under it, smaller — a name over a low note there left out
       const up = o.items.filter((it) => it.lines.bottom < L.top - sp).reduce((a, b) => (!a || b.lines.bottom > a.lines.bottom ? b : a), null);
       const upInk = up ? staffInk(sys, o.items, up.lines, up.staff?.getAttribute("data-n"), sp) : null;
       const room = up ? lowInk.top - upInk.bottom - 0.5 * sp : 0;
-      if (room >= 1.3 * sp) {
-        fs = Math.min(1.7 * sp, room);
+      if (room >= 1.3 * sp * (1 + rr)) {
+        fs = Math.min(1.7 * sp, room / (1 + rr));
         base = upInk.bottom + 0.25 * sp + 0.74 * fs;
         how = "between";
       } else {
-        fs = Math.max(1.2 * sp, Math.min(1.7 * sp, limit - 0.2 * sp - L.bottom - 0.3 * sp));
-        base = limit - 0.2 * sp - 0.24 * fs;
+        fs = Math.max(1.2 * sp, Math.min(1.7 * sp, (limit - 0.2 * sp - L.bottom - 0.3 * sp) / (1 + rr)));
+        base = limit - 0.2 * sp - 0.24 * fs - rr * fs;
         how = "squeezed";
       }
     }
@@ -1360,20 +1384,32 @@ function drawChords() {
     const xs = order.map((i) => Math.min(...o.at.get(i).map((it) => it.cx - it.w / 2)));
     let right = -Infinity, first = true;
     order.forEach((i, k) => {
-      const name = list[i].name;
+      const name = list[i].name, roman = S.roman ? list[i].roman : null;
       // only where it changes — and the line's first
       if (!first && i > 0 && list[i - 1].name === name) return;
-      const w = emsOf(name) * fs;
+      const w = Math.max(emsOf(name), roman ? 0.8 * emsOf(roman) : 0) * fs;
       const x = Math.min(Math.max(xs[k], right + 0.6 * sp), end - w);
       const next = k + 1 < xs.length ? xs[k + 1] : Infinity;
       // (no room: past the one before, or pushed into the next chord's place)
       if (x < right + 0.3 * sp || (x > xs[k] + 0.25 * w && x + w > next - 0.3 * sp)) return;
-      if (lowHeads.some(([l, t, r, b]) => r > x - 0.2 * sp && l < x + w + 0.2 * sp && b + 0.35 * sp > base - 0.74 * fs && t < base + 0.22 * fs)) return;
+      if (lowHeads.some(([l, t, r, b]) => r > x - 0.2 * sp && l < x + w + 0.2 * sp && b + 0.35 * sp > base - 0.74 * fs && t < base + 0.22 * fs + rr * fs)) return;
       const t = document.createElementNS(NS, "text");
       t.setAttribute("x", (Math.round(x * 10) / 10).toString());
       t.setAttribute("y", (Math.round(base * 10) / 10).toString());
       t.textContent = name;
       g.appendChild(t);
+      if (roman) {
+        const r = document.createElementNS(NS, "text");
+        r.setAttribute("x", (Math.round(x * 10) / 10).toString());
+        r.setAttribute("y", (Math.round((base + rr * fs) * 10) / 10).toString());
+        r.setAttribute("font-size", (Math.round(fs * 0.8 * 10) / 10).toString());
+        r.setAttribute("font-weight", "500");
+        r.setAttribute("font-family", 'Georgia, "Times New Roman", serif');
+        r.setAttribute("fill", "#6a7f86");
+        r.setAttribute("class", "rn");
+        r.textContent = roman;
+        g.appendChild(r);
+      }
       right = x + w;
       first = false;
     });
@@ -1407,15 +1443,27 @@ function staffInk(sys, items, L, n, sp) {
   }
   return { top, bottom };
 }
-function setChords(on, byHand = false) {
+// (v195) off → names → names + numerals → off
+const CHORD_LABEL = { off: "Chord names", on: "Chord names", roman: "Chord names and numbers" };
+function setChords(on, byHand = false, roman = S.roman) {
   S.chords = on;
+  S.roman = on && roman;
+  const level = !on ? "off" : S.roman ? "roman" : "on";
   chordsBtn.setAttribute("aria-pressed", String(on));
-  if (byHand) keep(K.chords, on ? "on" : "off");
+  chordsBtn.dataset.level = level;
+  chordsBtn.setAttribute("aria-label", CHORD_LABEL[level]);
+  chordsBtn.title = CHORD_LABEL[level];
+  if (byHand) keep(K.chords, level);
   drawChords();
   inkCache = new WeakMap(); // (the tabs: placed clear of the names again)
   drawMarks();
 }
-chordsBtn.addEventListener("click", () => { if (!pdf.on) setChords(!S.chords, true); });
+chordsBtn.addEventListener("click", () => {
+  if (pdf.on) return;
+  if (!S.chords) setChords(true, true, false);
+  else if (!S.roman) setChords(true, true, true);
+  else setChords(false, true, false);
+});
 
 // ---------------------------------------------------------------------------
 // Rhythm (v179; the owner: "a hard time understanding where the beats are … vertical lines … the
@@ -2780,7 +2828,9 @@ function songSing() {
     const t = performance.now();
     try {
       const sc = parseMusicXml(S.xml);
-      S.sing = { order: sc.measureOf || null, tempo: sc.tempo };
+      let minor = false;
+      try { minor = guessMinor(sc); } catch {}
+      S.sing = { order: sc.measureOf || null, tempo: sc.tempo, minor };
     } catch (err) { console.info("play: Sing's order", err?.message); S.sing = null; }
     S.t.order = ms(t);
   }
@@ -5087,7 +5137,7 @@ async function songMap(doc) {
     const kept = S.st.pdfMusic;
     if (kept && kept.n === n && Array.isArray(kept.music) && kept.music.length >= last) music = kept.music;
     else {
-      const { findStaves } = await import("./omr/pdfprep.js?v=194");
+      const { findStaves } = await import("./omr/pdfprep.js?v=195");
       const t0 = performance.now();
       music = await musicPages(doc, findStaves, { need: last });
       S.t.pdfMusic = ms(t0);
@@ -5701,6 +5751,7 @@ window.addEventListener("resonate:remote", async (e) => {
 if (!pdfHint(recall(K.song))) engine().catch(() => {}); // (a PDF only to open: none needed)
 setNames(S.names);
 chordsBtn.setAttribute("aria-pressed", String(S.chords));
+chordsBtn.dataset.level = !S.chords ? "off" : S.roman ? "roman" : "on";
 setRhythm(S.rhythm);
 { const k = recall(K.keys), sk = window.resonatePlay?.keysOn; setKeys(sk != null ? !!sk : k === "on" ? true : k === "off" ? false : keysDefault()); } // (the shell: its Piano toggle, never 🎹's own setting)
 (async () => {
@@ -6235,7 +6286,7 @@ window.resonateDebug = () => {
       },
       // chord names: the setting, its pref, the view's moments ([q, name]) and the names drawn on the shown pages
       chords: {
-        on: S.chords, pref: recall(K.chords), why: S.chordWhy, moments: S.P && S.ready ? chordList().map((m) => [m.q, m.name]) : [],
+        on: S.chords, pref: recall(K.chords), why: S.chordWhy, roman: S.roman, moments: S.P && S.ready ? chordList().map((m) => [m.q, m.name, m.roman]) : [],
         drawn: [...stage.querySelectorAll(".page g.chn text")].map((t) => ({ name: t.textContent, x: Number(t.getAttribute("x")), y: Number(t.getAttribute("y")), sys: [...stage.querySelectorAll(".page g.system")].indexOf(t.closest("g.system")) })),
       },
       peeks: peeks.map(peekInfo),

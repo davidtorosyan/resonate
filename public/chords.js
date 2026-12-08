@@ -94,7 +94,36 @@ export function chordMoments(notes) {
     const low = live.reduce((a, b) => (b.midi < a.midi ? b : a));
     if (struck.length < 2 && !struck.includes(low)) continue;
     const c = nameChord(live);
-    if (c) out.push({ q, name: c.name, ids: struck.map((n) => n.id) });
+    if (c) out.push({ q, name: c.name, root: c.root, suffix: c.suffix, ids: struck.map((n) => n.id) });
   }
   return out;
+}
+
+// The chord's number in a key (v195, the owner: "the chord number (the Roman numerals)"): the degree of
+// its root from the key's tonic, counted by letter (spelling-aware: A♭ in C is ♭VI, G♯ is ♯V), upper
+// case for a major / augmented / dominant chord, lower for minor / diminished, a ♭ / ♯ where the root
+// isn't the key's own degree (in minor, the raised seventh is the key's: V7 → vii°7 → i); qualities as
+// figures — 7, maj7, ° (dim), °7, ø7 (m7♭5), + (aug), sus4 / sus2, 6, add9, 9. Root position only:
+// the slash bass stays in the name. key = { fifths, minor } → "IV", "V7", "ii", "♭VII", or null.
+const LETTERS = "CDEFGAB", LETTER_PC = [0, 2, 4, 5, 7, 9, 11];
+const MAJOR_TONIC = ["C♭", "G♭", "D♭", "A♭", "E♭", "B♭", "F", "C", "G", "D", "A", "E", "B", "F♯", "C♯"];
+const MINOR_TONIC = ["A♭", "E♭", "B♭", "F", "C", "G", "D", "A", "E", "B", "F♯", "C♯", "G♯", "D♯", "A♯"];
+const MAJOR_STEPS = [0, 2, 4, 5, 7, 9, 11], MINOR_STEPS = [0, 2, 3, 5, 7, 8, 10];
+const NUMERALS = ["I", "II", "III", "IV", "V", "VI", "VII"];
+const ALTER = { "𝄫": -2, "♭": -1, "♯": 1, "𝄪": 2 };
+const parseNote = (s) => { const L = LETTERS.indexOf(String(s || "")[0]); return L < 0 ? null : { L, pc: (LETTER_PC[L] + (ALTER[s.slice(1)] || 0) + 12) % 12 }; };
+const LOWER = new Set(["m", "m7", "m6", "dim", "dim7", "m7♭5"]);
+const FIGURE = { "": "", m: "", "7": "7", maj7: "maj7", m7: "7", dim: "°", dim7: "°7", "m7♭5": "ø7", aug: "+", sus4: "sus4", sus2: "sus2", "6": "6", m6: "6", add9: "add9", "9": "9" };
+export function romanOf(root, suffix, key) {
+  const f = Math.max(-7, Math.min(7, Math.round(Number(key?.fifths) || 0)));
+  const minor = !!key?.minor;
+  const t = parseNote((minor ? MINOR_TONIC : MAJOR_TONIC)[f + 7]), r = parseNote(root);
+  if (!t || !r || !(suffix in FIGURE)) return null;
+  const deg = (r.L - t.L + 7) % 7;
+  let off = ((r.pc - t.pc - (minor ? MINOR_STEPS : MAJOR_STEPS)[deg]) % 12 + 18) % 12 - 6;
+  if (minor && deg === 6 && off === 1) off = 0; // (the leading tone: the key's own, in minor)
+  if (Math.abs(off) > 2) return null;
+  const acc = off < 0 ? "♭".repeat(-off) : "♯".repeat(off);
+  const n = NUMERALS[deg];
+  return acc + (LOWER.has(suffix) ? n.toLowerCase() : n) + FIGURE[suffix];
 }
