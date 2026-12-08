@@ -159,13 +159,18 @@ async function spellFromLstm(TessModule, out, { ptr, width, height, lang, psm, d
     if (api.Recognize(null) !== 0) return;
     const it = api.GetIterator();
     if (!it) return;
-    let line = -1;
+    let line = -1, cur = null;
     do {
-      if (it.Empty(RIL_WORD)) continue;
+      if (it.Empty(RIL_SYMBOL)) continue;
       if (it.IsAtBeginningOf(RIL_TEXTLINE)) line++;
-      const b = it.getBoundingBox(RIL_WORD);
-      words.push({ line, x0: b.x0, y0: b.y0, x1: b.x1, y1: b.y1, text: (it.GetUTF8Text(RIL_WORD) || '').trim(), conf: it.Confidence(RIL_WORD) });
-    } while (it.Next(RIL_WORD));
+      if (it.IsAtBeginningOf(RIL_WORD) || !cur) {
+        const b = it.getBoundingBox(RIL_WORD);
+        cur = { line, x0: b.x0, y0: b.y0, x1: b.x1, y1: b.y1, text: (it.GetUTF8Text(RIL_WORD) || '').trim(), conf: it.Confidence(RIL_WORD), syms: [] };
+        words.push(cur);
+      }
+      const c = it.getBoundingBox(RIL_SYMBOL);
+      cur.syms.push({ x0: c.x0, x1: c.x1, text: it.GetUTF8Text(RIL_SYMBOL) || '' });
+    } while (it.Next(RIL_SYMBOL));
     TessModule.destroy(it);
   } finally {
     api.Clear();
@@ -260,7 +265,7 @@ function wholeWords(out, words, script, width, height) {
     });
     if (!on.length) continue;
     // (inside the image: a box past its edge made the engine read pixels that aren't there)
-    w = { ...w, x0: Math.max(0, w.x0), y0: Math.max(0, w.y0), x1: Math.min(width, w.x1), y1: Math.min(height, w.y1) };
+    w = { ...w, x0: Math.max(0, w.x0 - 1), y0: Math.max(0, w.y0 - 2), x1: Math.min(width, w.x1 + 1), y1: Math.min(height, w.y1 + 2) }; // (a little grown: the LSTM's box is tight to the ink)
     if (w.x1 <= w.x0 || w.y1 <= w.y0) continue;
     const first = on[0], f = first.f.slice();
     const chars = [...w.text];
@@ -268,10 +273,17 @@ function wholeWords(out, words, script, width, height) {
     f[5] = w.conf;
     f[f.length - 1] = enc(w.text);
     const lines = [f.join('\t')];
+    // Its symbols: the engine takes into a character only the ink lying wholly inside its box, so
+    // they tile the word with no gap — each from the middle between its LSTM box and the one
+    // before to the middle with the next, the word's height (boxes cut evenly when the LSTM's
+    // symbols don't spell the word one character each).
+    const sy = w.syms && w.syms.length === chars.length ? w.syms : null;
     const cw = (w.x1 - w.x0) / chars.length;
+    const edge = (k) => k === 0 ? w.x0 : k === chars.length ? w.x1
+      : sy ? Math.round((sy[k - 1].x1 + sy[k].x0) / 2) : Math.round(w.x0 + k * cw);
     chars.forEach((c, k) => {
-      const x = Math.round(w.x0 + k * cw);
-      lines.push(['S', x, w.y0, Math.max(1, Math.round(w.x0 + (k + 1) * cw) - x), w.y1 - w.y0, enc(c)].join('\t'));
+      const a = Math.max(w.x0, Math.min(w.x1, edge(k))), b = Math.max(a + 1, Math.min(w.x1, edge(k + 1)));
+      lines.push(['S', a, w.y0, b - a, w.y1 - w.y0, enc(c)].join('\t'));
     });
     repl.set(first.i, lines);
     lastSpell.push([decodeURIComponent(first.f[first.f.length - 1]), w.text]);
