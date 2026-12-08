@@ -232,13 +232,35 @@
       #shared-chip .w { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
       #shared-chip button { flex: none; border: 0; border-radius: 999px; padding: 7px 12px; min-height: 32px; background: #ffe6a0; color: #1b1a33; font: 700 12px/1 var(--font); cursor: pointer; }
       .songrow .shr { font: 600 11px/1 var(--mono); color: #ffe6a0; margin-left: 6px; }
-      .linkpane { padding: 8px 10px; display: grid; gap: 8px; min-width: 250px; }
-      .linkpane .lh { font: 700 13px/1.2 var(--font); color: var(--text); }
-      .linkpane .ll { display: flex; align-items: center; gap: 6px; font: 600 12px/1.2 var(--mono); color: var(--text-2); }
-      .linkpane .ll span { flex: 1; }
-      .linkpane .nw { display: flex; gap: 6px; flex-wrap: wrap; }
-      .linkpane button { border: 1px solid rgba(255,255,255,.18); background: rgba(255,255,255,.06); color: var(--text); border-radius: 10px; padding: 7px 10px; min-height: 34px; font: 600 12px/1 var(--font); cursor: pointer; }
-      .linkpane .lm { font: 600 12px/1.3 var(--font); color: var(--text-2); }
+      .shareback { position: absolute; inset: 0; z-index: 60; background: rgba(5,5,15,.55); display: flex; align-items: flex-end; }
+      .shareback[hidden] { display: none; }
+      .sharesheet { position: relative; width: 100%; max-height: 85%; overflow: auto; background: #1c1c3a; border-radius: 22px 22px 0 0; padding: 18px 16px calc(var(--sab) + 18px); box-shadow: 0 -10px 40px rgba(0,0,0,.4); }
+      .sh-head { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+      .sh-t { flex: 1; min-width: 0; }
+      .sh-t h3 { margin: 0; font: 700 18px/1.2 var(--font); color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .sh-t small { display: block; margin-top: 2px; font: 500 13px/1.3 var(--font); color: var(--text-2); }
+      .sh-plus { flex: none; width: 44px; height: 44px; border: 0; border-radius: 50%; background: var(--grad-primary); color: #fff; font: 400 26px/1 var(--font); cursor: pointer; box-shadow: 0 4px 14px rgba(140,80,255,.45); transition: transform .15s; }
+      .sh-plus[aria-expanded="true"] { transform: rotate(45deg); background: #34346a; box-shadow: none; }
+      .sh-x { flex: none; width: 36px; height: 36px; border: 0; border-radius: 50%; background: rgba(255,255,255,.08); color: var(--text-2); font: 600 16px/1 var(--font); cursor: pointer; }
+      .sh-new { position: absolute; z-index: 2; width: 210px; padding: 6px; border-radius: 16px; background: #2a2a58; border: 1px solid rgba(255,255,255,.09); box-shadow: 0 12px 30px rgba(0,0,0,.55); }
+      .sh-new[hidden] { display: none; }
+      .sh-lbl { font: 600 11px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--text-2); padding: 10px 12px 6px; }
+      .sh-new button { display: flex; justify-content: space-between; align-items: center; width: 100%; min-height: 44px; padding: 0 12px; border: 0; border-radius: 10px; background: none; color: var(--text); font: 600 15px/1 var(--font); cursor: pointer; text-align: left; }
+      .sh-new button:hover, .sh-new button:focus-visible { background: rgba(255,255,255,.08); outline: none; }
+      .sh-new small { font: 500 13px/1 var(--font); color: var(--text-2); }
+      .sh-link { display: flex; align-items: center; gap: 8px; padding: 10px 10px 10px 14px; margin-bottom: 10px; border-radius: 16px; background: #24244a; border: 1px solid rgba(255,255,255,.09); }
+      .sh-link .u { flex: 1; min-width: 0; }
+      .sh-link b { display: block; font: 600 14px/1.25 var(--mono); color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .sh-link span { font: 500 12.5px/1.3 var(--font); color: var(--text-2); }
+      .sh-link em { font-style: normal; color: #ffe6a0; }
+      .sh-copy, .sh-off { flex: none; height: 40px; border: 0; border-radius: 12px; font: 700 14px/1 var(--font); cursor: pointer; }
+      .sh-copy { padding: 0 14px; background: var(--grad-primary); color: #fff; }
+      .sh-off { min-width: 40px; padding: 0 8px; background: rgba(255,255,255,.07); color: var(--text-2); }
+      .sh-off[data-armed] { background: rgba(255,120,140,.18); color: #ff9aa8; }
+      .sh-empty { border: 1.5px dashed rgba(255,255,255,.12); border-radius: 16px; padding: 16px; text-align: center; font: 500 14px/1.3 var(--font); color: var(--text-2); }
+      .sh-note { text-align: center; font: 500 12.5px/1.3 var(--font); color: var(--text-2); margin-top: 4px; }
+      .sh-toast { position: absolute; left: 50%; top: -48px; transform: translateX(-50%); padding: 9px 16px; border-radius: 999px; background: #2e2e5c; border: 1px solid rgba(255,255,255,.09); color: var(--text); font: 600 13.5px/1.2 var(--font); white-space: nowrap; max-width: calc(100% - 32px); overflow: hidden; text-overflow: ellipsis; opacity: 0; pointer-events: none; transition: opacity .2s; }
+      .sh-toast[data-on] { opacity: 1; }
       .msg { margin: 0 16px 6px; font: 600 13px/1.35 var(--font); color: var(--text-2); }
       .msg[data-kind="error"] { color: var(--error); }
       .msg[data-kind="ok"] { color: var(--ok); }
@@ -536,7 +558,7 @@
         <a class="brand" id="brand" href="./" aria-label="Resonate — home"><svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6f8dff"/><stop offset=".55" stop-color="#a64fff"/><stop offset="1" stop-color="#ff5fa8"/></linearGradient></defs><circle cx="12" cy="12" r="9.5" fill="none" stroke="url(#lg)" stroke-width="2.4"/><path d="M6.5 12.5c1.2 0 1.4-4 2.8-4s1.4 7 2.8 7 1.4-5 2.7-5 1 2 2.7 2" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round"/></svg><span class="bt">Resonate</span></a>
         <span class="songpill" id="song-pill" hidden><span class="pt" id="song-title"><span class="t"></span></span><button class="px" id="song-close" type="button" aria-label="Close the song" title="Close"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></span>
         <span class="spacer"></span>
-        <span id="version" class="ver mono">v198</span>
+        <span id="version" class="ver mono">v199</span>
         <span class="sing-scope sing-top" id="sing-top" hidden></span>
         <button class="hremote" id="home-remote" type="button" aria-pressed="false" aria-label="Let an assistant control this device" title="Let an assistant control this device" hidden><svg class="ai-mark" viewBox="0 0 20 16" aria-hidden="true" focusable="false"><path d="M8 1C8.6 5.2 9.8 6.6 14 8C9.8 9.4 8.6 10.8 8 15C7.4 10.8 6.2 9.4 2 8C6.2 6.6 7.4 5.2 8 1ZM16 .8C16.25 2.4 16.6 2.9 18.4 3.5C16.6 4.1 16.25 4.6 16 6.2C15.75 4.6 15.4 4.1 13.6 3.5C15.4 2.9 15.75 2.4 16 .8Z" fill="currentColor"/></svg></button>
         <button class="avatar" id="avatar" type="button" aria-haspopup="dialog" aria-expanded="false" aria-label="Account"></button>
@@ -610,7 +632,7 @@
     <input id="pdf-input" type="file" accept=".pdf,application/pdf" multiple hidden />
     <div id="places"></div><!-- Record, Voice, Assistants in place (shell/places.js) -->
 
-    <script type="module" src="nav.js?v=198"></script>
-    <script type="module" src="shell/boot.js?v=198"></script>
+    <script type="module" src="nav.js?v=199"></script>
+    <script type="module" src="shell/boot.js?v=199"></script>
   </body>
 </html>

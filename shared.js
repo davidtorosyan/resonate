@@ -12,11 +12,11 @@
 // Each signed-in device offers its own conversions (the server keeps the best) and notes, per song,
 // what's on offer: Songs shows it on the row's ⋯ — "Use newer conversion" / "Take N fixes" — never
 // applied by itself.
-import { listSongs, getSong, putSong, replaceSong, getPdf, putPdf, addSong, addPdfSong, isMusicXml } from "./library.js?v=198";
-import { ready } from "./assist.js?v=198";
-import { supabase, savedUser } from "./auth.js?v=198";
-import { activeSpace } from "./space.js?v=198";
-import { minorOf } from "./omr/engine.js?v=198";
+import { listSongs, getSong, putSong, replaceSong, getPdf, putPdf, addSong, addPdfSong, isMusicXml } from "./library.js?v=199";
+import { ready } from "./assist.js?v=199";
+import { supabase, savedUser } from "./auth.js?v=199";
+import { activeSpace } from "./space.js?v=199";
+import { minorOf } from "./omr/engine.js?v=199";
 
 const BUCKET = "songs";
 const SHA_KEY = "resonate.pdfsha";   // device: { songId: { rev, sha (the PDF's), x (the MusicXML's) } }
@@ -64,7 +64,7 @@ export function conversionPass() {
     const c = await ready();
     if (!c) return;
     const space = activeSpace();
-    const { corrItems } = await import("./corrections.js?v=198");
+    const { corrItems } = await import("./corrections.js?v=199");
     const list = {};
     for (const s of (await listSongs()).filter((x) => x.k === "conv" && !x.sh)) {
       if (activeSpace() !== space) return;
@@ -119,7 +119,7 @@ export async function takeOffer(id) {
       ? await c.sb.from("score_corrections").upsert({ user_id: c.uid, song: id, data: { v: 1, items: corr } })
       : got.xml_sha !== h.x ? await c.sb.from("score_corrections").delete().eq("song", id) : { error: null };
     if (r.error) console.warn("shared: corrections", r.error);
-    (await import("./corrections.js?v=198")).refreshCorr();
+    (await import("./corrections.js?v=199")).refreshCorr();
     const o = readJ(OFFER_KEY, null);
     if (o?.list) { delete o.list[id]; writeJ(OFFER_KEY, o); fire("resonate:offers", { list: o.list }); }
     return true;
@@ -132,11 +132,19 @@ const token = () => {
   return btoa(String.fromCharCode(...b)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 };
 export const linkUrl = (t) => `${location.origin}${location.pathname.replace(/[^/]*$/, "")}?s=${t}`;
-// The song's links, newest first: [{ token, created_at, expires_at, url }]. null: not signed in / synced.
+// This browser's viewer id: a person counted once per link however often they open it (device-only).
+function viewer() {
+  try {
+    let v = localStorage.getItem("resonate.viewer");
+    if (!/^[A-Za-z0-9_-]{8,40}$/.test(v || "")) { v = token(); localStorage.setItem("resonate.viewer", v); }
+    return v;
+  } catch { return null; }
+}
+// The song's links, newest first: [{ token, created_at, expires_at, opens (people), url }]. null: not signed in / synced.
 export async function listLinks(id) {
   const c = await ready();
   if (!c) return null;
-  const { data, error } = await c.sb.from("share_links").select("token,created_at,expires_at,disabled").eq("song", id).order("created_at", { ascending: false });
+  const { data, error } = await c.sb.from("share_links").select("token,created_at,expires_at,disabled,opens").eq("song", id).order("created_at", { ascending: false });
   if (error) throw error;
   const now = Date.now();
   return (data || []).filter((l) => !l.disabled && (!l.expires_at || Date.parse(l.expires_at) > now)).map((l) => ({ ...l, url: linkUrl(l.token) }));
@@ -171,7 +179,7 @@ export async function openShared(t) {
   try {
     if (!/^[A-Za-z0-9_-]{16,40}$/.test(t || "")) return { error: "That link isn't right." };
     const sb = await supabase();
-    const { data: r, error } = await sb.rpc("share_open", { p_token: t });
+    const { data: r, error } = await sb.rpc("share_open", { p_token: t, p_viewer: viewer() });
     const id = await localId(t);
     if (error) return { error: navigator.onLine === false ? "No connection." : "Couldn't open the link." };
     if (!r) {
@@ -202,7 +210,7 @@ async function storeShared(sb, t, id, r) {
     xml = await gunzip(await f.data.arrayBuffer());
     if (!isMusicXml(xml)) xml = null;
     else if (items.length) {
-      const { applyItems } = await import("./corrections.js?v=198");
+      const { applyItems } = await import("./corrections.js?v=199");
       xml = applyItems(xml, items).xml || xml;
     }
   }
@@ -222,7 +230,7 @@ async function storeShared(sb, t, id, r) {
 }
 async function dropShared(id) {
   if (!(await getSong(id))?.shared) return false;
-  const { forgetSong } = await import("./forget.js?v=198");
+  const { forgetSong } = await import("./forget.js?v=199");
   await forgetSong(id);
   return true;
 }
@@ -239,7 +247,7 @@ export function refreshShared() {
       const song = await getSong(s.id);
       const t = song?.shared?.token;
       if (!t) continue;
-      const { data: r, error } = await sb.rpc("share_open", { p_token: t });
+      const { data: r, error } = await sb.rpc("share_open", { p_token: t, p_viewer: viewer() });
       if (error) continue; // (offline: kept as it is)
       if (!r) { if (await dropShared(s.id)) gone.push(s.title); continue; }
       try { await storeShared(sb, t, s.id, r); } catch (err) { console.info("shared:", err?.message || err); }

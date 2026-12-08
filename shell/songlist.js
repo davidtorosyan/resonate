@@ -7,16 +7,16 @@
 // them all. The conversions run one after another in the tray (tray.js: its queue), each row says
 // what its song is and where it is: "PDF only · 2d", "PDF · 2d" (converted), "queued", "converting
 // 3/7" — and, only when a newer engine would read it again, a quiet "v9 → v10" beside that.
-import { listSongs, addSong, addPdfSong, listPdfIds } from "../library.js?v=198";
-import { SAMPLES, songInfo } from "../catalog.js?v=198";
-import { readScoreFile, parseMusicXml } from "../musicxml.js?v=198";
-import { spaceChanged } from "../nav.js?v=198";
-import { forgetSong } from "../forget.js?v=198";
-import { titleFromFileName } from "../omr/importer.js?v=198";
-import { staleness, engineLabel, ENGINE_LABEL } from "../omr/engine.js?v=198";
-import { ic, fic, esc, openOverlay, closeOverlay, overlayOpen } from "./chrome.js?v=198";
-import { offers, takeOffer, listLinks, createLink, removeLink, copyShared } from "../shared.js?v=198";
-import { savedUser } from "../auth.js?v=198";
+import { listSongs, addSong, addPdfSong, listPdfIds } from "../library.js?v=199";
+import { SAMPLES, songInfo } from "../catalog.js?v=199";
+import { readScoreFile, parseMusicXml } from "../musicxml.js?v=199";
+import { spaceChanged } from "../nav.js?v=199";
+import { forgetSong } from "../forget.js?v=199";
+import { titleFromFileName } from "../omr/importer.js?v=199";
+import { staleness, engineLabel, ENGINE_LABEL } from "../omr/engine.js?v=199";
+import { ic, fic, esc, openOverlay, closeOverlay, overlayOpen } from "./chrome.js?v=199";
+import { offers, takeOffer, listLinks, createLink, removeLink, copyShared } from "../shared.js?v=199";
+import { savedUser } from "../auth.js?v=199";
 
 const SONG_KEY = "resonate.sing.song";
 const $ = (id) => document.getElementById(id);
@@ -197,7 +197,7 @@ export function mountSongs({ tray, view = () => null, onDeleted = () => {} }) {
       else if (s.k === "conv") items.push(item("reconvert", "l-xml", "Reconvert"));
     }
     if (s.c) items.push(item("edit", "l-xml", "Edit"));
-    if (savedUser()) items.push(item("share", "l-xml", "Share link…"));
+    if (savedUser()) items.push(item("share", "l-xml", "Share…"));
     items.push(item("delete", "l-del", "Delete"));
     showMenu(id, btn, items);
   }
@@ -218,15 +218,7 @@ export function mountSongs({ tray, view = () => null, onDeleted = () => {} }) {
     const b = e.target.closest("[data-act]"), id = rowMenu.dataset.id;
     if (!b || !id) return;
     const act = b.dataset.act;
-    if (act === "share") { sharePane(id); return; }
-    if (act === "newlink") { newLink(id, Number(b.dataset.h) || 0); return; }
-    if (act === "copylink") { copyText(b.dataset.url, b); return; }
-    if (act === "offlink") {
-      if (!b.hasAttribute("data-armed")) { b.toggleAttribute("data-armed", true); b.textContent = "Turn off?"; return; }
-      b.disabled = true;
-      removeLink(b.dataset.t).then(() => sharePane(id)).catch((err) => paneMsg(err.message || "Couldn't turn it off."));
-      return;
-    }
+    if (act === "share") { openShare(id); return; }
     if (act === "copy") {
       closeMenu();
       copyShared(id).then((nid) => { say("✓ Copied to my songs", "ok"); render(); openSong(nid); }).catch((err) => say(err.message || "Couldn't copy it.", "error"));
@@ -250,7 +242,7 @@ export function mountSongs({ tray, view = () => null, onDeleted = () => {} }) {
         return;
       }
       say("Getting its PDF…");
-      import("../sync.js?v=198").then((m) => m.fetchPdf(id)).catch(() => false).then((ok) => {
+      import("../sync.js?v=199").then((m) => m.fetchPdf(id)).catch(() => false).then((ok) => {
         if (!ok) return say("Its PDF isn't on this device — sign in with sync on to get it.", "error");
         say("");
         tray.convert([id], { force: true });
@@ -270,35 +262,130 @@ export function mountSongs({ tray, view = () => null, onDeleted = () => {} }) {
   });
   body.addEventListener("scroll", closeMenu, { passive: true });
 
-  // --- Share link… (v198, shared.js): the song's live links, each until when, Copy / Turn off; a new one
-  // for a day, a week or with no end. Anyone with a link sees the song as it is here, signed in or not.
-  const until = (l) => (l.expires_at ? `until ${new Date(l.expires_at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}` : "no end");
-  const paneMsg = (t) => { const m = rowMenu.querySelector(".lm"); if (m) m.textContent = t; };
-  async function sharePane(id) {
-    rowMenu.innerHTML = `<div class="linkpane"><div class="lh">Share link</div><div class="lm">…</div></div>`;
+  // --- Share (v199, shared.js): a sheet over Songs — the song's live links (when each ends, how many
+  // people opened it, Copy, ✕ off with a second tap) and + for a new one: a day, a week or no end, made
+  // and copied in one tap. Anyone with a link sees the song as it is here, signed in or not.
+  const fmtDay = (ms) => new Date(ms).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  const ends = (l) => (l.expires_at ? `Ends <em>${esc(new Date(l.expires_at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }))}</em>` : "<em>No end</em>");
+  const opened = (l) => (typeof l.opens !== "number" ? "" : ` · ${l.opens ? `opened by ${l.opens}` : "not opened"}`);
+  let share = null, shareId = null, toastT = 0;
+  function shareEl() {
+    if (share) return share;
+    share = document.createElement("div");
+    share.className = "shareback";
+    share.hidden = true;
+    share.innerHTML = `<div class="sharesheet" role="dialog" aria-modal="true" aria-labelledby="sh-title">
+      <div class="sh-head"><div class="sh-t"><h3 id="sh-title"></h3><small>Anyone with the link can open it</small></div>
+        <button type="button" class="sh-plus" data-sh="plus" aria-label="New link" aria-expanded="false">+</button>
+        <button type="button" class="sh-x" data-sh="close" aria-label="Close">✕</button></div>
+      <div class="sh-list"></div><div class="sh-toast" role="status"></div></div>
+      <div class="sh-new" role="menu" hidden><div class="sh-lbl">Link lasts</div>
+        <button type="button" role="menuitem" data-sh="new" data-h="24">1 day <small></small></button>
+        <button type="button" role="menuitem" data-sh="new" data-h="168">1 week <small></small></button>
+        <button type="button" role="menuitem" data-sh="new" data-h="0">No end <small></small></button></div>`;
+    sheet.append(share);
+    share.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const b = e.target.closest("[data-sh]");
+      if (!b) {
+        if (!share.querySelector(".sh-new").hidden) plusMenu(false);
+        else if (e.target === share) closeShare();
+        return;
+      }
+      const act = b.dataset.sh;
+      if (act === "close") closeShare();
+      else if (act === "plus") plusMenu(share.querySelector(".sh-new").hidden);
+      else if (act === "new") { plusMenu(false); newLink(shareId, Number(b.dataset.h) || 0); }
+      else if (act === "copy") copyText(b.dataset.url);
+      else if (act === "off") {
+        if (!b.hasAttribute("data-armed")) {
+          b.toggleAttribute("data-armed", true);
+          b.textContent = "Off?";
+          setTimeout(() => { if (b.isConnected) { b.removeAttribute("data-armed"); b.textContent = "✕"; } }, 3000);
+          return;
+        }
+        b.disabled = true;
+        removeLink(b.dataset.t).then(() => loadLinks(shareId)).catch((err) => toast(err.message || "Couldn't turn it off."));
+      }
+    });
+    share.addEventListener("keydown", (e) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (!share.querySelector(".sh-new").hidden) plusMenu(false);
+      else closeShare();
+    });
+    return share;
+  }
+  function plusMenu(on) {
+    const m = share.querySelector(".sh-new"), p = share.querySelector(".sh-plus");
+    if (on) {
+      const day = 864e5;
+      const sm = m.querySelectorAll("small");
+      sm[0].textContent = fmtDay(Date.now() + day);
+      sm[1].textContent = fmtDay(Date.now() + 7 * day);
+      // (above the +: the sheet sits at the screen's foot)
+      const sr = share.getBoundingClientRect(), pr = p.getBoundingClientRect();
+      m.style.bottom = `${Math.round(sr.bottom - pr.top + 8)}px`;
+      m.style.right = `${Math.round(sr.right - pr.right)}px`;
+    }
+    m.hidden = !on;
+    p.setAttribute("aria-expanded", String(on));
+    if (on) m.querySelector("button").focus({ preventScroll: true });
+  }
+  function toast(t) {
+    const el = share?.querySelector(".sh-toast");
+    if (!el) return;
+    el.textContent = t;
+    el.toggleAttribute("data-on", !!t);
+    clearTimeout(toastT);
+    if (t) toastT = setTimeout(() => el.removeAttribute("data-on"), 2600);
+  }
+  function openShare(id) {
+    closeMenu();
+    shareId = id;
+    const el = shareEl();
+    el.querySelector("#sh-title").textContent = `Share “${known.get(id)?.title || "this song"}”`;
+    plusMenu(false);
+    toast("");
+    el.hidden = false;
+    el.querySelector(".sh-plus").focus({ preventScroll: true });
+    loadLinks(id);
+  }
+  function closeShare() {
+    if (!share || share.hidden) return;
+    share.hidden = true;
+    const id = shareId;
+    shareId = null;
+    body.querySelector(`.songrow[data-id="${CSS.escape(id || "")}"] .more`)?.focus({ preventScroll: true });
+  }
+  async function loadLinks(id) {
+    const list = share.querySelector(".sh-list");
+    if (!list.children.length) list.innerHTML = `<div class="sh-empty">…</div>`;
     let links;
-    try { links = await listLinks(id); } catch (err) { return paneMsg(err.message || "Couldn't reach the cloud."); }
-    if (rowMenu.dataset.id !== id || rowMenu.hidden) return;
-    if (!links) return paneMsg("Sign in with sync on to share.");
-    rowMenu.innerHTML = `<div class="linkpane"><div class="lh">Share link</div>
-      ${links.map((l) => `<div class="ll"><span>${esc(until(l))}</span><button type="button" data-act="copylink" data-url="${esc(l.url)}">Copy</button><button type="button" data-act="offlink" data-t="${esc(l.token)}">Turn off</button></div>`).join("")}
-      <div class="lm">${links.length ? "" : "Anyone with the link can open it — no account needed."}</div>
-      <div class="nw"><button type="button" data-act="newlink" data-h="24">New · 1 day</button><button type="button" data-act="newlink" data-h="168">1 week</button><button type="button" data-act="newlink" data-h="0">No end</button></div></div>`;
+    try { links = await listLinks(id); } catch (err) { if (shareId === id) list.innerHTML = `<div class="sh-empty">${esc(err.message || "Couldn't reach the cloud.")}</div>`; return; }
+    if (shareId !== id) return;
+    if (!links) { list.innerHTML = `<div class="sh-empty">Sign in with sync on to share.</div>`; return; }
+    list.innerHTML = links.length
+      ? links.map((l) => `<div class="sh-link"><div class="u"><b>…/?s=${esc(l.token.slice(0, 5))}…</b><span>${ends(l)}${opened(l)}</span></div>
+          <button type="button" class="sh-copy" data-sh="copy" data-url="${esc(l.url)}">Copy</button>
+          <button type="button" class="sh-off" data-sh="off" data-t="${esc(l.token)}" aria-label="Turn this link off">✕</button></div>`).join("")
+        + `<div class="sh-note">✕ turns a link off — it stops opening right away</div>`
+      : `<div class="sh-empty">No links yet — tap + to make one</div>`;
   }
   async function newLink(id, hours) {
-    paneMsg("Making a link…");
+    toast("Making a link…");
     try {
       const url = await createLink(id, known.get(id)?.title || "", hours);
-      await sharePane(id);
-      copyText(url, null);
-    } catch (err) { paneMsg(err.message || "Couldn't make a link."); }
+      await loadLinks(id);
+      await copyText(url);
+    } catch (err) { toast(err.message || "Couldn't make a link."); }
   }
-  async function copyText(url, b) {
+  async function copyText(url) {
     let ok = false;
     try { await navigator.clipboard.writeText(url); ok = true; } catch {}
     if (!ok && navigator.share) { try { await navigator.share({ url }); ok = true; } catch {} }
-    if (b) b.textContent = ok ? "Copied" : "Copy";
-    paneMsg(ok ? "Link copied." : url);
+    toast(ok ? "✓ Link copied" : url);
   }
 
   // Delete: its conversion stopped, the song closed if it's the one open (Songs comes back), then
@@ -384,7 +471,7 @@ export function mountSongs({ tray, view = () => null, onDeleted = () => {} }) {
     closeAdd();
     if (spaceChanged()) return;
     try {
-      const { buildScore } = await import("../composer.js?v=198");
+      const { buildScore } = await import("../composer.js?v=199");
       const n = (await listSongs()).filter((x) => /^New song( \d+)?$/.test(x.title)).length;
       const title = n ? `New song ${n + 1}` : "New song";
       const id = await addSong(title, buildScore({ title }).xml, { source: "compose" });
