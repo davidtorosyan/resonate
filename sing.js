@@ -2,28 +2,28 @@
 // line with their lyrics; after a count-in you sing along, and each score
 // note is graded on the pitch you held during its own time slot (any octave).
 
-import { parseMusicXml, readScoreFile, notesForVerse, lyricLines } from "./musicxml.js?v=194";
-import { noteName as nameOf, BLACK, fold, median, centsLabel, transposeKey, keyName, spellTransposed, metricAccent } from "./music.js?v=194";
-import { openMic, createReader, soundGone, ANALYSIS_LAG, FFT_SIZE, MIN_RMS } from "./pitch.js?v=194";
-import { gradeTake, gradeLive, takeScore, timingTendency, MAX_SHIFT, GOOD_CENTS, OK_CENTS } from "./grade.js?v=194";
-import { analyzeLines, lineDelta, feedback, rhythmText, roundResult, runResult, securedText } from "./coach.js?v=194";
-import * as P from "./practice.js?v=194";
-import { knotsFromTaps, mergeKnots, makeTiming, splitPauses, MIN_GAP } from "./timing.js?v=194";
-import { startCapture, playVoice } from "./capture.js?v=194";
-import { loadPiano, pianoReady, playPiano, holdPiano, playClick, clickWave, CLICK_GAIN, scheduleAhead, keepAlive, ownContext, sleepAudio } from "./piano.js?v=194";
-import { makeFeatures, findClicks, tolOn, attackTimes, soundSpan } from "./rhythm.js?v=194";
-import * as TR from "./takerhythm.js?v=194";
-import * as E from "./ear.js?v=194";
-import { SINGERS, renderSinger } from "./testsinger.js?v=194";
-import { listSongs, getSong, addSong, persistent, getTake, putTake, putClip, getClip, listClips } from "./library.js?v=194";
-import { SAMPLES, songXml, songRev, songInfo } from "./catalog.js?v=194";
-import { forgetSong } from "./forget.js?v=194";
-import { applyCorr, applyItems, corrItems, barsDiffering, chooseVersion } from "./corrections.js?v=194";
-import { activeProfile } from "./profiles.js?v=194";
-import { fitOptions, fitKey, fitToRange } from "./fit.js?v=194";
-import { DATA_KEYS } from "./space.js?v=194";
-import { spaceChanged } from "./nav.js?v=194";
-import { shareSong, takeStarted, lineDone, takeEnded, remote, paintRemote } from "./assist.js?v=194";
+import { parseMusicXml, readScoreFile, notesForVerse, lyricLines } from "./musicxml.js?v=195";
+import { noteName as nameOf, BLACK, fold, median, centsLabel, transposeKey, keyName, spellTransposed, metricAccent, guessMinor } from "./music.js?v=195";
+import { openMic, createReader, soundGone, ANALYSIS_LAG, FFT_SIZE, MIN_RMS } from "./pitch.js?v=195";
+import { gradeTake, gradeLive, takeScore, timingTendency, MAX_SHIFT, GOOD_CENTS, OK_CENTS } from "./grade.js?v=195";
+import { analyzeLines, lineDelta, feedback, rhythmText, roundResult, runResult, securedText } from "./coach.js?v=195";
+import * as P from "./practice.js?v=195";
+import { knotsFromTaps, mergeKnots, makeTiming, splitPauses, MIN_GAP } from "./timing.js?v=195";
+import { startCapture, playVoice } from "./capture.js?v=195";
+import { loadPiano, pianoReady, playPiano, holdPiano, playClick, clickWave, CLICK_GAIN, scheduleAhead, keepAlive, ownContext, sleepAudio } from "./piano.js?v=195";
+import { makeFeatures, findClicks, tolOn, attackTimes, soundSpan } from "./rhythm.js?v=195";
+import * as TR from "./takerhythm.js?v=195";
+import * as E from "./ear.js?v=195";
+import { SINGERS, renderSinger } from "./testsinger.js?v=195";
+import { listSongs, getSong, addSong, persistent, getTake, putTake, putClip, getClip, listClips } from "./library.js?v=195";
+import { SAMPLES, songXml, songRev, songInfo } from "./catalog.js?v=195";
+import { forgetSong } from "./forget.js?v=195";
+import { applyCorr, applyItems, corrItems, barsDiffering, chooseVersion } from "./corrections.js?v=195";
+import { activeProfile } from "./profiles.js?v=195";
+import { fitOptions, fitKey, fitToRange } from "./fit.js?v=195";
+import { DATA_KEYS } from "./space.js?v=195";
+import { spaceChanged } from "./nav.js?v=195";
+import { shareSong, takeStarted, lineDone, takeEnded, remote, paintRemote } from "./assist.js?v=195";
 
 const $ = (id) => document.getElementById(id);
 const canvas = $("lane");
@@ -461,31 +461,6 @@ function fillKeyOptions() {
     else if (!listed.has("fit")) add(keySelect, "Fit my range…", "fit");
   }
   keySelect.value = listed.has(String(transpose)) ? String(transpose) : "fit";
-}
-
-// Major or minor: the file says (<mode>), else the bass of the final chord or the
-// melody's last note, if it's one of the two tonics the key signature allows (F / D for 1
-// flat), else the one the melody dwells on. (Wichita Lineman ends on a B♭maj7 chord and its
-// melody dwells on D, but the melody ends on F: F major.)
-function guessMinor(sc) {
-  if (sc.mode) return sc.mode === "minor";
-  const pc = (m) => ((m % 12) + 12) % 12;
-  const major = pc(7 * sc.fifths), rel = pc(major + 9);
-  if (sc.finalBass != null && pc(sc.finalBass) === major) return false;
-  if (sc.finalBass != null && pc(sc.finalBass) === rel) return true;
-  const end = sc.notes.reduce((a, n) => (n.onset >= a.onset ? n : a), sc.notes[0]);
-  if (end && pc(end.midi) === major) return false;
-  if (end && pc(end.midi) === rel) return true;
-  let wMajor = 0, wMinor = 0;
-  for (const n of sc.notes) {
-    if (pc(n.midi) === major) wMajor += n.dur;
-    if (pc(n.midi) === rel) wMinor += n.dur;
-  }
-  const last = sc.notes[sc.notes.length - 1];
-  const bonus = 0.25 * sc.notes.reduce((a, n) => a + n.dur, 0) / 7; // the final note counts extra
-  if (last && pc(last.midi) === major) wMajor += bonus;
-  if (last && pc(last.midi) === rel) wMinor += bonus;
-  return wMinor > wMajor;
 }
 
 function readKeys() {
