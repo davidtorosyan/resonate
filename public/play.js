@@ -14,28 +14,28 @@
 //
 // A PDF only (added, not converted yet: docs/LIBRARY.md) opens straight into its PDF (📄's view, no
 // Verovio): ‹ › and the pedals turn its pages, the keyboard stays under it, ⟳ reads Convert.
-import { spaceChanged } from "./nav.js?v=191";
-import { SAMPLES, loadSong, songChoices, songRev } from "./catalog.js?v=191";
-import { prepare, buildView, VIEW_LABELS, keeps } from "./playprep.js?v=191";
-import { decorate, fullName, labelOf } from "./playnames.js?v=191";
-import { loadPiano, pianoNow, holdPiano, primeHold, playPiano, keepAlive, pianoBus } from "./piano.js?v=191";
-import { parseMusicXml, DEFAULT_TEMPO } from "./musicxml.js?v=191";
-import { timeline, track, onsets, nextOnset, barAt } from "./playtime.js?v=191";
-import { listPdfIds, getPdf, persistent, dbGen } from "./library.js?v=191";
-import * as lib from "./library.js?v=191"; // (getSong; getPages where this library has it)
-import { readLayout, matchMeasures, sheetPages, focusRects, musicPages } from "./pdfmap.js?v=191";
-import { mountKeyboard } from "./keyboard.js?v=191";
-import { chordMoments } from "./chords.js?v=191";
-import { barsText, sliceMeasures, spanInfo, placeOf, textLegend } from "./scoretext.js?v=191";
-import { remote, hasAssistant, shareFocus, shareFingering } from "./assist.js?v=191";
-import { fingerText } from "./fingertext.js?v=191";
-import { fingeringFor, stats as fingStats } from "./fingering.js?v=191";
-import { sungXml } from "./unfoldxml.js?v=191";
-import { transposeXml, scoreShift, keyFor } from "./transposexml.js?v=191";
-import { transposeKey, keyName } from "./music.js?v=191";
-import { buildScore, readSource } from "./composer.js?v=191";
-import { mountEditor } from "./scoreedit.js?v=191";
-import { corrReport, setCorrHidden, setCorrSkip, undoCorr, corrItems, applyItems } from "./corrections.js?v=191";
+import { spaceChanged } from "./nav.js?v=192";
+import { SAMPLES, loadSong, songChoices, songRev } from "./catalog.js?v=192";
+import { prepare, buildView, VIEW_LABELS, keeps } from "./playprep.js?v=192";
+import { decorate, fullName, labelOf } from "./playnames.js?v=192";
+import { loadPiano, pianoNow, holdPiano, primeHold, playPiano, keepAlive, pianoBus } from "./piano.js?v=192";
+import { parseMusicXml, DEFAULT_TEMPO } from "./musicxml.js?v=192";
+import { timeline, track, onsets, nextOnset, barAt } from "./playtime.js?v=192";
+import { listPdfIds, getPdf, persistent, dbGen } from "./library.js?v=192";
+import * as lib from "./library.js?v=192"; // (getSong; getPages where this library has it)
+import { readLayout, matchMeasures, sheetPages, focusRects, musicPages } from "./pdfmap.js?v=192";
+import { mountKeyboard } from "./keyboard.js?v=192";
+import { chordMoments } from "./chords.js?v=192";
+import { barsText, sliceMeasures, spanInfo, placeOf, textLegend } from "./scoretext.js?v=192";
+import { remote, hasAssistant, shareFocus, shareFingering } from "./assist.js?v=192";
+import { fingerText } from "./fingertext.js?v=192";
+import { fingeringFor, stats as fingStats } from "./fingering.js?v=192";
+import { sungXml } from "./unfoldxml.js?v=192";
+import { transposeXml, scoreShift, keyFor } from "./transposexml.js?v=192";
+import { transposeKey, keyName } from "./music.js?v=192";
+import { buildScore, readSource } from "./composer.js?v=192";
+import { mountEditor } from "./scoreedit.js?v=192";
+import { corrReport, setCorrHidden, setCorrSkip, undoCorr, corrItems, applyItems } from "./corrections.js?v=192";
 
 const $ = (id) => document.getElementById(id);
 const stage = $("stage"), msgEl = $("msg"), pgEl = $("pg");
@@ -604,7 +604,7 @@ async function openPdf(id, gen, t0, pinned) {
 }
 
 // Load the current view into Verovio (its MusicXML built once per song) and show the anchor's page.
-async function loadView(gen) {
+async function loadView(gen, keep = null) {
   let v = S.built.get(S.view);
   if (!v) {
     try {
@@ -633,6 +633,7 @@ async function loadView(gen) {
   // (the MEI below is already at sounding pitch: loaded without transposing again)
   tk.setOptions({ transposeToSoundingPitch: tr && !v.mei, breaks: "auto", ...(score ? CONDENSE.score : CONDENSE.other) });
   S.evenK = 0;
+  S.kept = false;
   S.from = null; // (loading data drops Verovio's selection: the whole song)
   try {
     ok = tk.loadData(v.mei || v.xml);
@@ -653,7 +654,7 @@ async function loadView(gen) {
   S.t.data = ms(t);
   S.loaded = ok ? v : null;
   if (!ok || !tk.getPageCount()) return viewFailed();
-  return placed(evenLines(settle(L)));
+  return placed(keepBreaks(evenLines(settle(L)), keep));
 }
 // (v172) A song written here: the same number of bars on every line. Verovio's own breaks are
 // cautious — the first line carries the clef and the time, so a phone showed bar 1 alone, full
@@ -705,6 +706,63 @@ function skeletonXml(xml, min) {
     for (let n = out.length + 1; n <= min; n++) out.push(bar(n, ""));
     return `<part${pa}>${out.join("")}</part>`;
   }).replace(/(<(?:note|measure|rest|direction)\b[^>]*) id="[^"]*"/g, "$1");
+}
+// (v192) Original ⇄ Corrected on a correction's card keeps every line and page where it was (the owner:
+// the flip re-laid the whole song — 33 / 38 pages became 34 / 39, the bar on a line of its own): the
+// system and page starts read off the layout before it (`systemStarts`, measure ids), and the new
+// data laid out with exactly those breaks (Verovio's "encoded"). A rotation or − / + lets Verovio
+// break again (`relayout`).
+function systemStarts() {
+  if (!tk || S.from != null || S.evenK) return null;
+  let mei;
+  try { mei = tk.getMEI({ scoreBased: false }); } catch { return null; }
+  const out = [];
+  mei.split(/<page\b/).slice(1).forEach((pg, p) => {
+    pg.split(/<system\b/).slice(1).forEach((sy, s) => {
+      const id = /<measure\b[^>]*\bxml:id="([^"]+)"/.exec(sy)?.[1];
+      if (id && (p || s)) out.push({ id, page: s === 0 });
+    });
+  });
+  return out.length ? out : null;
+}
+// The view's data (MusicXML, or the full score's MEI) with only these breaks; null when a start isn't found.
+function withBreaks(data, keep) {
+  const at = new Map(keep.map((k) => [k.id, k.page]));
+  if (!/<score-partwise\b/.test(data)) {
+    let found = 0;
+    const out = data.replace(/<(?:sb|pb)\b[^>]*\/>/g, "").replace(/<measure\b[^>]*\bxml:id="([^"]+)"/g, (m, id) => {
+      if (!at.has(id)) return m;
+      found++;
+      return (at.get(id) ? "<pb/>" : "<sb/>") + m;
+    });
+    return found === at.size ? out : null;
+  }
+  const first = /<part(?:\s[^>]*)?>[\s\S]*?<\/part>/.exec(data)?.[0] || "";
+  const idx = new Map();
+  let i = 0;
+  for (const m of first.matchAll(/<measure\b[^>]*>/g)) {
+    const id = /\bid="([^"]+)"/.exec(m[0])?.[1];
+    if (id && at.has(id)) idx.set(i, at.get(id));
+    i++;
+  }
+  if (idx.size !== at.size) return null;
+  return data.replace(/\bnew-(system|page)="yes"/g, 'new-$1="no"').replace(/<part(?:\s[^>]*)?>[\s\S]*?<\/part>/g, (part) => {
+    let j = 0;
+    return part.replace(/<measure\b[^>]*>/g, (m) => {
+      const k = j++;
+      return idx.has(k) ? m + `<print new-${idx.get(k) ? "page" : "system"}="yes"/>` : m;
+    });
+  });
+}
+function keepBreaks(L, keep) {
+  if (!keep || S.evenK || !S.loaded) return L;
+  const src = S.loaded.mei || S.loaded.xml, data = withBreaks(src, keep);
+  if (!data) return L;
+  tk.setOptions({ breaks: "encoded" });
+  try { if (tk.loadData(data)) { S.kept = true; return L; } } catch (err) { console.warn("keepBreaks", err); }
+  tk.setOptions({ breaks: "auto" });
+  tk.loadData(src);
+  return L;
 }
 const withLines = (xml, k) => xml.replace(/<part(?:\s[^>]*)?>[\s\S]*?<\/part>/g, (part) => {
   let i = 0;
@@ -960,7 +1018,7 @@ function relayout() {
   const t = performance.now();
   if (S.from != null) tk.select({}); // (the fit is judged on the whole song's pages)
   // (lines evened for the old size: Verovio's own breaks again, then evened for this one)
-  if (S.evenK) { tk.setOptions({ breaks: "auto" }); tk.loadData(S.loaded.xml); S.evenK = 0; }
+  if (S.evenK || S.kept) { tk.setOptions({ breaks: "auto" }); tk.loadData(S.loaded.mei || S.loaded.xml); S.evenK = 0; S.kept = false; }
   tk.redoLayout();
   const L2 = evenLines(settle(L));
   if (S.from != null) { selectFrom(S.from); tk.redoLayout(); }
@@ -4988,7 +5046,7 @@ async function songMap(doc) {
     const kept = S.st.pdfMusic;
     if (kept && kept.n === n && Array.isArray(kept.music) && kept.music.length >= last) music = kept.music;
     else {
-      const { findStaves } = await import("./omr/pdfprep.js?v=191");
+      const { findStaves } = await import("./omr/pdfprep.js?v=192");
       const t0 = performance.now();
       music = await musicPages(doc, findStaves, { need: last });
       S.t.pdfMusic = ms(t0);
@@ -5293,6 +5351,7 @@ async function corrFlip(n) {
     const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
     const before = new Map();
     if (!reduce) for (const [k, el] of barNotes(n)) before.set(k, el.getBoundingClientRect());
+    const keep = systemStarts(); // (every line and page where it is now — read before anything changes)
     const gen = ++S.gen;
     clearPeek();
     stopPlay();
@@ -5308,7 +5367,7 @@ async function corrFlip(n) {
     S.built = new Map();
     if (!(S.view in S.P.views)) S.view = "score" in S.P.views ? "score" : "both" in S.P.views ? "both" : Object.keys(S.P.views)[0];
     viewMenu();
-    await loadView(gen);
+    await loadView(gen, keep);
     if (gen !== S.gen || S.song !== id) return;
     if (!reduce) for (const [k, el] of barNotes(n)) {
       const a = before.get(k), b = el.getBoundingClientRect();
@@ -5572,6 +5631,15 @@ function barXml(xml, n, keepParts) {
       if (pi === 0) m.setAttribute("id", `cmpm${m === ms[at] ? at - from : 0}`); else m.removeAttribute("id");
     }
   });
+  // (v192) Beams and tuplets on a chord's first note only, as prepare() does for the Score: written on
+  // every note of a chord (an assistant's correction of the romance's bar 48), Verovio dropped the
+  // rest of the group — the right hand's two eighth-note chords came out as one note.
+  for (const nn of [...root.getElementsByTagName("note")]) {
+    if (!kids(nn, "chord").length) continue;
+    for (const b of kids(nn, "beam")) b.remove();
+    const no = kids(nn, "notations")[0];
+    if (no) { for (const t of kids(no, "tuplet")) t.remove(); if (!no.children.length) no.remove(); }
+  }
   for (const x of [...root.getElementsByTagName("credit")]) x.remove();
   return { xml: new XMLSerializer().serializeToString(doc), i: at - from };
 }
