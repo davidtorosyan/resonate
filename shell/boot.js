@@ -4,19 +4,19 @@
 // as soon as it's added, converted in the background (one song after another: the Reader tray); the
 // avatar (top right) opens the account menu. nav.js ran first, so whose data the device shows is
 // settled before anything here reads it.
-import { spaceChanged, handing } from "../nav.js?v=197";
-import { mountTuner, tunerHtml } from "./tuner.js?v=197";
-import { mountSongs, mountNextUp, openSong, setOpener } from "./songlist.js?v=197";
-import { mountSongView } from "./songview.js?v=197";
-import { mountTray } from "./tray.js?v=197";
-import { mountAccount } from "./account-menu.js?v=197";
-import { ic, fic, device, overlayOpen, setUnderWay } from "./chrome.js?v=197";
-import { fadeIn } from "./motion.js?v=197";
-import { mountPlaces } from "./places.js?v=197";
-import { mountRemote } from "./remote.js?v=197";
-import { songInfo } from "../catalog.js?v=197";
-import { readFlag } from "../omr/jobs.js?v=197";
-import { activeSpace, activeDb } from "../space.js?v=197";
+import { spaceChanged, handing } from "../nav.js?v=198";
+import { mountTuner, tunerHtml } from "./tuner.js?v=198";
+import { mountSongs, mountNextUp, openSong, setOpener } from "./songlist.js?v=198";
+import { mountSongView } from "./songview.js?v=198";
+import { mountTray } from "./tray.js?v=198";
+import { mountAccount } from "./account-menu.js?v=198";
+import { ic, fic, device, overlayOpen, setUnderWay } from "./chrome.js?v=198";
+import { fadeIn } from "./motion.js?v=198";
+import { mountPlaces } from "./places.js?v=198";
+import { mountRemote } from "./remote.js?v=198";
+import { songInfo } from "../catalog.js?v=198";
+import { readFlag } from "../omr/jobs.js?v=198";
+import { activeSpace, activeDb } from "../space.js?v=198";
 
 // An email link at the root, handed to account.html (nav.js): nothing here starts. (nav.js waits
 // forever then, which holds this module back in Chromium — not in WebKit, which runs a module whose
@@ -32,9 +32,9 @@ const version = $("version").textContent.trim();
 // ?pdf=); the address loses them at once (before any sheet or song takes a history entry), so a
 // reload or Back comes home instead of doing it again.
 const params = new URLSearchParams(location.search);
-const want = params.get("open"), reprocessId = params.get("reprocess"), testPdf = params.get("pdf");
-if (["open", "reprocess", "pdf"].some((k) => params.has(k))) {
-  for (const k of ["open", "reprocess", "pdf"]) params.delete(k);
+const want = params.get("open"), reprocessId = params.get("reprocess"), testPdf = params.get("pdf"), shareToken = params.get("s");
+if (["open", "reprocess", "pdf", "s"].some((k) => params.has(k))) {
+  for (const k of ["open", "reprocess", "pdf", "s"]) params.delete(k);
   const q = params.toString();
   try { history.replaceState(history.state, "", location.pathname + (q ? `?${q}` : "") + location.hash); } catch {}
 }
@@ -102,8 +102,60 @@ places = mountPlaces({
 });
 remoteHome = mountRemote({ sing: song.sing, song, places });
 // (each converted song's PDF cut into its systems for assistants auditing it — barshare.js; only with one connected)
-import("../barshare.js?v=197").then((m) => m.startBars()).catch((err) => console.info("bars:", err?.message || err));
+import("../barshare.js?v=198").then((m) => m.startBars()).catch((err) => console.info("bars:", err?.message || err));
 hooks();
+
+// --- Sharing (v198: shared.js) ----------------------------------------------------------------------
+// A share link (?s=…): the song read from its owner's account — signed out too — and opened with the
+// Score; a link that has ended says so. Shared copies are read again now and then (the owner's changes
+// come, an ended link's copy goes); this account's conversions offered to others holding the same PDF.
+const sharedMod = import("../shared.js?v=198");
+sharedMod.then((m) => m.startShared()).catch((err) => console.info("shared:", err?.message || err));
+if (shareToken) {
+  sharedMod.then(async (m) => {
+    songs.notice("Opening the shared song…");
+    const r = await m.openShared(shareToken);
+    if (r.error) { songs.open(); songs.notice(r.error, "error"); return; }
+    songs.notice("");
+    openSong(r.id, { score: true });
+  }).catch(() => {});
+}
+addEventListener("resonate:shared-gone", (e) => {
+  const t = e.detail?.titles || [];
+  if (t.length) { songs.open(); songs.notice(`${t.length > 1 ? `${t.length} shared songs` : `“${t[0]}”`}: the link ended or was turned off.`, "error"); }
+});
+// The open song shared with this device: a chip under the top bar — whose it is, until when, Copy.
+{
+  const chip = document.createElement("div");
+  chip.id = "shared-chip";
+  chip.hidden = true;
+  chip.setAttribute("role", "status");
+  document.body.append(chip);
+  let shownFor = null;
+  const paint = async () => {
+    const id = song.current;
+    let s = null;
+    if (id && id[0] === "v") s = (await import("../library.js?v=198").then((l) => l.listSongs()).catch(() => [])).find((x) => x.id === id && x.sh);
+    if (!s) { chip.hidden = true; shownFor = null; return; }
+    const key = `${id}|${s.exp}`;
+    if (shownFor === key && !chip.hidden) return;
+    shownFor = key;
+    const until = s.exp ? `until ${new Date(s.exp).toLocaleDateString(undefined, { month: "short", day: "numeric" })}` : "no end";
+    chip.innerHTML = `<span class="w">Shared with you · ${until}</span><button type="button">Copy to my songs</button>`;
+    chip.querySelector("button").onclick = async () => {
+      const b = chip.querySelector("button");
+      b.disabled = true;
+      try {
+        const nid = await (await sharedMod).copyShared(id);
+        chip.hidden = true;
+        openSong(nid, { score: true });
+      } catch (err) { b.textContent = "Couldn't copy"; console.warn(err); }
+    };
+    chip.hidden = false;
+  };
+  setInterval(paint, 1000);
+  addEventListener("resonate:data", paint);
+}
 // A stale shell's reload (chrome.js staleShell) waits for these — not for the module change or the
 // song switch that mounts the page (song.busy() counts those: nav.js's reload waits for them too).
 setUnderWay(() => tray.busy() || song.soundBusy() || remoteHome.busy());

@@ -7,14 +7,16 @@
 // them all. The conversions run one after another in the tray (tray.js: its queue), each row says
 // what its song is and where it is: "PDF only · 2d", "PDF · 2d" (converted), "queued", "converting
 // 3/7" — and, only when a newer engine would read it again, a quiet "v9 → v10" beside that.
-import { listSongs, addSong, addPdfSong, listPdfIds } from "../library.js?v=197";
-import { SAMPLES, songInfo } from "../catalog.js?v=197";
-import { readScoreFile, parseMusicXml } from "../musicxml.js?v=197";
-import { spaceChanged } from "../nav.js?v=197";
-import { forgetSong } from "../forget.js?v=197";
-import { titleFromFileName } from "../omr/importer.js?v=197";
-import { staleness, engineLabel, ENGINE_LABEL } from "../omr/engine.js?v=197";
-import { ic, fic, esc, openOverlay, closeOverlay, overlayOpen } from "./chrome.js?v=197";
+import { listSongs, addSong, addPdfSong, listPdfIds } from "../library.js?v=198";
+import { SAMPLES, songInfo } from "../catalog.js?v=198";
+import { readScoreFile, parseMusicXml } from "../musicxml.js?v=198";
+import { spaceChanged } from "../nav.js?v=198";
+import { forgetSong } from "../forget.js?v=198";
+import { titleFromFileName } from "../omr/importer.js?v=198";
+import { staleness, engineLabel, ENGINE_LABEL } from "../omr/engine.js?v=198";
+import { ic, fic, esc, openOverlay, closeOverlay, overlayOpen } from "./chrome.js?v=198";
+import { offers, takeOffer, listLinks, createLink, removeLink, copyShared } from "../shared.js?v=198";
+import { savedUser } from "../auth.js?v=198";
 
 const SONG_KEY = "resonate.sing.song";
 const $ = (id) => document.getElementById(id);
@@ -52,6 +54,7 @@ const MORE = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="
 const PEN = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>';
 const AGAIN = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><path d="M19.5 4v4.5H15"/></svg>';
 const BIN = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13M10 11v5.5M14 11v5.5"/></svg>';
+const LINK = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>';
 const RC = 2 * Math.PI * 18;
 const ring = (f) => `<svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="18" fill="none" stroke="rgba(255,255,255,.08)" stroke-width="2.5"/><circle class="arc" cx="20" cy="20" r="18" fill="none" stroke="#ffe6a0" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="${(RC * Math.max(0.02, f || 0)).toFixed(1)} ${RC.toFixed(1)}" transform="rotate(-90 20 20)"/></svg>`;
 
@@ -78,6 +81,7 @@ export function mountSongs({ tray, view = () => null, onDeleted = () => {} }) {
     if (s.k === "conv") return `PDF · ${when}`;
     return `${s.c ? "Written here" : "MusicXML"} · ${age(s.added)}`;
   }
+  let syncProg = { active: false, done: 0, of: 0 };
   let rendering = 0;
   let known = new Map(); // id → index entry (the list as drawn: the menu's choices)
   let pdfIds = new Set();
@@ -87,20 +91,23 @@ export function mountSongs({ tray, view = () => null, onDeleted = () => {} }) {
   let stale = false;
   async function render() {
     const gen = ++rendering;
-    let mine = [], pdfs = new Set();
+    let mine = [], pdfs = new Set(), shared = [];
     try { mine = await listSongs(); } catch (err) { console.warn("songs", err); }
+    shared = mine.filter((s) => s.sh);
+    mine = mine.filter((s) => !s.sh);
     try { pdfs = new Set(await listPdfIds()); } catch {}
     if (gen !== rendering) return;
     if (!rowMenu.hidden) { stale = true; return; }
     stale = false;
-    known = new Map(mine.map((s) => [s.id, s]));
+    known = new Map([...mine, ...shared].map((s) => [s.id, s]));
+    const off = offers();
     pdfIds = pdfs;
     const cur = openSongId();
     const q = tray.queueInfo();
     // (old: the engine's badge after the fact — "v9 → v10")
     const row = (id, title, { src = "xml", fact = "", menu = true, old = null, conv = false, f = 0 } = {}) => `<div class="songrow" data-id="${esc(id)}"><button class="song" type="button" data-id="${esc(id)}" ${id === cur ? "data-current" : ""} ${old ? "data-old" : ""}>
       <span class="tile" data-src="${conv ? "reading" : src}">${conv ? ring(f) : ""}${ic(src === "pdf" ? "doc" : "score")}</span>
-      <span class="mid"><span class="t">${esc(title)}</span>${fact ? `<span class="sl"><span class="s mono">${esc(fact)}</span>${old ? `<span class="eng mono" title="Read by an older engine — Reconvert reads it with ${ENGINE_LABEL}">${esc(old)} → ${ENGINE_LABEL}</span>` : ""}</span>` : ""}</span></button>${menu ? `<button class="more" type="button" data-act="menu" aria-label="Song options" aria-haspopup="menu" aria-expanded="false">${MORE}</button>` : ""}</div>`;
+      <span class="mid"><span class="t">${esc(title)}</span>${fact ? `<span class="sl"><span class="s mono">${esc(fact)}</span>${off[id] ? `<span class="shr" title="A newer conversion of this PDF is shared — on the ⋯">${off[id].kind === "fixes" ? "fixes" : "newer"}</span>` : ""}${old ? `<span class="eng mono" title="Read by an older engine — Reconvert reads it with ${ENGINE_LABEL}">${esc(old)} → ${ENGINE_LABEL}</span>` : ""}</span>` : ""}</span></button>${menu ? `<button class="more" type="button" data-act="menu" aria-label="Song options" aria-haspopup="menu" aria-expanded="false">${MORE}</button>` : ""}</div>`;
     const reading = tray.readingRow();
     const mineHtml = mine.map((s) => row(s.id, s.title, {
       src: s.k === "pdf" ? "pdf" : s.k === "conv" ? "conv" : "xml", fact: factOf(s, q),
@@ -116,8 +123,13 @@ export function mountSongs({ tray, view = () => null, onDeleted = () => {} }) {
         (nRe ? `<button class="secbtn" type="button" data-act="reconvert-all">Reconvert all · ${nRe}</button>` : "");
     // (a row's ⋯ focused — the menu closed with Escape — keeps the focus across the redraw)
     const fa = document.activeElement, refocus = fa?.matches?.(".songrow .more") && body.contains(fa) ? fa.closest(".songrow").dataset.id : null;
-    body.innerHTML =
+    const sp = syncProg.active && syncProg.of ? `<div class="syncline mono" role="status"><span class="spin" aria-hidden="true"></span>Getting your songs · ${Math.min(syncProg.done + 1, syncProg.of)}/${syncProg.of}</div>` : "";
+    body.innerHTML = sp +
       (reading || mine.length ? `<div class="sec"><span class="sh">My songs <span class="mono">${mine.length || ""}</span></span>${acts ? `<span class="sacts">${acts}</span>` : ""}</div><div class="rows">${reading}${mineHtml}</div>` : "") +
+      (shared.length ? `<div class="sec"><span class="sh">Shared with you</span></div><div class="rows">${shared.map((s) => row(s.id, s.title, {
+        src: s.k === "pdf" ? "pdf" : s.k === "conv" ? "conv" : "xml",
+        fact: `Shared · ${s.exp ? `until ${new Date(s.exp).toLocaleDateString(undefined, { month: "short", day: "numeric" })}` : "no end"}`,
+      })).join("")}</div>` : "") +
       `<div class="sec"><span class="sh">Samples</span></div><div class="rows">${Object.entries(SAMPLES).map(([id, s]) => row(id, s.title, { src: "sample", menu: false })).join("")}</div>`;
     if (refocus) body.querySelector(`.songrow[data-id="${CSS.escape(refocus)}"] .more`)?.focus({ preventScroll: true });
   }
@@ -172,14 +184,24 @@ export function mountSongs({ tray, view = () => null, onDeleted = () => {} }) {
     closeMenu();
     const q = tray.queueInfo();
     const waiting = q.running === id || q.ids.includes(id);
-    const item = (act, lead, text) => `<button class="prow" type="button" role="menuitem" data-act="${act}"><span class="lead ${lead}">${act === "delete" ? BIN : act === "convert" ? ic("score") : act === "edit" ? PEN : AGAIN}</span><span class="pl">${text}</span></button>`;
+    const item = (act, lead, text) => `<button class="prow" type="button" role="menuitem" data-act="${act}"><span class="lead ${lead}">${act === "delete" || act === "unshare" ? BIN : act === "convert" ? ic("score") : act === "edit" ? PEN : act === "share" || act === "copy" ? LINK : AGAIN}</span><span class="pl">${text}</span></button>`;
     const items = [];
-    if (!waiting && pdfIds.has(id)) {
+    if (s.sh) { // (a song shared with this device: make it mine, or let it go)
+      items.push(item("copy", "l-xml", "Copy to my songs"), item("unshare", "l-del", "Remove"));
+      return showMenu(id, btn, items);
+    }
+    const o = offers()[id];
+    if (o && !waiting) items.push(item("take", "l-xml", o.kind === "fixes" ? `Take ${o.fixes} fix${o.fixes === 1 ? "" : "es"}` : `Use newer conversion · v${o.n}.${o.m}${o.fixes ? ` + ${o.fixes} fix${o.fixes === 1 ? "" : "es"}` : ""}`));
+    if (!waiting && (pdfIds.has(id) || s.k !== "xml")) { // (v198: a PDF not here yet is fetched first)
       if (s.k === "pdf") items.push(item("convert", "l-pdf", "Convert"));
       else if (s.k === "conv") items.push(item("reconvert", "l-xml", "Reconvert"));
     }
     if (s.c) items.push(item("edit", "l-xml", "Edit"));
+    if (savedUser()) items.push(item("share", "l-xml", "Share link…"));
     items.push(item("delete", "l-del", "Delete"));
+    showMenu(id, btn, items);
+  }
+  function showMenu(id, btn, items) {
     rowMenu.innerHTML = items.join("");
     rowMenu.dataset.id = id;
     rowMenu.hidden = false;
@@ -196,13 +218,44 @@ export function mountSongs({ tray, view = () => null, onDeleted = () => {} }) {
     const b = e.target.closest("[data-act]"), id = rowMenu.dataset.id;
     if (!b || !id) return;
     const act = b.dataset.act;
+    if (act === "share") { sharePane(id); return; }
+    if (act === "newlink") { newLink(id, Number(b.dataset.h) || 0); return; }
+    if (act === "copylink") { copyText(b.dataset.url, b); return; }
+    if (act === "offlink") {
+      if (!b.hasAttribute("data-armed")) { b.toggleAttribute("data-armed", true); b.textContent = "Turn off?"; return; }
+      b.disabled = true;
+      removeLink(b.dataset.t).then(() => sharePane(id)).catch((err) => paneMsg(err.message || "Couldn't turn it off."));
+      return;
+    }
+    if (act === "copy") {
+      closeMenu();
+      copyShared(id).then((nid) => { say("✓ Copied to my songs", "ok"); render(); openSong(nid); }).catch((err) => say(err.message || "Couldn't copy it.", "error"));
+      return;
+    }
+    if (act === "unshare") { closeMenu(); del(id); return; }
+    if (act === "take") {
+      closeMenu();
+      say("Taking the shared conversion…");
+      takeOffer(id).then((r) => { if (r === true) { say("✓ Updated", "ok"); render(); } else say(r, "error"); });
+      return;
+    }
     if (act === "edit") {
       closeMenu();
       editSong(id);
     } else if (act === "convert" || act === "reconvert") {
       closeMenu();
-      tray.convert([id], { force: true }); // (in the tap: the screen stays awake)
-      render();
+      if (pdfIds.has(id)) {
+        tray.convert([id], { force: true }); // (in the tap: the screen stays awake)
+        render();
+        return;
+      }
+      say("Getting its PDF…");
+      import("../sync.js?v=198").then((m) => m.fetchPdf(id)).catch(() => false).then((ok) => {
+        if (!ok) return say("Its PDF isn't on this device — sign in with sync on to get it.", "error");
+        say("");
+        tray.convert([id], { force: true });
+        render();
+      });
     } else if (act === "delete") {
       if (!b.hasAttribute("data-armed")) { // (two taps, as the Reader's ✕: a stray one never deletes)
         b.toggleAttribute("data-armed", true);
@@ -216,6 +269,37 @@ export function mountSongs({ tray, view = () => null, onDeleted = () => {} }) {
     }
   });
   body.addEventListener("scroll", closeMenu, { passive: true });
+
+  // --- Share link… (v198, shared.js): the song's live links, each until when, Copy / Turn off; a new one
+  // for a day, a week or with no end. Anyone with a link sees the song as it is here, signed in or not.
+  const until = (l) => (l.expires_at ? `until ${new Date(l.expires_at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}` : "no end");
+  const paneMsg = (t) => { const m = rowMenu.querySelector(".lm"); if (m) m.textContent = t; };
+  async function sharePane(id) {
+    rowMenu.innerHTML = `<div class="linkpane"><div class="lh">Share link</div><div class="lm">…</div></div>`;
+    let links;
+    try { links = await listLinks(id); } catch (err) { return paneMsg(err.message || "Couldn't reach the cloud."); }
+    if (rowMenu.dataset.id !== id || rowMenu.hidden) return;
+    if (!links) return paneMsg("Sign in with sync on to share.");
+    rowMenu.innerHTML = `<div class="linkpane"><div class="lh">Share link</div>
+      ${links.map((l) => `<div class="ll"><span>${esc(until(l))}</span><button type="button" data-act="copylink" data-url="${esc(l.url)}">Copy</button><button type="button" data-act="offlink" data-t="${esc(l.token)}">Turn off</button></div>`).join("")}
+      <div class="lm">${links.length ? "" : "Anyone with the link can open it — no account needed."}</div>
+      <div class="nw"><button type="button" data-act="newlink" data-h="24">New · 1 day</button><button type="button" data-act="newlink" data-h="168">1 week</button><button type="button" data-act="newlink" data-h="0">No end</button></div></div>`;
+  }
+  async function newLink(id, hours) {
+    paneMsg("Making a link…");
+    try {
+      const url = await createLink(id, known.get(id)?.title || "", hours);
+      await sharePane(id);
+      copyText(url, null);
+    } catch (err) { paneMsg(err.message || "Couldn't make a link."); }
+  }
+  async function copyText(url, b) {
+    let ok = false;
+    try { await navigator.clipboard.writeText(url); ok = true; } catch {}
+    if (!ok && navigator.share) { try { await navigator.share({ url }); ok = true; } catch {} }
+    if (b) b.textContent = ok ? "Copied" : "Copy";
+    paneMsg(ok ? "Link copied." : url);
+  }
 
   // Delete: its conversion stopped, the song closed if it's the one open (Songs comes back), then
   // everything kept for it (forget.js); the list again.
@@ -250,6 +334,16 @@ export function mountSongs({ tray, view = () => null, onDeleted = () => {} }) {
   }
   songsBtn.addEventListener("click", () => (overlayOpen("songs") ? closeOverlay() : open()));
   addEventListener("resonate:data", () => { if (!sheet.hidden) render(); });
+  // (v198: the sync's first pull on a new device — the sheet and the Songs button say it's working)
+  addEventListener("resonate:syncprogress", (e) => {
+    const was = syncProg.active;
+    syncProg = e.detail || { active: false };
+    songsBtn.toggleAttribute("data-syncing", !!syncProg.active);
+    if (sheet.hidden) return;
+    const line = body.querySelector(".syncline");
+    if (line && syncProg.active) line.lastChild.textContent = `Getting your songs · ${Math.min(syncProg.done + 1, syncProg.of)}/${syncProg.of}`;
+    else if (was !== !!syncProg.active || syncProg.active) render();
+  });
   addEventListener("resonate:remote", (e) => { if (!sheet.hidden && (e.detail?.songs || e.detail?.replaced)) render(); });
 
   // --- + Add ------------------------------------------------------------------------------
@@ -290,7 +384,7 @@ export function mountSongs({ tray, view = () => null, onDeleted = () => {} }) {
     closeAdd();
     if (spaceChanged()) return;
     try {
-      const { buildScore } = await import("../composer.js?v=197");
+      const { buildScore } = await import("../composer.js?v=198");
       const n = (await listSongs()).filter((x) => /^New song( \d+)?$/.test(x.title)).length;
       const title = n ? `New song ${n + 1}` : "New song";
       const id = await addSong(title, buildScore({ title }).xml, { source: "compose" });
@@ -387,7 +481,8 @@ export function mountSongs({ tray, view = () => null, onDeleted = () => {} }) {
     }
   }
 
-  return { open, render, close: () => overlayOpen("songs") && closeOverlay(), debug: () => ({ menu: rowMenu.hidden ? null : rowMenu.dataset.id || null, deleting }) };
+  addEventListener("resonate:offers", () => { if (!sheet.hidden) render(); });
+  return { open, render, notice: say, close: () => overlayOpen("songs") && closeOverlay(), debug: () => ({ menu: rowMenu.hidden ? null : rowMenu.dataset.id || null, deleting }) };
 }
 
 // The common wrong formats, said plainly (sing.js formatHint; a PDF goes to Add → PDF).
