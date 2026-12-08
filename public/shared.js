@@ -132,11 +132,19 @@ const token = () => {
   return btoa(String.fromCharCode(...b)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 };
 export const linkUrl = (t) => `${location.origin}${location.pathname.replace(/[^/]*$/, "")}?s=${t}`;
-// The song's links, newest first: [{ token, created_at, expires_at, url }]. null: not signed in / synced.
+// This browser's viewer id: a person counted once per link however often they open it (device-only).
+function viewer() {
+  try {
+    let v = localStorage.getItem("resonate.viewer");
+    if (!/^[A-Za-z0-9_-]{8,40}$/.test(v || "")) { v = token(); localStorage.setItem("resonate.viewer", v); }
+    return v;
+  } catch { return null; }
+}
+// The song's links, newest first: [{ token, created_at, expires_at, opens (people), url }]. null: not signed in / synced.
 export async function listLinks(id) {
   const c = await ready();
   if (!c) return null;
-  const { data, error } = await c.sb.from("share_links").select("token,created_at,expires_at,disabled").eq("song", id).order("created_at", { ascending: false });
+  const { data, error } = await c.sb.from("share_links").select("token,created_at,expires_at,disabled,opens").eq("song", id).order("created_at", { ascending: false });
   if (error) throw error;
   const now = Date.now();
   return (data || []).filter((l) => !l.disabled && (!l.expires_at || Date.parse(l.expires_at) > now)).map((l) => ({ ...l, url: linkUrl(l.token) }));
@@ -171,7 +179,7 @@ export async function openShared(t) {
   try {
     if (!/^[A-Za-z0-9_-]{16,40}$/.test(t || "")) return { error: "That link isn't right." };
     const sb = await supabase();
-    const { data: r, error } = await sb.rpc("share_open", { p_token: t });
+    const { data: r, error } = await sb.rpc("share_open", { p_token: t, p_viewer: viewer() });
     const id = await localId(t);
     if (error) return { error: navigator.onLine === false ? "No connection." : "Couldn't open the link." };
     if (!r) {
@@ -239,7 +247,7 @@ export function refreshShared() {
       const song = await getSong(s.id);
       const t = song?.shared?.token;
       if (!t) continue;
-      const { data: r, error } = await sb.rpc("share_open", { p_token: t });
+      const { data: r, error } = await sb.rpc("share_open", { p_token: t, p_viewer: viewer() });
       if (error) continue; // (offline: kept as it is)
       if (!r) { if (await dropShared(s.id)) gone.push(s.title); continue; }
       try { await storeShared(sb, t, s.id, r); } catch (err) { console.info("shared:", err?.message || err); }
