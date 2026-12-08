@@ -21,7 +21,10 @@
 // This build's engine (public/omr/engine.js ENGINE_N): a song converted by it shows no badge.
 const ENGINE_SRC = require('fs').readFileSync(require('path').join(__dirname, '../public/omr/engine.js'), 'utf8');
 const EN_NOW = Number(/ENGINE_N = (\d+)/.exec(ENGINE_SRC)[1]);
-const CN_NOW = Number(/CLEAN_N = (\d+)/.exec(ENGINE_SRC)[1]); // (the minor: the clean-ups, v152)
+// (the minor: the clean-ups, v152; it starts at 0 with each major, v197 — at 0 there's no older minor
+// to update from, so the pages get engine.js with CLEAN_N 1: the quick path is tested either way)
+const CN_REAL = Number(/CLEAN_N = (\d+)/.exec(ENGINE_SRC)[1]);
+const CN_NOW = Math.max(1, CN_REAL);
 const LABEL = `v${EN_NOW}.${CN_NOW}`;
 const { chromium } = require('playwright');
 const fs = require('fs');
@@ -92,6 +95,7 @@ async function context(sz, { seed = {}, scenario = 'full', wake = false } = {}) 
   ctx.scs = []; // (scenarios for the next workers, in turn; then ctx.sc)
   await ctx.route('**/omr/omr-worker.js*', (r) => r.fulfill({ contentType: 'text/javascript', body: fakeWorker(SC[ctx.scs.length ? ctx.scs.shift() : ctx.sc]) }));
   await ctx.route('**/*.supabase.co/**', (r) => r.abort());
+  if (CN_REAL < 1) await ctx.route('**/omr/engine.js*', async (r) => { const res = await r.fetch(); r.fulfill({ response: res, body: (await res.text()).replace(/CLEAN_N = 0;/, 'CLEAN_N = 1;') }); });
   await ctx.addInitScript((seed) => {
     try { if (!navigator.audioSession) Object.defineProperty(navigator, 'audioSession', { configurable: true, value: { type: 'auto' } }); } catch {}
     try {

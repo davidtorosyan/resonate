@@ -22,11 +22,11 @@
 // pages' "resonate:data" events (debounced), when the page becomes visible, and every 2 minutes
 // while it's open — one at a time across tabs (Web Locks).
 
-import { supabase, savedUser } from "./auth.js?v=196";
-import { activeSpace, SYNC_META } from "./space.js?v=196";
-import { listSongs, getSong, putSong, replaceSong, removeSong, getPdf, putPdf, listPdfIds, countVoices, countClips, listTakes, getTake, putTake, removeTake, persistent, dbGen, isMusicXml } from "./library.js?v=196";
-import { dropFromQueue } from "./omr/queue.js?v=196";
-import { deleteJobsFor } from "./omr/jobs.js?v=196";
+import { supabase, savedUser } from "./auth.js?v=197";
+import { activeSpace, SYNC_META } from "./space.js?v=197";
+import { listSongs, getSong, putSong, replaceSong, removeSong, getPdf, putPdf, listPdfIds, countVoices, countClips, listTakes, getTake, putTake, removeTake, persistent, dbGen, isMusicXml } from "./library.js?v=197";
+import { dropFromQueue } from "./omr/queue.js?v=197";
+import { deleteJobsFor } from "./omr/jobs.js?v=197";
 
 export const SONG_LIMIT = 20; // (the server's: 20261120010000_sync_limits_20.sql — applied before this ships)
 const FILE_LIMIT = 10 * 1024 * 1024;
@@ -518,6 +518,39 @@ async function pull(sb, meta, uid) {
   return changed;
 }
 
+// A song whose PDF is in the cloud but not here (its download failed when the song came — no
+// room, the connection, the tab ended): fetched again, a few a pass, each at most every 10 min.
+// Without it the song can't be reconverted or shown as printed on this device (v197: Siro Yerg
+// on an iPhone). Its fingerprint follows, so nothing goes back up for it.
+async function fillPdfs(sb, meta, uid, changed) {
+  const have = new Set(await listPdfIds().catch(() => []));
+  const tries = (meta.pdfTry ||= {});
+  let n = 0;
+  for (const [id, info] of Object.entries(meta.info)) {
+    if (!info?.pdf || have.has(id) || meta.items[`song:${id}`]?.del) continue;
+    if (Date.now() - (tries[id] || 0) < 600000 || n >= 3) continue;
+    n++;
+    tries[id] = Date.now();
+    try {
+      const song = await getSong(id);
+      if (!song) continue;
+      const f = await sb.storage.from(BUCKET).download(`${uid}/${id}.pdf`);
+      if (f.error) { if (notFound(f.error)) info.pdf = false; continue; }
+      const buf = await f.data.arrayBuffer();
+      if (!current(uid)) return;
+      await putPdf(id, buf, "", { quiet: true });
+      delete tries[id];
+      const it = meta.items[`song:${id}`];
+      if (it) it.h = fingerprint({ title: song.title, added: song.added, source: info.source, sha: info.sha, pdf: true });
+      changed.songs = true;
+    } catch (err) {
+      if (!current(uid)) throw err;
+      console.warn("sync: pdf again", id, err);
+    }
+  }
+  for (const id of Object.keys(tries)) if (!meta.info[id]) delete tries[id];
+}
+
 // --- Pushing ------------------------------------------------------------------------------
 async function wireData(sb, uid, it) {
   if (it.kind === "song") {
@@ -728,6 +761,8 @@ async function pass() {
   // The songs' database still the one this pass started with, and still there: otherwise what's
   // read now could look like "everything deleted".
   if (!(await persistent()) || dbGen() !== gen) return { skipped: true };
+  await fillPdfs(sb, meta, uid, changed);
+  if (!current(uid)) return { skipped: true };
   // What the pull changed here (a merged history, a song now in the cloud…) is noted again.
   const local = await localItems(meta);
   noteChanges(meta, local, Date.now());

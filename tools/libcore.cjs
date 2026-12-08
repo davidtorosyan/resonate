@@ -228,7 +228,7 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
   ok(r.pdfKept, 'PDF kept through replace');
   ok(r.cleanNull && r.songXmlNull, 'songXml with null; no load-time clean-up in catalog.js');
   const mi = r.minor;
-  ok(mi.e1.engm === r.engineCleanN && mi.e1.raw === 1 && mi.s1 === null && mi.raw2 && mi.s2 === 'quick' && !mi.raw3 && mi.s3 === 'full' && mi.old === 'full' && mi.label === 'v19.0',
+  ok((mi.e1.engm || 0) === r.engineCleanN && mi.e1.raw === 1 && mi.s1 === null && mi.raw2 && mi.s2 === (r.engineCleanN ? 'quick' : null) && !mi.raw3 && mi.s3 === (r.engineCleanN ? 'full' : null) && mi.old === 'full' && mi.label === 'v19.0',
     `engine major.minor: index engm / raw, staleness current / quick / full (${JSON.stringify(mi)})`);
   ok(r.loadPdf.xml === null && r.loadPdf.pdfOnly === true && r.loadPdf.engine === null && r.loadPdf.title === 'Wichita Lineman' && r.loadPdf.source === 'pdf', 'loadSong PDF-only');
   ok(r.loadConv.pdfOnly === false && r.loadConv.engine === r.engineN && r.loadConv.xml === 'string', 'loadSong converted: this engine');
