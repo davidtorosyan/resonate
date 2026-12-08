@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#0f0f1e" />
+    <title>Resonate · Admin</title>
+    <style>
+      :root { color-scheme: dark; }
+      * { box-sizing: border-box; }
+      html, body { margin: 0; min-height: 100%; -webkit-tap-highlight-color: transparent; }
+      body {
+        font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+        background: radial-gradient(ellipse at top, #1a1a3e, #0f0f1e 70%) fixed;
+        color: #e8e8f0;
+        padding-top: env(safe-area-inset-top);
+      }
+      .mono { font-family: ui-monospace, "Cascadia Code", "SF Mono", monospace; }
+      header { padding: 0.9rem 1.25rem 0.5rem; display: flex; justify-content: space-between; align-items: baseline; gap: 0.75rem; flex-wrap: wrap; row-gap: 0.4rem; }
+      .header-left { display: flex; align-items: baseline; gap: 0.5rem; flex-wrap: wrap; row-gap: 0.3rem; }
+      h1 { font-size: 1.25rem; margin: 0 0.25rem 0 0; font-weight: 600; letter-spacing: 0.02em; opacity: 0.95; }
+      .nav-link { font-size: 0.8rem; color: rgba(255,255,255,0.6); text-decoration: none; padding: 0.2rem 0.6rem; border: 1px solid rgba(255,255,255,0.18); border-radius: 999px; }
+      #version { font-size: 0.7rem; font-weight: 600; letter-spacing: 0.05em; color: #a64fff; opacity: 0.9; }
+      main { max-width: 720px; margin: 0 auto; padding: 0.5rem 1rem calc(2rem + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 0.6rem; }
+      #msg { font-size: 0.9rem; opacity: 0.8; text-align: center; padding: 1rem 0; }
+      #msg:empty { display: none; }
+      .filters { display: flex; gap: 0.4rem; flex-wrap: wrap; }
+      .filters button[aria-pressed="true"] { background: rgba(166,79,255,0.25); border-color: #a64fff; }
+      .acct { background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.1); border-radius: 1rem; overflow: hidden; }
+      .acct > .head { display: flex; align-items: center; gap: 0.6rem; padding: 0.75rem 0.9rem; cursor: pointer; }
+      .acct .who { flex: 1; min-width: 0; }
+      .acct .email { font-size: 0.98rem; overflow-wrap: anywhere; }
+      .acct .facts { font-size: 0.75rem; opacity: 0.6; margin-top: 0.15rem; }
+      .chip { font-size: 0.66rem; font-weight: 700; letter-spacing: 0.06em; padding: 0.12rem 0.5rem; border-radius: 999px; white-space: nowrap; }
+      .chip.on { background: rgba(142,230,168,0.15); color: #8ee6a8; }
+      .chip.wait { background: rgba(255,200,90,0.18); color: #ffd58a; }
+      .chip.adm { background: rgba(166,79,255,0.2); color: #cfa6ff; }
+      button { font: inherit; font-size: 0.85rem; font-weight: 600; border-radius: 0.6rem; padding: 0.45rem 0.8rem; border: 1px solid rgba(255,255,255,0.22); background: none; color: #e8e8f0; cursor: pointer; white-space: nowrap; }
+      button.primary { background: #a64fff; border-color: #a64fff; color: #fff; }
+      button:disabled { opacity: 0.5; cursor: default; }
+      .songs { border-top: 1px solid rgba(255,255,255,0.08); padding: 0.3rem 0.9rem 0.7rem; }
+      .songs[hidden] { display: none; }
+      .song { display: flex; align-items: center; gap: 0.6rem; padding: 0.45rem 0; border-bottom: 1px solid rgba(255,255,255,0.05); }
+      .song:last-child { border-bottom: 0; }
+      .song .t { flex: 1; min-width: 0; }
+      .song .title { font-size: 0.92rem; overflow-wrap: anywhere; }
+      .song .facts { font-size: 0.72rem; opacity: 0.55; }
+      .song .done { font-size: 0.78rem; color: #8ee6a8; white-space: nowrap; }
+      .song .err { font-size: 0.75rem; color: #ff8a9a; }
+      .none { font-size: 0.82rem; opacity: 0.55; padding: 0.4rem 0; }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="header-left">
+        <h1>Admin</h1>
+        <a class="nav-link" href="./">Resonate</a>
+        <a class="nav-link" href="account.html" data-account-link>Account</a>
+      </div>
+      <span id="version" class="mono">v194</span>
+    </header>
+    <main>
+      <div class="filters" id="filters" hidden>
+        <button type="button" data-f="all" aria-pressed="true">All</button>
+        <button type="button" data-f="wait" aria-pressed="false">Waiting</button>
+      </div>
+      <div id="list"></div>
+      <div id="msg">Loading…</div>
+    </main>
+    <script type="module" src="admin.js?v=194"></script>
+  </body>
+</html>
