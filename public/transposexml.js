@@ -13,7 +13,7 @@
 //   keyFor(old, s) → Sing's key after the Score picked s: the singer's octave kept (−12 then +2 → −10),
 //     a split stays a split in that key
 
-import { transposeKey } from "./music.js?v=199";
+import { transposeKey } from "./music.js?v=200";
 
 const LETTERS = "CDEFGAB";
 const PC = [0, 2, 4, 5, 7, 9, 11];
@@ -55,21 +55,37 @@ const setText = (parent, name, value, before = null) => {
   el.textContent = String(value);
 };
 
-export function transposeXml(xml, semis) {
+// (v200) voice = the sung parts' semitones when they differ from the rest (the Score's key unlinked
+// from Sing's): a part is sung when ≥ 2 of its notes, and ≥ ¼ of them, carry a lyric.
+export function transposeXml(xml, semis, voice = semis) {
   semis = Math.round(semis || 0);
-  if (!semis || typeof xml !== "string") return xml;
+  voice = Math.round(voice || 0);
+  if ((!semis && !voice) || typeof xml !== "string") return xml;
   const doc = new DOMParser().parseFromString(xml, "application/xml");
   if (doc.querySelector("parsererror")) return xml;
   const first = doc.querySelector("key > fifths");
-  const f0 = first ? Number(first.textContent) || 0 : 0;
-  const { steps } = transposeKey(Math.max(-7, Math.min(7, f0)), semis);
+  const f0 = Math.max(-7, Math.min(7, first ? Number(first.textContent) || 0 : 0));
+  if (semis === voice) moveIn(doc, [doc.documentElement], semis, f0);
+  else {
+    const parts = [...doc.querySelectorAll("part")], ids = sungIds(doc);
+    const sung = parts.filter((p) => ids.includes(p.getAttribute("id")));
+    moveIn(doc, sung, voice, f0);
+    moveIn(doc, parts.filter((p) => !sung.includes(p)), semis, f0);
+  }
+  return new XMLSerializer().serializeToString(doc);
+}
+export const sungIds = (doc) => [...doc.querySelectorAll("part")].filter((p) => { const n = p.querySelectorAll("note > pitch").length, l = p.querySelectorAll("note > lyric").length; return l >= 2 && l >= n / 4; }).map((p) => p.getAttribute("id"));
+function moveIn(doc, roots, semis, f0) {
+  if (!semis || !roots.length) return;
+  const { steps } = transposeKey(f0, semis);
   const dFifths = 7 * semis - 12 * steps;
-  for (const f of doc.querySelectorAll("key > fifths")) {
+  const all = (sel) => roots.flatMap((r) => [...r.querySelectorAll(sel)]);
+  for (const f of all("key > fifths")) {
     let n = (Number(f.textContent) || 0) + dFifths;
     if (n > 7) n -= 12; else if (n < -7) n += 12;
     f.textContent = String(n);
   }
-  for (const p of doc.querySelectorAll("note > pitch")) {
+  for (const p of all("note > pitch")) {
     const step = kid(p, "step")?.textContent.trim(), oct = Number(kid(p, "octave")?.textContent);
     const alter = Number(kid(p, "alter")?.textContent || 0) || 0;
     if (!step || !Number.isFinite(oct)) continue;
@@ -82,7 +98,7 @@ export function transposeXml(xml, semis) {
     if (acc) acc.textContent = ACC[m.alter] || "natural";
   }
   for (const [s, a] of [["root-step", "root-alter"], ["bass-step", "bass-alter"]]) {
-    for (const el of doc.querySelectorAll(`harmony ${s}`)) {
+    for (const el of all(`harmony ${s}`)) {
       const par = el.parentNode, al = kid(par, a);
       const m = move(el.textContent.trim(), Number(al?.textContent || 0) || 0, 4, semis, steps);
       if (!m) continue;
@@ -91,5 +107,4 @@ export function transposeXml(xml, semis) {
       else al?.remove();
     }
   }
-  return new XMLSerializer().serializeToString(doc);
 }
