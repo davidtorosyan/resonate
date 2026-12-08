@@ -171,7 +171,7 @@ async function spellFromLstm(TessModule, out, { ptr, width, height, lang, psm, d
     api.Clear();
   }
   lastLstm = words;
-  if (script) { wholeWords(out, words, script); return; } // (the other words: the legacy reading)
+  if (script) { wholeWords(out, words, script, width, height); return; } // (the other words: the legacy reading)
   for (let i = 0; i < out.length; i++) {
     if (out[i][0] !== 'W') continue;
     const f = out[i].split('\t');
@@ -233,7 +233,7 @@ async function spellFromLstm(TessModule, out, { ptr, width, height, lang, psm, d
 // Only on lines of that script: the LSTM also reads stems, heads and flags as short Armenian
 // letters ("լ", "ր", "աաա" — some at 90%), so a line counts when ≥ 3 of its words have ≥ 2 of the
 // script's letters at ≥ 70% (a lyric line); its words of the script are all taken.
-function wholeWords(out, words, script) {
+function wholeWords(out, words, script, width, height) {
   const all = new RegExp(script.source, script.flags.includes('g') ? script.flags : script.flags + 'g');
   const strong = new Map();
   for (const w of words) {
@@ -249,7 +249,7 @@ function wholeWords(out, words, script) {
     ws.push({ i, end: j, f, x0: +f[1], y0: +f[2], x1: +f[1] + +f[3], y1: +f[2] + +f[4], gone: false });
   }
   const repl = new Map(); // record index → replacement lines ([] = removed)
-  for (const w of words) {
+  for (let w of words) {
     if (!script.test(w.text)) continue;
     const pad = Math.max(2, (w.y1 - w.y0) * 0.15);
     const on = ws.filter((v) => {
@@ -259,6 +259,9 @@ function wholeWords(out, words, script) {
       return ix > 0 && iy > 0 && ix * iy >= 0.5 * (v.x1 - v.x0) * (v.y1 - v.y0);
     });
     if (!on.length) continue;
+    // (inside the image: a box past its edge made the engine read pixels that aren't there)
+    w = { ...w, x0: Math.max(0, w.x0), y0: Math.max(0, w.y0), x1: Math.min(width, w.x1), y1: Math.min(height, w.y1) };
+    if (w.x1 <= w.x0 || w.y1 <= w.y0) continue;
     const first = on[0], f = first.f.slice();
     const chars = [...w.text];
     f[1] = w.x0; f[2] = w.y0; f[3] = w.x1 - w.x0; f[4] = w.y1 - w.y0;
