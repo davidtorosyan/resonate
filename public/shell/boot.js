@@ -4,19 +4,19 @@
 // as soon as it's added, converted in the background (one song after another: the Reader tray); the
 // avatar (top right) opens the account menu. nav.js ran first, so whose data the device shows is
 // settled before anything here reads it.
-import { spaceChanged, handing } from "../nav.js?v=195";
-import { mountTuner, tunerHtml } from "./tuner.js?v=195";
-import { mountSongs, mountNextUp, openSong, setOpener } from "./songlist.js?v=195";
-import { mountSongView } from "./songview.js?v=195";
-import { mountTray } from "./tray.js?v=195";
-import { mountAccount } from "./account-menu.js?v=195";
-import { ic, fic, device, overlayOpen, setUnderWay } from "./chrome.js?v=195";
-import { fadeIn } from "./motion.js?v=195";
-import { mountPlaces } from "./places.js?v=195";
-import { mountRemote } from "./remote.js?v=195";
-import { songInfo } from "../catalog.js?v=195";
-import { readFlag } from "../omr/jobs.js?v=195";
-import { activeSpace, activeDb } from "../space.js?v=195";
+import { spaceChanged, handing } from "../nav.js?v=196";
+import { mountTuner, tunerHtml } from "./tuner.js?v=196";
+import { mountSongs, mountNextUp, openSong, setOpener } from "./songlist.js?v=196";
+import { mountSongView } from "./songview.js?v=196";
+import { mountTray } from "./tray.js?v=196";
+import { mountAccount } from "./account-menu.js?v=196";
+import { ic, fic, device, overlayOpen, setUnderWay } from "./chrome.js?v=196";
+import { fadeIn } from "./motion.js?v=196";
+import { mountPlaces } from "./places.js?v=196";
+import { mountRemote } from "./remote.js?v=196";
+import { songInfo } from "../catalog.js?v=196";
+import { readFlag } from "../omr/jobs.js?v=196";
+import { activeSpace, activeDb } from "../space.js?v=196";
 
 // An email link at the root, handed to account.html (nav.js): nothing here starts. (nav.js waits
 // forever then, which holds this module back in Chromium — not in WebKit, which runs a module whose
@@ -102,7 +102,7 @@ places = mountPlaces({
 });
 remoteHome = mountRemote({ sing: song.sing, song, places });
 // (each converted song's PDF cut into its systems for assistants auditing it — barshare.js; only with one connected)
-import("../barshare.js?v=195").then((m) => m.startBars()).catch((err) => console.info("bars:", err?.message || err));
+import("../barshare.js?v=196").then((m) => m.startBars()).catch((err) => console.info("bars:", err?.message || err));
 hooks();
 // A stale shell's reload (chrome.js staleShell) waits for these — not for the module change or the
 // song switch that mounts the page (song.busy() counts those: nav.js's reload waits for them too).

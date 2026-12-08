@@ -176,7 +176,7 @@ async function spellFromLstm(TessModule, out, { ptr, width, height, lang, psm, d
     api.Clear();
   }
   lastLstm = words;
-  if (script) { wholeWords(out, words, script, width, height); return; } // (the other words: the legacy reading)
+  if (script) { wholeWords(out, words, script, width, height, psm); return; } // (the other words: the legacy reading)
   for (let i = 0; i < out.length; i++) {
     if (out[i][0] !== 'W') continue;
     const f = out[i].split('\t');
@@ -233,18 +233,28 @@ async function spellFromLstm(TessModule, out, { ptr, width, height, lang, psm, d
 // Latin nonsense of another length): every LSTM word with a letter of that script replaces the
 // legacy words lying on it (≥ ½ of a legacy word's box inside the LSTM word's, a little grown) —
 // the first keeps its record (font attributes, baseline) with the LSTM word's box, text and
-// confidence, its symbols the word's box cut evenly, one a character; the others go. An LSTM word
+// confidence, its symbols one a character (below); the others go. An LSTM word
 // no legacy word lies on is left out (no font attributes: Audiveris would skip it anyway).
 // Only on lines of that script: the LSTM also reads stems, heads and flags as short Armenian
-// letters ("լ", "ր", "աաա" — some at 90%), so a line counts when ≥ 3 of its words have ≥ 2 of the
-// script's letters at ≥ 70% (a lyric line); its words of the script are all taken.
-function wholeWords(out, words, script, width, height) {
+// letters ("լ", "ր", "աաա" — some at 90%), so a word is taken when ≥ 3 words at its height (their
+// middles within ⅔ of a word's height: the LSTM's layout cuts a lyric line into several short
+// "lines") have ≥ 2 of the script's letters at ≥ 70% — a lyric line. A crop (psm 6: the engine
+// reading a gap in a lyric line again) holds a word or two: one is enough, but more of its words
+// must read in the script than not (a crop of the Latin line under it: "nush," read "ոստի,").
+function wholeWords(out, words, script, width, height, psm) {
   const all = new RegExp(script.source, script.flags.includes('g') ? script.flags : script.flags + 'g');
-  const strong = new Map();
-  for (const w of words) {
-    if ((w.text.match(all) || []).length >= 2 && w.conf >= 70) strong.set(w.line, (strong.get(w.line) || 0) + 1);
+  const LET = /\p{L}/u;
+  const strong = words.filter((w) => (w.text.match(all) || []).length >= 2 && w.conf >= 70);
+  const mid = (w) => (w.y0 + w.y1) / 2;
+  if (psm === 6) {
+    const lettered = words.filter((w) => LET.test(w.text)).length;
+    words = strong.length >= 1 && strong.length * 2 > lettered ? words : [];
+  } else {
+    words = words.filter((w) => {
+      const h = (w.y1 - w.y0) * 2 / 3;
+      return strong.filter((v) => Math.abs(mid(v) - mid(w)) <= Math.max(h, (v.y1 - v.y0) * 2 / 3)).length >= 3;
+    });
   }
-  words = words.filter((w) => (strong.get(w.line) || 0) >= 3);
   const ws = [];
   for (let i = 0; i < out.length; i++) {
     if (out[i][0] !== 'W') continue;
@@ -281,8 +291,12 @@ function wholeWords(out, words, script, width, height) {
     const cw = (w.x1 - w.x0) / chars.length;
     const edge = (k) => k === 0 ? w.x0 : k === chars.length ? w.x1
       : sy ? Math.round((sy[k - 1].x1 + sy[k].x0) / 2) : Math.round(w.x0 + k * cw);
+    // The first character's box is the whole word's: a piece of ink crossing a letter's edge (a
+    // joined stroke) is in no letter's box, and a word left with no ink at all is dropped — the
+    // first letter takes every piece the word holds (Armenian "եմ", "շըն" were lost so).
     chars.forEach((c, k) => {
-      const a = Math.max(w.x0, Math.min(w.x1, edge(k))), b = Math.max(a + 1, Math.min(w.x1, edge(k + 1)));
+      const a = k === 0 ? w.x0 : Math.max(w.x0, Math.min(w.x1, edge(k)));
+      const b = k === 0 ? w.x1 : Math.max(a + 1, Math.min(w.x1, edge(k + 1)));
       lines.push(['S', a, w.y0, b - a, w.y1 - w.y0, enc(c)].join('\t'));
     });
     repl.set(first.i, lines);
