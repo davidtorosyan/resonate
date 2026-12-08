@@ -1,0 +1,68 @@
+From a0b0943c687e74933ac1f94d151d78522dd19fe8 Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Tue, 8 Dec 2026 01:45:17 +0000
+Subject: [PATCH] Text: a word in a script the text font can't draw sized as
+ Latin of its length, not dropped as too big (Armenian lyrics)
+
+---
+ .../java/org/audiveris/omr/text/FontInfo.java | 34 +++++++++++++++++--
+ 1 file changed, 32 insertions(+), 2 deletions(-)
+
+diff --git a/app/src/main/java/org/audiveris/omr/text/FontInfo.java b/app/src/main/java/org/audiveris/omr/text/FontInfo.java
+index 7d5885f89..337b6d4ea 100644
+--- a/app/src/main/java/org/audiveris/omr/text/FontInfo.java
++++ b/app/src/main/java/org/audiveris/omr/text/FontInfo.java
+@@ -299,10 +299,38 @@ public class FontInfo
+                                              Rectangle bounds)
+     {
+         final TextFont textFont = TextFont.getBestFont(attrs, pointSize);
+-        final int fontSize = textFont.computeSize(value, bounds.getSize());
++        final int fontSize = textFont.computeSize(displayable(textFont, value), bounds.getSize());
+         return new FontInfo(attrs, fontSize, textFont.getFontName());
+     }
+ 
++    //-------------//
++    // displayable //
++    //-------------//
++    /**
++     * The value with every character the text font can't draw replaced by an 'n'.
++     * <p>
++     * A script the font lacks (Armenian in the browser's fonts) measured as missing glyphs gave a
++     * word a huge font size, and its whole line was dropped as "invalid-font-size". An 'n' is about
++     * a lower-case letter's width: the size then comes from the word's width as for Latin text.
++     *
++     * @param font  the text font
++     * @param value the word's text
++     * @return a text the font can measure
++     */
++    private static String displayable (OmrFont font,
++                                       String value)
++    {
++        if ((value == null) || (font.canDisplayUpTo(value) == -1)) {
++            return value;
++        }
++
++        final StringBuilder sb = new StringBuilder();
++        value.codePoints().forEach(
++                cp -> sb.appendCodePoint(font.canDisplay(cp) ? cp : 'n'));
++
++        return sb.toString();
++    }
++
+     //---------------//
+     // createDefault //
+     //---------------//
+@@ -349,7 +377,9 @@ public class FontInfo
+             if (length > 1) {
+                 final FontInfo info = word.getFontInfo();
+                 final OmrFont font = new TextFont(info);
+-                final int fontSize = font.computeSize(word.getValue(), word.getBounds().getSize());
++                final int fontSize = font.computeSize(
++                        displayable(font, word.getValue()),
++                        word.getBounds().getSize());
+                 sizeTotal += (fontSize * length);
+                 charCount += length;
+ 
+-- 
+2.43.0
+
