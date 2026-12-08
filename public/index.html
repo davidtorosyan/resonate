@@ -221,6 +221,24 @@
       .song .s b { color: var(--now); font-weight: 600; }
       .song .chev { width: 18px; height: 18px; color: var(--text-3); }
       .song[data-current]::before { content: ""; position: absolute; left: 0; top: 10px; bottom: 10px; width: 3px; border-radius: 0 3px 3px 0; background: var(--accent); }
+      .syncline { display: flex; align-items: center; gap: 8px; margin: 4px 16px 8px; font: 600 12px/1.3 var(--mono); color: var(--now); }
+      .syncline .spin, #songs-btn[data-syncing] .bw::after { width: 10px; height: 10px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: rot 0.9s linear infinite; }
+      #songs-btn[data-syncing] .bw { position: relative; }
+      #songs-btn[data-syncing] .bw::after { content: ""; position: absolute; top: -2px; right: -4px; color: var(--now); box-sizing: border-box; }
+      @keyframes rot { to { transform: rotate(360deg); } }
+      @media (prefers-reduced-motion: reduce) { .syncline .spin, #songs-btn[data-syncing] .bw::after { animation: none; } }
+      #shared-chip { position: fixed; z-index: 45; top: calc(var(--sat) + var(--top-h) + 6px); left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; max-width: calc(100vw - 32px); padding: 5px 6px 5px 14px; border-radius: 999px; background: #1f1f3c; color: #e9e6ff; font: 600 13px/1.2 var(--font); box-shadow: 0 4px 16px rgba(0,0,0,.3); }
+      #shared-chip[hidden] { display: none; }
+      #shared-chip .w { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      #shared-chip button { flex: none; border: 0; border-radius: 999px; padding: 7px 12px; min-height: 32px; background: #ffe6a0; color: #1b1a33; font: 700 12px/1 var(--font); cursor: pointer; }
+      .songrow .shr { font: 600 11px/1 var(--mono); color: #ffe6a0; margin-left: 6px; }
+      .linkpane { padding: 8px 10px; display: grid; gap: 8px; min-width: 250px; }
+      .linkpane .lh { font: 700 13px/1.2 var(--font); color: var(--text); }
+      .linkpane .ll { display: flex; align-items: center; gap: 6px; font: 600 12px/1.2 var(--mono); color: var(--text-2); }
+      .linkpane .ll span { flex: 1; }
+      .linkpane .nw { display: flex; gap: 6px; flex-wrap: wrap; }
+      .linkpane button { border: 1px solid rgba(255,255,255,.18); background: rgba(255,255,255,.06); color: var(--text); border-radius: 10px; padding: 7px 10px; min-height: 34px; font: 600 12px/1 var(--font); cursor: pointer; }
+      .linkpane .lm { font: 600 12px/1.3 var(--font); color: var(--text-2); }
       .msg { margin: 0 16px 6px; font: 600 13px/1.35 var(--font); color: var(--text-2); }
       .msg[data-kind="error"] { color: var(--error); }
       .msg[data-kind="ok"] { color: var(--ok); }
@@ -518,7 +536,7 @@
         <a class="brand" id="brand" href="./" aria-label="Resonate — home"><svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6f8dff"/><stop offset=".55" stop-color="#a64fff"/><stop offset="1" stop-color="#ff5fa8"/></linearGradient></defs><circle cx="12" cy="12" r="9.5" fill="none" stroke="url(#lg)" stroke-width="2.4"/><path d="M6.5 12.5c1.2 0 1.4-4 2.8-4s1.4 7 2.8 7 1.4-5 2.7-5 1 2 2.7 2" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round"/></svg><span class="bt">Resonate</span></a>
         <span class="songpill" id="song-pill" hidden><span class="pt" id="song-title"><span class="t"></span></span><button class="px" id="song-close" type="button" aria-label="Close the song" title="Close"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></span>
         <span class="spacer"></span>
-        <span id="version" class="ver mono">v197</span>
+        <span id="version" class="ver mono">v198</span>
         <span class="sing-scope sing-top" id="sing-top" hidden></span>
         <button class="hremote" id="home-remote" type="button" aria-pressed="false" aria-label="Let an assistant control this device" title="Let an assistant control this device" hidden><svg class="ai-mark" viewBox="0 0 20 16" aria-hidden="true" focusable="false"><path d="M8 1C8.6 5.2 9.8 6.6 14 8C9.8 9.4 8.6 10.8 8 15C7.4 10.8 6.2 9.4 2 8C6.2 6.6 7.4 5.2 8 1ZM16 .8C16.25 2.4 16.6 2.9 18.4 3.5C16.6 4.1 16.25 4.6 16 6.2C15.75 4.6 15.4 4.1 13.6 3.5C15.4 2.9 15.75 2.4 16 .8Z" fill="currentColor"/></svg></button>
         <button class="avatar" id="avatar" type="button" aria-haspopup="dialog" aria-expanded="false" aria-label="Account"></button>
@@ -592,7 +610,7 @@
     <input id="pdf-input" type="file" accept=".pdf,application/pdf" multiple hidden />
     <div id="places"></div><!-- Record, Voice, Assistants in place (shell/places.js) -->
 
-    <script type="module" src="nav.js?v=197"></script>
-    <script type="module" src="shell/boot.js?v=197"></script>
+    <script type="module" src="nav.js?v=198"></script>
+    <script type="module" src="shell/boot.js?v=198"></script>
   </body>
 </html>

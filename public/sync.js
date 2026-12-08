@@ -22,11 +22,11 @@
 // pages' "resonate:data" events (debounced), when the page becomes visible, and every 2 minutes
 // while it's open — one at a time across tabs (Web Locks).
 
-import { supabase, savedUser } from "./auth.js?v=197";
-import { activeSpace, SYNC_META } from "./space.js?v=197";
-import { listSongs, getSong, putSong, replaceSong, removeSong, getPdf, putPdf, listPdfIds, countVoices, countClips, listTakes, getTake, putTake, removeTake, persistent, dbGen, isMusicXml } from "./library.js?v=197";
-import { dropFromQueue } from "./omr/queue.js?v=197";
-import { deleteJobsFor } from "./omr/jobs.js?v=197";
+import { supabase, savedUser } from "./auth.js?v=198";
+import { activeSpace, SYNC_META } from "./space.js?v=198";
+import { listSongs, getSong, putSong, replaceSong, removeSong, getPdf, putPdf, listPdfIds, countVoices, countClips, listTakes, getTake, putTake, removeTake, persistent, dbGen, isMusicXml } from "./library.js?v=198";
+import { dropFromQueue } from "./omr/queue.js?v=198";
+import { deleteJobsFor } from "./omr/jobs.js?v=198";
 
 export const SONG_LIMIT = 20; // (the server's: 20261120010000_sync_limits_20.sql — applied before this ships)
 const FILE_LIMIT = 10 * 1024 * 1024;
@@ -110,7 +110,7 @@ async function sha256(text) {
 async function localItems(meta) {
   const items = new Map();
   const put = (kind, id, data) => { if (validId(id)) items.set(`${kind}:${id}`, { kind, id, data }); };
-  const songs = await listSongs(); // newest first (index entries: k "pdf" = a PDF only, eng)
+  const songs = (await listSongs()).filter((s) => !s.sh); // newest first (index entries: k "pdf" = a PDF only, eng; sh: shared with this device by a link — not ours to sync)
   const here = new Set(songs.map((s) => s.id));
   // A PDF only held for its PDF's size, now converted: its MusicXML goes up (the PDF if it can).
   for (const s of songs) if (meta.held[s.id] === "pdf-large" && s.k !== "pdf") delete meta.held[s.id];
@@ -242,7 +242,7 @@ function cleanRange(r) {
 }
 
 const permanent = (msg) => Object.assign(new Error(msg), { permanent: true });
-async function gunzipText(bytes) {
+export async function gunzipText(bytes) {
   const s = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
   const reader = s.getReader(), parts = [];
   let size = 0;
@@ -496,6 +496,11 @@ async function take1(sb, row, meta, changed, uid) {
 async function pull(sb, meta, uid) {
   const changed = {};
   const since = meta.cursor ? new Date(Date.parse(meta.cursor) - 3000).toISOString() : "1970-01-01T00:00:00Z";
+  // (v198: how many songs come down, for the Songs sheet's "Getting your songs 3/12")
+  try {
+    const { count } = await sb.from("sync_items").select("id", { count: "exact", head: true }).eq("kind", "song").gt("updated_at", since);
+    if (count > 0) progress({ active: true, done: 0, of: count });
+  } catch {}
   let after = null; // the last row read: { t, kind, id }
   const q = (v) => `"${String(v).replace(/["\\]/g, "")}"`;
   for (let page = 0; page < 200; page++) {
@@ -508,6 +513,7 @@ async function pull(sb, meta, uid) {
     for (const row of rows) {
       if (!current(uid)) return changed;
       if (!(await take1(sb, row, meta, changed, uid))) { saveMeta(meta); return changed; }
+      if (row.kind === "song" && prog.active) progress({ done: Math.min(prog.of, prog.done + 1) });
       if (!meta.cursor || row.updated_at > meta.cursor) meta.cursor = row.updated_at;
     }
     saveMeta(meta);
@@ -714,6 +720,43 @@ async function push(sb, uid, meta, items, changed) {
   saveMeta(meta);
 }
 
+// --- Progress (v198: a new device's first pull can take minutes — the Songs sheet says so) -----------
+const prog = { active: false, done: 0, of: 0 };
+function progress(p) {
+  Object.assign(prog, p);
+  try { window.dispatchEvent(new CustomEvent("resonate:syncprogress", { detail: { ...prog } })); } catch {}
+}
+export const syncProgress = () => ({ ...prog });
+
+// A song's PDF from the cloud now (the Score's 📄, Reconvert, a PDF-only song on a device the sync
+// hasn't given it to yet). → true when it's here after, false when the cloud has none / can't be
+// reached. Its fingerprint follows (as fillPdfs), so nothing goes back up.
+export async function fetchPdf(id) {
+  if ((await listPdfIds().catch(() => [])).includes(id)) return true;
+  const ctx = await ready();
+  if (!ctx) return false;
+  const { sb, uid } = ctx;
+  const f = await sb.storage.from(BUCKET).download(`${uid}/${id}.pdf`);
+  if (f.error || !current(uid)) return false;
+  const buf = await f.data.arrayBuffer();
+  const song = await getSong(id);
+  if (!song || !current(uid)) return false;
+  await putPdf(id, buf, "", { quiet: true });
+  // (the meta under the sync's lock: a pass under way would write its own copy over it)
+  const note = async () => {
+    if (!current(uid)) return;
+    const meta = loadMeta(uid), info = meta.info[id], it = meta.items[`song:${id}`];
+    if (!info || !it) return;
+    info.pdf = true;
+    it.h = fingerprint({ title: song.title, added: song.added, source: info.source, sha: info.sha, pdf: true });
+    delete meta.pdfTry?.[id];
+    saveMeta(meta);
+  };
+  (navigator.locks ? navigator.locks.request("resonate-sync", note) : note()).catch(() => {});
+  try { window.dispatchEvent(new CustomEvent("resonate:remote", { detail: { songs: true } })); } catch {}
+  return true;
+}
+
 // --- Running ------------------------------------------------------------------------------
 export const syncOff = () => { try { return localStorage.getItem(OFF_KEY) === "1"; } catch { return false; } };
 let approved = null; // per page load
@@ -767,6 +810,7 @@ async function pass() {
   const local = await localItems(meta);
   noteChanges(meta, local, Date.now());
   saveMeta(meta);
+  if (prog.active) progress({ active: false });
   await push(sb, uid, meta, local.items, changed);
   if (Object.keys(changed).length) {
     try { window.dispatchEvent(new CustomEvent("resonate:remote", { detail: changed })); } catch {}
@@ -784,6 +828,7 @@ export function syncNow() {
       state.last = await (navigator.locks ? navigator.locks.request("resonate-sync", go) : go());
       return state.last;
     } finally {
+      if (prog.active) progress({ active: false });
       state.running = null;
       if (state.again && !stopped) { state.again = false; syncNow(); }
     }
@@ -803,7 +848,7 @@ export async function unsynced() {
   const local = await localItems(meta);
   if (meta.cursor) noteChanges(meta, local, Date.now());
   const inCloud = (id) => { const m = meta.items[`song:${id}`]; return !!m && m.up && !m.del; };
-  const songs = (await listSongs()).filter((s) => !inCloud(s.id)).length;
+  const songs = (await listSongs()).filter((s) => !s.sh && !inCloud(s.id)).length;
   let changes = meta.cursor
     ? Object.entries(meta.items).filter(([key, m]) => !m.up && !key.startsWith("song:")).length
     : [...local.items.keys()].filter((key) => !key.startsWith("song:")).length;

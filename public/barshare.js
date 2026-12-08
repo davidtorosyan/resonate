@@ -10,9 +10,9 @@
 // hasAssistant), only songs converted from a PDF, one song at a time while the page is shown. A row
 // carries `sha` = the stored MusicXML it was mapped from (sync's sha256 of it): a Reconvert or a quick
 // update makes it stale, and the next pass cuts the song again. Nothing in the song changes.
-import * as lib from "./library.js?v=197";
-import { ready, hasAssistant } from "./assist.js?v=197";
-import { readLayout, sheetPages, focusRects, musicPages } from "./pdfmap.js?v=197";
+import * as lib from "./library.js?v=198";
+import { ready, hasAssistant } from "./assist.js?v=198";
+import { readLayout, sheetPages, focusRects, musicPages } from "./pdfmap.js?v=198";
 
 export const BARS_V = 1;
 const PDFJS = new URL("./omr/pdfjs/", import.meta.url).href;
@@ -42,7 +42,7 @@ export async function systemsOf(xml, doc, songId) {
   const n = doc.numPages, last = Math.max(...layout.sheets);
   let music = null;
   if (!(Array.isArray(rec) && rec.length) && n !== last) {
-    const { findStaves } = await import("./omr/pdfprep.js?v=197");
+    const { findStaves } = await import("./omr/pdfprep.js?v=198");
     music = await musicPages(doc, findStaves, { need: last });
   }
   const pdfPages = sheetPages(layout, { pages: Array.isArray(rec) && rec.length ? rec : null, numPages: n, music });
@@ -170,7 +170,7 @@ export async function shareBars() {
     if (error) return state;
     const up = new Map();
     for (const r of have || []) up.set(r.song, r.sha);
-    const list = (await lib.listSongs()).filter((s) => s.k === "conv");
+    const list = (await lib.listSongs()).filter((s) => s.k === "conv" && !s.sh);
     for (const s of list) {
       if (document.hidden) break;
       const ck = `${s.id}|${s.rev ?? ""}`;

@@ -46,7 +46,7 @@
 // must not read as "every song deleted". Every change announces itself with a "resonate:data"
 // event so the sync, when it runs, can follow.
 
-import { dbName } from "./space.js?v=197";
+import { dbName } from "./space.js?v=198";
 
 const STORE = "songs";
 const INDEX_KEY = "resonate.songs.index"; // [{ id, title, added, rev?, k, eng?, fail? }]
@@ -156,6 +156,7 @@ function entry(song) {
     ...(k === "conv" ? { eng: song.engine?.n || 0, ...(song.engine?.m ? { engm: song.engine.m } : {}), ...(song.raw?.xml ? { raw: 1 } : {}) } : {}),
     ...(k === "pdf" && song.conv ? { fail: 1 } : {}),
     ...(k === "xml" && song.source === "compose" ? { c: 1 } : {}), // (written here: Edit on its ⋯)
+    ...(song.shared ? { sh: 1, exp: song.shared.exp || 0, ...(song.shared.mine ? { shm: 1 } : {}) } : {}), // (v198: shared with this device by a link)
   };
 }
 
@@ -212,7 +213,7 @@ const newId = () => `s${Date.now().toString(36)}${Math.random().toString(36).sli
 // engine (PDF → Song: { n, id, at }) }.
 export async function addSong(title, xml, opts = {}) {
   // (Only MusicXML is the same content: two PDF-only songs aren't — null === null.)
-  const existing = typeof xml === "string" ? (await listSongs()).find((x) => x.title === title) : null;
+  const existing = typeof xml === "string" ? (await listSongs()).find((x) => x.title === title && !x.sh) : null; // (a shared copy is never the same song: Copy makes one of mine)
   if (existing) {
     const old = await getSong(existing.id);
     if (old && old.xml === xml) {
