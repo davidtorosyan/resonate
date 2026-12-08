@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#0f0f1e" />
     <title>Resonate · Play</title>
-    <script src="away.js?v=199" data-open="score"></script>
+    <script src="away.js?v=200" data-open="score"></script>
     <style>
       :root { color-scheme: dark; }
       /* An open menu's list takes the option's own colours (Chrome on Windows drew the see-through
@@ -499,6 +499,38 @@
       #corrcmp .cm-foot span:first-child { color: #4a22a8; font-weight: 600; }
       #corrcmp .cm-foot input { flex: 1; accent-color: #0b8f78; min-height: 32px; }
       #stage .mtab[data-on] i { background: #5e2fb8; opacity: 1; }
+      /* (v200: the bar's Parts, Key and View — icons opening one panel each; the controls they replaced
+         stay in the page for the code and its tests, never shown) */
+      #bar #hands, #bar #names, #bar #chords, #bar #rhythm, #bar .size, #bar #pdf { display: none !important; }
+      #bar[data-pdfonly] .pop-btn { display: none; }
+      .pop-btn svg { width: 24px; height: 24px; display: block; margin: auto; }
+      .pop-btn[aria-expanded="true"] { background: rgba(166,79,255,0.28) !important; border-color: #a64fff !important; }
+      #barpop {
+        position: fixed; z-index: 36; left: 8px; top: 60px; width: min(340px, calc(100vw - 16px)); max-height: 70vh;
+        overflow-y: auto; overscroll-behavior: contain; padding: 8px; border-radius: 16px; background: #1d1d3a; color: #e8e8f0;
+        box-shadow: 0 8px 28px rgba(0,0,0,0.45), inset 0 0 0 1px rgba(255,255,255,0.08);
+        font: 500 0.9rem/1.2 system-ui, -apple-system, "Segoe UI", sans-serif;
+      }
+      #barpop[hidden] { display: none; }
+      #barpop[data-sheet] { left: 0; right: 0; top: auto; bottom: 0; width: auto; max-height: 75vh; border-radius: 16px 16px 0 0; padding-bottom: calc(10px + env(safe-area-inset-bottom)); }
+      #barpop .bp-r { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 2px 4px 2px 8px; }
+      #barpop .bp-r + .bp-r { box-shadow: inset 0 1px 0 rgba(255,255,255,0.07); }
+      #barpop .bp-l { flex: 1; color: #b9b9d6; white-space: nowrap; }
+      #barpop .bp-s { display: flex; gap: 2px; padding: 2px; border-radius: 11px; background: rgba(255,255,255,0.07); }
+      #barpop button { min-height: 40px; min-width: 40px; padding: 0 10px; border: 0; border-radius: 9px; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+      #barpop button[aria-pressed="true"] { background: #a64fff; color: #fff; }
+      #barpop button:disabled { opacity: 0.35; cursor: default; }
+      #barpop .bp-o { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; text-align: left; padding: 0 10px; }
+      #barpop .bp-o[aria-pressed="true"] { background: rgba(166,79,255,0.22); color: #fff; }
+      #barpop .bp-o .bp-c { width: 16px; color: #c48bff; }
+      #barpop .bp-kv { min-width: 4.6em; text-align: center; font-weight: 650; color: #fff; }
+      #barpop .bp-kv small { display: block; font-weight: 500; font-size: 0.72rem; color: #9b9bc0; }
+      #barpop .bp-link { display: flex; justify-content: center; }
+      #barpop .bp-link button { display: flex; align-items: center; gap: 6px; color: #9b9bc0; font-size: 0.8rem; }
+      #barpop .bp-link button[aria-pressed="true"] { background: transparent; color: #c48bff; }
+      #barpop .bp-link svg { width: 20px; height: 20px; }
+      #barpop .bp-foot { padding: 8px 8px 2px; color: #9b9bc0; font-size: 0.8rem; display: flex; align-items: center; gap: 8px; }
+      #barpop .bp-foot button { margin-left: auto; min-height: 34px; color: #c48bff; }
       #marklist {
         position: fixed; z-index: 35; left: 8px; top: 60px; width: min(380px, calc(100vw - 16px)); max-height: 60vh;
         overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
@@ -543,6 +575,9 @@
         </select>
         <select id="hands" aria-label="Hands" hidden></select>
         <button id="edit" type="button" aria-label="Edit" title="Edit" aria-pressed="false" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M13.5 6.5l4 4" stroke="currentColor" stroke-width="1.8"/></svg></button>
+        <button id="partsbtn" class="pop-btn" type="button" aria-label="Parts" title="Parts" aria-haspopup="dialog" aria-expanded="false" hidden><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M3 4.5h18M3 7h18M3 9.5h18M3 14.5h18M3 17h18M3 19.5h18"/><path d="M3 4.5v15" stroke-width="2"/></svg></button>
+        <button id="keybtn" class="pop-btn" type="button" aria-label="Key" title="Key" aria-haspopup="dialog" aria-expanded="false" hidden><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round"><path d="M9.5 4v16.5M15 2.5V19" stroke-width="1.6"/><path d="M5.5 10l13-3.2M5.5 16.2l13-3.2" stroke-width="3"/></svg></button>
+        <button id="viewbtn" class="pop-btn" type="button" aria-label="View" title="View" aria-haspopup="dialog" aria-expanded="false" hidden><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3.2"/></svg></button>
         <button id="play" type="button" aria-label="Play" title="Play" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.2v13.6a.8.8 0 0 0 1.2.7l10.6-6.8a.8.8 0 0 0 0-1.4L9.2 4.5A.8.8 0 0 0 8 5.2z" fill="currentColor"/></svg></button>
         <button id="names" type="button" data-level="all" aria-label="Note names: all" title="Note names: all">ABC</button>
         <button id="chords" type="button" aria-label="Chord names" title="Chord names" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><g fill="currentColor"><ellipse cx="9.6" cy="18.2" rx="3.3" ry="2.3" transform="rotate(-22 9.6 18.2)"/><ellipse cx="9.6" cy="12.6" rx="3.3" ry="2.3" transform="rotate(-22 9.6 12.6)"/><ellipse cx="9.6" cy="7" rx="3.3" ry="2.3" transform="rotate(-22 9.6 7)"/></g><path d="M12.6 18V2.6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><path d="M16 21.2h5.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
@@ -563,7 +598,8 @@
       </span>
       <span class="brk"></span>
       <button id="remote-btn" type="button" hidden aria-pressed="false" aria-label="Let an assistant control this device" title="Let an assistant control this device"><svg class="ai-mark" viewBox="0 0 20 16" aria-hidden="true" focusable="false"><path d="M8 1C8.6 5.2 9.8 6.6 14 8C9.8 9.4 8.6 10.8 8 15C7.4 10.8 6.2 9.4 2 8C6.2 6.6 7.4 5.2 8 1ZM16 .8C16.25 2.4 16.6 2.9 18.4 3.5C16.6 4.1 16.25 4.6 16 6.2C15.75 4.6 15.4 4.1 13.6 3.5C15.4 2.9 15.75 2.4 16 .8Z" fill="currentColor"/></svg></button>
-      <span id="version" class="mono">v199</span>
+      <span id="version" class="mono">v200</span>
+      <div id="barpop" role="dialog" hidden></div>
       <div id="marklist" role="dialog" aria-label="Bookmarks" hidden></div>
     </header>
     <main id="stage" data-names="all">
@@ -588,7 +624,7 @@
       <div id="hear" class="hear" role="group" aria-label="Hear" hidden></div>
       <div id="strip" aria-hidden="true"></div>
     </div>
-    <script type="module" src="nav.js?v=199"></script>
-    <script type="module" src="play.js?v=199"></script>
+    <script type="module" src="nav.js?v=200"></script>
+    <script type="module" src="play.js?v=200"></script>
   </body>
 </html>
