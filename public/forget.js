@@ -9,13 +9,13 @@
 // hides a song whose sync tombstone is in.)
 // It doesn't stop a conversion running in this page — the shell's tray does that first (tray.forget).
 // Only for pages that load nav.js already (spaceChanged: its side effects belong to every such page).
-import { removeSong } from "./library.js?v=200";
-import { SAMPLES } from "./catalog.js?v=200";
-import { spaceChanged } from "./nav.js?v=200";
-import { dropFromQueue } from "./omr/queue.js?v=200";
-import { deleteJobsFor } from "./omr/jobs.js?v=200";
-import { dropFingering } from "./assist.js?v=200";
-import { dropCorr } from "./corrections.js?v=200";
+import { removeSong } from "./library.js?v=201";
+import { SAMPLES } from "./catalog.js?v=201";
+import { spaceChanged } from "./nav.js?v=201";
+import { dropFromQueue } from "./omr/queue.js?v=201";
+import { deleteJobsFor } from "./omr/jobs.js?v=201";
+import { dropFingering } from "./assist.js?v=201";
+import { dropCorr } from "./corrections.js?v=201";
 
 // Per song: { songId: … } maps in localStorage (DATA_KEYS).
 const PER_SONG = ["resonate.sing.keys", "resonate.sing.rates", "resonate.sing.timing", "resonate.sing.history", "resonate.sing.practice", "resonate.sing.eardata", "resonate.play", "resonate.corr", "resonate.corr.skip"];
@@ -43,7 +43,7 @@ export async function forgetSong(id) {
   }
   try { await deleteJobsFor(id); } catch (err) { console.warn("forget: jobs", err); }
   if (!spaceChanged()) dropFingering(id); // (not awaited: never holds the delete up; it never throws)
-  if (!spaceChanged()) import("./barshare.js?v=200").then((m) => m.dropBars(id)).catch(() => {}); // (its PDF systems for assistants and an audit's progress)
+  if (!spaceChanged()) import("./barshare.js?v=201").then((m) => m.dropBars(id)).catch(() => {}); // (its PDF systems for assistants and an audit's progress)
   const say = (type, detail) => { try { window.dispatchEvent(new CustomEvent(type, { detail })); } catch {} };
   say("resonate:data", { what: "settings" });
   say("resonate:remote", { songs: true, gone: [id] });
