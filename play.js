@@ -14,30 +14,30 @@
 //
 // A PDF only (added, not converted yet: docs/LIBRARY.md) opens straight into its PDF (📄's view, no
 // Verovio): ‹ › and the pedals turn its pages, the keyboard stays under it, ⟳ reads Convert.
-import { spaceChanged } from "./nav.js?v=204";
-import { SAMPLES, loadSong, songChoices, songRev } from "./catalog.js?v=204";
-import { prepare, buildView, VIEW_LABELS, keeps } from "./playprep.js?v=204";
-import { decorate, fullName, labelOf } from "./playnames.js?v=204";
-import { loadPiano, pianoNow, holdPiano, primeHold, playPiano, keepAlive, pianoBus } from "./piano.js?v=204";
-import { parseMusicXml, DEFAULT_TEMPO } from "./musicxml.js?v=204";
-import { timeline, track, onsets, nextOnset, barAt } from "./playtime.js?v=204";
-import { listPdfIds, getPdf, persistent, dbGen } from "./library.js?v=204";
-import * as lib from "./library.js?v=204"; // (getSong; getPages where this library has it)
-import { readLayout, matchMeasures, sheetPages, focusRects, musicPages } from "./pdfmap.js?v=204";
-import { mountKeyboard } from "./keyboard.js?v=204";
-import { chordMoments, romanOf } from "./chords.js?v=204";
-import { barsText, sliceMeasures, spanInfo, placeOf, textLegend } from "./scoretext.js?v=204";
-import { remote, hasAssistant, shareFocus, shareFingering } from "./assist.js?v=204";
-import { fingerText } from "./fingertext.js?v=204";
-import { fingeringFor, stats as fingStats } from "./fingering.js?v=204";
-import { sungXml } from "./unfoldxml.js?v=204";
-import { transposeXml, scoreShift, keyFor, fold, sungIds } from "./transposexml.js?v=204";
-import { transposeKey, keyName, guessMinor, noteName } from "./music.js?v=204";
-import { fitOptions, fitKey as fitKeyOf } from "./fit.js?v=204";
-import { activeProfile } from "./profiles.js?v=204";
-import { buildScore, readSource } from "./composer.js?v=204";
-import { mountEditor } from "./scoreedit.js?v=204";
-import { corrReport, setCorrHidden, setCorrSkip, undoCorr, corrItems, applyItems } from "./corrections.js?v=204";
+import { spaceChanged } from "./nav.js?v=205";
+import { SAMPLES, loadSong, songChoices, songRev } from "./catalog.js?v=205";
+import { prepare, buildView, VIEW_LABELS, keeps } from "./playprep.js?v=205";
+import { decorate, fullName, labelOf } from "./playnames.js?v=205";
+import { loadPiano, pianoNow, holdPiano, primeHold, playPiano, keepAlive, pianoBus } from "./piano.js?v=205";
+import { parseMusicXml, DEFAULT_TEMPO } from "./musicxml.js?v=205";
+import { timeline, track, onsets, nextOnset, barAt } from "./playtime.js?v=205";
+import { listPdfIds, getPdf, persistent, dbGen } from "./library.js?v=205";
+import * as lib from "./library.js?v=205"; // (getSong; getPages where this library has it)
+import { readLayout, matchMeasures, sheetPages, focusRects, musicPages } from "./pdfmap.js?v=205";
+import { mountKeyboard } from "./keyboard.js?v=205";
+import { chordMoments, romanOf } from "./chords.js?v=205";
+import { barsText, sliceMeasures, spanInfo, placeOf, textLegend } from "./scoretext.js?v=205";
+import { remote, hasAssistant, shareFocus, shareFingering } from "./assist.js?v=205";
+import { fingerText } from "./fingertext.js?v=205";
+import { fingeringFor, stats as fingStats } from "./fingering.js?v=205";
+import { sungXml } from "./unfoldxml.js?v=205";
+import { transposeXml, scoreShift, keyFor, fold, sungIds } from "./transposexml.js?v=205";
+import { transposeKey, keyName, guessMinor, noteName } from "./music.js?v=205";
+import { fitOptions, fitKey as fitKeyOf } from "./fit.js?v=205";
+import { activeProfile } from "./profiles.js?v=205";
+import { buildScore, readSource } from "./composer.js?v=205";
+import { mountEditor } from "./scoreedit.js?v=205";
+import { corrReport, setCorrHidden, setCorrSkip, undoCorr, corrItems, applyItems } from "./corrections.js?v=205";
 
 const $ = (id) => document.getElementById(id);
 const stage = $("stage"), msgEl = $("msg"), pgEl = $("pg");
@@ -4898,7 +4898,7 @@ async function pdfCheck(id, source) {
 }
 // A song's PDF from the cloud (sync.js fetchPdf: signed in, synced) → true when it's here now.
 async function cloudPdf(id) {
-  try { return await (await import("./sync.js?v=204")).fetchPdf(id); } catch (err) { console.warn("pdf from the cloud", err); return false; }
+  try { return await (await import("./sync.js?v=205")).fetchPdf(id); } catch (err) { console.warn("pdf from the cloud", err); return false; }
 }
 
 // (back from the PDF: the sheet is laid out again at once if the stage changed meanwhile — a rotation)
@@ -5515,7 +5515,7 @@ async function songMap(doc) {
     const kept = S.st.pdfMusic;
     if (kept && kept.n === n && Array.isArray(kept.music) && kept.music.length >= last) music = kept.music;
     else {
-      const { findStaves } = await import("./omr/pdfprep.js?v=204");
+      const { findStaves } = await import("./omr/pdfprep.js?v=205");
       const t0 = performance.now();
       music = await musicPages(doc, findStaves, { need: last });
       S.t.pdfMusic = ms(t0);
@@ -6547,6 +6547,8 @@ window.resonatePlay = Object.assign(window.resonatePlay || {}, {
   forget: (id) => forget(id),
   // (edit mode: a song made here — on, off; → on)
   edit: (on) => { if (on === true) startEdit(); else if (on === false) endEdit(); return !!ED; },
+  // (v205) the dock's Record while editing: records a melody into the voice (false: not editing)
+  recordMelody: () => { if (!ED) return false; ED.ed.record(); return true; },
   editor: () => ED?.ed || null,
 });
 
@@ -6730,7 +6732,9 @@ function startEdit() {
   if (ED || !S.comp || !S.song) return;
   stopPlay();
   ED = { id: S.song, src: { ...S.comp, title: S.comp.title || S.title }, drawT: 0, saveT: 0, xml: S.written };
-  ED.ed = mountEditor(stage, { src: ED.src, onChange: editChanged, onPreview: previewEdit, onDone: () => endEdit() });
+  ED.ed = mountEditor(stage, { src: ED.src, onChange: editChanged, onPreview: previewEdit, onDone: () => endEdit(),
+    // (v205) recording a melody: the shell's tuner gives its mic up, Sing stops, nothing of ours sounds
+    onRecord: (on) => { if (on) { window.resonatePlay?.beforeSound?.(); stopPlay(); clearPeek(true); } } });
   // (v172: a view kept for this song — Melody, say — stays across a reload; only a song with none
   // opens on the full score)
   ED.viewPicked = !!S.st?.view && S.st.view !== "score";

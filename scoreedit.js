@@ -25,7 +25,10 @@ import {
   parseLyrics, lyricsText, partEvents, partText, totalOf, setLength, padParts, dropBar, syllableIndex, timeOf,
   spell, stepTo, posOf, pitchOfStep, durLetter, START_OCTAVE, placeEvent, eventAt, onsetOf,
   insertAt, removeRange, resize, isFill, fillersOf,
-} from "./composer.js?v=204";
+} from "./composer.js?v=205";
+import { openMic, ANALYSIS_LAG, INPUT_LAG } from "./pitch.js?v=205";
+import { playClick } from "./piano.js?v=205";
+import { transcribe } from "./hummelody.js?v=205";
 const PN = ["voice", "rh", "lh"];
 const CLIP = "resonate.compose.clip";
 const HOLD_MS = 500;
@@ -95,6 +98,15 @@ const CSS = `
 .se .row::-webkit-scrollbar { display: none; }
 .se .row > * { flex: none; }
 .se .row > .sp { flex: 1 1 0; }
+.se .recb { display: inline-flex; align-items: center; justify-content: center; gap: 5px; }
+.se .recb .dot { width: 14px; height: 14px; border-radius: 50%; background: #ff4d6a; flex: none; }
+.se .recb .rl:empty { display: none; }
+.se .recb .rl { font-variant-numeric: tabular-nums; min-width: 1.6em; }
+.se .recb[data-state="count"] .dot { background: #ffb340; animation: se-rec 0.5s ease-in-out infinite alternate; }
+.se .recb[data-state="rec"] { border-color: #ff4d6a; background: rgba(255,77,106,0.2); }
+.se .recb[data-state="rec"] .dot { border-radius: 3px; animation: se-rec 0.8s ease-in-out infinite alternate; }
+@keyframes se-rec { from { opacity: 1; } to { opacity: 0.45; } }
+@media (prefers-reduced-motion: reduce) { .se .recb .dot { animation: none !important; } }
 .se .row > .word { flex: 1 1 7.5rem; min-width: 2.5rem; width: auto; }
 .se input, .se select, .se button, .se textarea { font: inherit; color: inherit; background: rgba(255,255,255,0.07); border: 1px solid rgba(255,255,255,0.18); border-radius: 10px; }
 .se input, .se select { min-height: 40px; padding: 0 8px; }
@@ -258,7 +270,7 @@ select.chip { touch-action: manipulation; text-align: center; padding: 0 6px; }
 const el = (tag, props = {}, kids = []) => { const e = document.createElement(tag); Object.assign(e, props); for (const k of kids) e.append(k); return e; };
 const btn = (text, title, on) => { const b = el("button", { type: "button", textContent: text, title }); b.setAttribute("aria-label", title); if (on) b.addEventListener("click", on); return b; };
 
-export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
+export function mountEditor(after, { src: src0, onChange, onDone, onPreview, onRecord }) {
   if (!document.getElementById("se-style")) document.head.append(el("style", { id: "se-style", textContent: CSS }));
   const src = { title: "", tempo: 90, time: "4/4", fifths: 0, mode: "major", voice: "", lyrics: "", rh: "", lh: "", ...src0 };
   const E = { sel: null, built: null, last: null, undo: [], redo: [], panel: null, text: false, tab: "voice", restMode: false, restMem: {} };
@@ -398,7 +410,12 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
   toolsB.innerHTML = IC.tools;
   toolsB.setAttribute("aria-haspopup", "true");
   const toolsP = el("div", { className: "se-float menu" }, [octUp, octDn, tieB]);
-  const row = el("div", { className: "row" }, [...selBits, el("span", { className: "sp" }), selB, bankB, chordB, toolsB, undoB, redoB, moreB, done]);
+  // (v205) ● Record: hum, sing or whistle a tune — a bar of clicks, then it listens; ■ writes what
+  // it heard into the voice, on the song's beat, from the selected bar (else bar 1)
+  const recB = btn("", "Record a melody: hum or whistle it", () => record());
+  recB.className = "icb recb";
+  recB.innerHTML = '<span class="dot" aria-hidden="true"></span><span class="rl"></span>';
+  const row = el("div", { className: "row" }, [...selBits, el("span", { className: "sp" }), recB, selB, bankB, chordB, toolsB, undoB, redoB, moreB, done]);
   root.append(row);
 
   // --- panels -----------------------------------------------------------------------------------
@@ -546,6 +563,89 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
     padParts(P, T().len, T().beat, empty ? 4 : 1);
     for (const p of PN) src[p] = partText(P[p], opts(p), T().len);
     return PN.map((p) => src[p]).join("\n") !== before;
+  }
+
+  // --- (v205) record a melody --------------------------------------------------------------------
+  const REC_MAX_S = 180;
+  const recLabel = (t, state) => { recB.querySelector(".rl").textContent = t; recB.dataset.state = state || ""; recB.setAttribute("aria-pressed", String(!!state)); };
+  function recFlash(t) { recLabel(t, "said"); clearTimeout(E.recSay); E.recSay = setTimeout(() => { if (!E.rec) recLabel("", ""); }, 1800); }
+  async function record() {
+    if (E.rec) return recStop(true);
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC || !navigator.mediaDevices?.getUserMedia) return recFlash("No mic");
+    onRecord?.(true);
+    const ac = new AC();
+    ac.resume().catch(() => {}); // (in the tap: it may start)
+    const R = E.rec = { ac, frames: [], nodes: [], gen: (E.recGen = (E.recGen || 0) + 1) };
+    // where it goes: the bar of the selected note / rest, else bar 1
+    const TT = T();
+    const at = E.sel ? onsetOf(evsOf(E.sel.part), E.sel.i) : 0;
+    R.bar = Math.floor(at / TT.len) * TT.len;
+    recLabel("…", "count");
+    let mic;
+    try { mic = await openMic({ ac, maxFreq: 2600 }); }
+    catch { if (E.rec === R) { E.rec = null; try { ac.close(); } catch {} onRecord?.(false); recFlash("No mic"); } return; }
+    if (E.rec !== R) { mic.close(); try { ac.close(); } catch {} return; }
+    R.mic = mic;
+    const spb = (TT.beat / 24) * (60 / (src.tempo || 90)), per = Math.round(TT.len / TT.beat);
+    const lat = (ac.outputLatency || ac.baseLatency || 0) + INPUT_LAG;
+    R.down = ac.currentTime + 0.25 + per * spb; // the recording's first downbeat
+    R.next = R.down - per * spb; // the next click
+    const clicks = () => {
+      while (R.next < ac.currentTime + 0.3) {
+        const k = Math.round((R.next - R.down) / spb);
+        if (R.next >= ac.currentTime - 0.02) playClick(ac, R.next, ((k % per) + per) % per === 0, R.nodes);
+        R.next += spb;
+      }
+    };
+    clicks();
+    R.clickT = setInterval(clicks, 100);
+    R.hide = () => { if (document.hidden) recStop(true); };
+    document.addEventListener("visibilitychange", R.hide);
+    R.pollT = setInterval(() => {
+      const now = ac.currentTime, t = now - ANALYSIS_LAG - lat - R.down;
+      const r = mic.read();
+      if (t >= -0.3) R.frames.push({ t, midi: r.midi, rms: r.rms });
+      if (now < R.down) recLabel(String(Math.ceil((R.down - now) / spb)), "count");
+      else {
+        R.live = r.midi != null ? r.midi : null;
+        recLabel(R.live != null ? nameOf(spell(Math.round(R.live), src.fifths)).replace(/-?\d+$/, "") : "", "rec");
+        if (t > REC_MAX_S) recStop(true);
+      }
+    }, 12);
+  }
+  // keep: write what was heard (else: dropped — the editor closing, the page hidden)
+  function recStop(keep) {
+    const R = E.rec;
+    if (!R) return;
+    E.rec = null;
+    clearInterval(R.clickT); clearInterval(R.pollT);
+    if (R.hide) document.removeEventListener("visibilitychange", R.hide);
+    try { R.mic?.close(); } catch {}
+    try { R.ac.close(); } catch {}
+    onRecord?.(false);
+    recLabel("", "");
+    if (!keep || !R.mic) return;
+    const TT = T();
+    const r = transcribe(R.frames, { bpm: src.tempo || 90, len: TT.len });
+    if (!r.events.some((e) => e.kind === "note")) return recFlash("No tune heard");
+    let first = -1, last = -1;
+    const t0 = R.bar + r.at;
+    apply((P) => {
+      let t = t0;
+      for (const e of r.events) {
+        const ev = e.kind === "note"
+          ? { kind: "note", notes: e.notes.map((n) => spell(n.midi, src.fifths)), dur: e.dur, tie: e.tie }
+          : { kind: "rest", notes: [], dur: e.dur, tie: false };
+        placeEvent(P.voice, ev, t, TT.beat);
+        t += e.dur;
+      }
+    });
+    const evs = evsOf("voice");
+    first = eventAt(evs, t0);
+    last = eventAt(evs, R.bar + r.end - 1);
+    if (first >= 0) select("voice", first, Math.max(first, last));
+    show();
   }
 
   // --- actions ----------------------------------------------------------------------------------
@@ -1730,6 +1830,8 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview }) {
     dragEnd: (commit) => endDrag(commit),
     dragging: () => !!D,
     lastDrag: () => lastDrag,
-    destroy() { endDrag(false); ov.remove(); paddle.remove(); floats.remove(); word.remove(); menu.remove(); bin.remove(); for (const n of greyed) n.classList.remove("se-fill"); removeEventListener("resize", repaddle); removeEventListener("scroll", repaddle, true); document.removeEventListener("pointerdown", outside, true); for (const n of painted) n.classList.remove("se-sel"); for (const n of heated) n.classList.remove("se-hot"); band.remove(); root.remove(); },
+    record: () => record(),
+    recording: () => !!E.rec,
+    destroy() { recStop(false); endDrag(false); ov.remove(); paddle.remove(); floats.remove(); word.remove(); menu.remove(); bin.remove(); for (const n of greyed) n.classList.remove("se-fill"); removeEventListener("resize", repaddle); removeEventListener("scroll", repaddle, true); document.removeEventListener("pointerdown", outside, true); for (const n of painted) n.classList.remove("se-sel"); for (const n of heated) n.classList.remove("se-hot"); band.remove(); root.remove(); },
   };
 }
