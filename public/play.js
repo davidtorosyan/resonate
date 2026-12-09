@@ -14,30 +14,30 @@
 //
 // A PDF only (added, not converted yet: docs/LIBRARY.md) opens straight into its PDF (📄's view, no
 // Verovio): ‹ › and the pedals turn its pages, the keyboard stays under it, ⟳ reads Convert.
-import { spaceChanged } from "./nav.js?v=203";
-import { SAMPLES, loadSong, songChoices, songRev } from "./catalog.js?v=203";
-import { prepare, buildView, VIEW_LABELS, keeps } from "./playprep.js?v=203";
-import { decorate, fullName, labelOf } from "./playnames.js?v=203";
-import { loadPiano, pianoNow, holdPiano, primeHold, playPiano, keepAlive, pianoBus } from "./piano.js?v=203";
-import { parseMusicXml, DEFAULT_TEMPO } from "./musicxml.js?v=203";
-import { timeline, track, onsets, nextOnset, barAt } from "./playtime.js?v=203";
-import { listPdfIds, getPdf, persistent, dbGen } from "./library.js?v=203";
-import * as lib from "./library.js?v=203"; // (getSong; getPages where this library has it)
-import { readLayout, matchMeasures, sheetPages, focusRects, musicPages } from "./pdfmap.js?v=203";
-import { mountKeyboard } from "./keyboard.js?v=203";
-import { chordMoments, romanOf } from "./chords.js?v=203";
-import { barsText, sliceMeasures, spanInfo, placeOf, textLegend } from "./scoretext.js?v=203";
-import { remote, hasAssistant, shareFocus, shareFingering } from "./assist.js?v=203";
-import { fingerText } from "./fingertext.js?v=203";
-import { fingeringFor, stats as fingStats } from "./fingering.js?v=203";
-import { sungXml } from "./unfoldxml.js?v=203";
-import { transposeXml, scoreShift, keyFor, fold, sungIds } from "./transposexml.js?v=203";
-import { transposeKey, keyName, guessMinor, noteName } from "./music.js?v=203";
-import { fitOptions, fitKey as fitKeyOf } from "./fit.js?v=203";
-import { activeProfile } from "./profiles.js?v=203";
-import { buildScore, readSource } from "./composer.js?v=203";
-import { mountEditor } from "./scoreedit.js?v=203";
-import { corrReport, setCorrHidden, setCorrSkip, undoCorr, corrItems, applyItems } from "./corrections.js?v=203";
+import { spaceChanged } from "./nav.js?v=204";
+import { SAMPLES, loadSong, songChoices, songRev } from "./catalog.js?v=204";
+import { prepare, buildView, VIEW_LABELS, keeps } from "./playprep.js?v=204";
+import { decorate, fullName, labelOf } from "./playnames.js?v=204";
+import { loadPiano, pianoNow, holdPiano, primeHold, playPiano, keepAlive, pianoBus } from "./piano.js?v=204";
+import { parseMusicXml, DEFAULT_TEMPO } from "./musicxml.js?v=204";
+import { timeline, track, onsets, nextOnset, barAt } from "./playtime.js?v=204";
+import { listPdfIds, getPdf, persistent, dbGen } from "./library.js?v=204";
+import * as lib from "./library.js?v=204"; // (getSong; getPages where this library has it)
+import { readLayout, matchMeasures, sheetPages, focusRects, musicPages } from "./pdfmap.js?v=204";
+import { mountKeyboard } from "./keyboard.js?v=204";
+import { chordMoments, romanOf } from "./chords.js?v=204";
+import { barsText, sliceMeasures, spanInfo, placeOf, textLegend } from "./scoretext.js?v=204";
+import { remote, hasAssistant, shareFocus, shareFingering } from "./assist.js?v=204";
+import { fingerText } from "./fingertext.js?v=204";
+import { fingeringFor, stats as fingStats } from "./fingering.js?v=204";
+import { sungXml } from "./unfoldxml.js?v=204";
+import { transposeXml, scoreShift, keyFor, fold, sungIds } from "./transposexml.js?v=204";
+import { transposeKey, keyName, guessMinor, noteName } from "./music.js?v=204";
+import { fitOptions, fitKey as fitKeyOf } from "./fit.js?v=204";
+import { activeProfile } from "./profiles.js?v=204";
+import { buildScore, readSource } from "./composer.js?v=204";
+import { mountEditor } from "./scoreedit.js?v=204";
+import { corrReport, setCorrHidden, setCorrSkip, undoCorr, corrItems, applyItems } from "./corrections.js?v=204";
 
 const $ = (id) => document.getElementById(id);
 const stage = $("stage"), msgEl = $("msg"), pgEl = $("pg");
@@ -1109,23 +1109,78 @@ function stepBar(d) {
   if (i < 0) return false;
   const j = i + d;
   if (j < 0 || j >= list.length) return false;
-  // (the slide, v203: a bar shown before and after — the new first bar going forward, the old one
-  // going back — starts where it was and glides to where it is now)
-  const anchor = list[d > 0 ? j : i], barRect = () => stage.querySelector(`.page g[id="m${anchor}"]`)?.getBoundingClientRect();
-  const was = barRect();
+  // (the slide, v204: every bar glides from where it was to where it is now — FLIP on each
+  // g.measure; a bar changing line slides out of its old line and in on its new one, the bar that
+  // leaves the page slides off a ghost of the old drawing)
+  const before = barMotion();
   const ok = startAt(list[j]);
-  if (ok) {
-    flashBar(list[j]); activity("turn");
-    const now = was && barRect();
-    if (now && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      const dx = was.left - now.left, dy = was.top - now.top;
-      if (Math.abs(dx) > 2 || Math.abs(dy) > 2) for (const pg of stage.querySelectorAll(".page")) {
-        pg.animate([{ transform: `translate(${Math.max(-400, Math.min(400, dx))}px, ${Math.max(-300, Math.min(300, dy))}px)` }, { transform: "none" }], { duration: 260, easing: "cubic-bezier(.2,.7,.3,1)" });
-      }
-    }
-  }
+  if (ok) { flashBar(list[j]); activity("turn"); before?.(d); }
   return ok;
 }
+const MOVE_MS = 340;
+function barMotion() {
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return null;
+  const sr = stage.getBoundingClientRect();
+  const old = new Map();
+  for (const g of stage.querySelectorAll(".page g.measure[id]")) { const r = g.getBoundingClientRect(); if (r.width) old.set(g.id, r); }
+  if (!old.size) return null;
+  // a ghost of the drawing as it was (only its bars that leave are shown, after)
+  const ghost = document.createElement("div");
+  ghost.className = "bar-ghost";
+  ghost.style.cssText = `position:absolute;left:0;top:0;width:${sr.width}px;height:${sr.height}px;overflow:hidden;pointer-events:none;z-index:2`;
+  for (const pg of stage.querySelectorAll(".page")) {
+    const r = pg.getBoundingClientRect(), c = pg.cloneNode(true);
+    for (const x of c.querySelectorAll("svg.rhy, svg.shade, .mtab, .sel, .corrtag")) x.remove();
+    c.className = "bar-ghost-page"; // (not a .page: none of its paper, nothing that hunts .page)
+    c.style.cssText = `position:absolute;left:${r.left - sr.left}px;top:${r.top - sr.top}px;width:${r.width}px;height:${r.height}px;margin:0;visibility:hidden`;
+    ghost.append(c);
+  }
+  return (d) => {
+    const now = new Map();
+    for (const g of stage.querySelectorAll(".page g.measure[id]")) { const r = g.getBoundingClientRect(); if (r.width) now.set(g.id, [g, r]); }
+    const ease = "cubic-bezier(.3,.7,.3,1)", W = sr.width;
+    S.barMove = { moved: 0, line: 0, fresh: 0, gone: 0 };
+    for (const [id, [g, r]] of now) {
+      g.style.transformBox = "fill-box"; g.style.transformOrigin = "0 0";
+      // (a transform on an SVG element is in its own user units, not the screen's pixels)
+      const m = g.getScreenCTM(), ux = m?.a || 1, uy = m?.d || 1;
+      const o = old.get(id);
+      if (!o) { // new on the page: in from the side it comes from
+        S.barMove.fresh++;
+        g.animate([{ transform: `translateX(${(d > 0 ? 60 : -60) / ux}px)`, opacity: 0 }, { transform: "none", opacity: 1 }], { duration: MOVE_MS, easing: ease });
+        continue;
+      }
+      const dx = o.left - r.left, dy = o.top - r.top, sx = o.width / r.width;
+      const T = (x, y) => `translate(${x / ux}px, ${y / uy}px)`;
+      if (Math.abs(dy) < r.height * 0.5) { // (the same line, though it may sit a little higher or lower)
+        if (Math.abs(dx) < 1 && Math.abs(sx - 1) < 0.01) continue;
+        S.barMove.moved++;
+        g.animate([{ transform: `${T(dx, dy)} scaleX(${sx})` }, { transform: "none" }], { duration: MOVE_MS, easing: ease });
+      } else {
+        // another line: out of the old one (going up: off its left; down: off its right), in on the new
+        const out = dy > 0 ? -(o.right - sr.left) : W - (o.left - sr.left);
+        const inn = dy > 0 ? W - (r.left - sr.left) : -(r.right - sr.left);
+        S.barMove.line++;
+        g.animate([
+          { transform: `${T(dx, dy)} scaleX(${sx})`, opacity: 1 },
+          { transform: `${T(dx + out, dy)} scaleX(${sx})`, opacity: 0, offset: 0.5 },
+          { transform: T(inn, 0), opacity: 0, offset: 0.5 },
+          { transform: "none", opacity: 1 },
+        ], { duration: MOVE_MS * 1.4, easing: "ease-in-out" });
+      }
+    }
+    // bars that left: off the side they go
+    const gone = [...old.keys()].filter((id) => !now.has(id));
+    S.barMove.gone = gone.length;
+    if (gone.length) {
+      for (const id of gone) { const g = ghost.querySelector(`g.measure[id="${id}"]`); if (g) g.style.visibility = "visible"; }
+      stage.append(ghost);
+      ghost.animate([{ transform: "none", opacity: 1 }, { transform: `translateX(${d > 0 ? -W * 0.5 : W * 0.5}px)`, opacity: 0 }], { duration: MOVE_MS, easing: "ease-in" }).finished.then(() => ghost.remove(), () => ghost.remove());
+    }
+    for (const x of stage.querySelectorAll(".page > svg.rhy, .page > svg.shade, .page .mtab, .page g.chn")) x.animate([{ opacity: 0 }, { opacity: 0 }, { opacity: 1 }], { duration: MOVE_MS * 1.4 });
+  };
+}
+
 // The bar the page now starts at, for a moment in place of the page number.
 let barFlash = 0;
 function flashBar(mi) {
@@ -1762,14 +1817,14 @@ const UNLINK_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" s
 function popOpen(btn) {
   if (popFor === btn) return popClose();
   popFor = btn;
-  for (const b of [keyBtn, viewBtn]) b.setAttribute("aria-expanded", String(b === btn));
+  for (const b of [keyBtn, viewBtn, pgEl]) b.setAttribute("aria-expanded", String(b === btn));
   popEl.hidden = false;
   renderPop();
 }
 function popClose() {
   if (!popFor) return;
   popFor = null;
-  for (const b of [keyBtn, viewBtn]) b.setAttribute("aria-expanded", "false");
+  for (const b of [keyBtn, viewBtn, pgEl]) b.setAttribute("aria-expanded", "false");
   popEl.hidden = true;
   popEl.replaceChildren();
 }
@@ -1856,7 +1911,11 @@ const tile = (act, icon, cap, { on = null, dis = false, level = null, tip = cap 
 function renderPop() {
   if (!popFor || !S.P) { if (popFor && !S.P) popClose(); return; }
   let h = "";
-  if (popFor === keyBtn) {
+  if (popFor === pgEl) {
+    const list = S.v?.measures || [], cur = numberOf(firstMeasureShown() ?? S.at ?? list[0]);
+    h += `<form class="bp-go"><input type="text" inputmode="numeric" enterkeyhint="go" aria-label="Bar number" placeholder="Bar" value="${esc(String(cur))}"><button type="submit">Go</button></form>`;
+    if (list.length) h += `<div class="bp-go-r">Bars ${esc(numberOf(list[0]))}–${esc(numberOf(list[list.length - 1]))}</div>`;
+  } else if (popFor === keyBtn) {
     const linked = S.st.keyLink !== false, cur = singKeys()[S.song] ?? 0, p = S.shift || 0;
     const notes = singNotes(), prof = activeProfile();
     h += `<div class="bp-h">Singing</div><div class="bp-k"><button type="button" data-a="ks:-1" aria-label="Singing down a semitone">−</button>${selHtml("ksel", singOptions(notes, prof, cur), cur)}<button type="button" data-a="ks:1" aria-label="Singing up a semitone">+</button></div>`;
@@ -1896,6 +1955,37 @@ function renderPop() {
   placePop();
 }
 for (const b of [keyBtn, viewBtn]) b.addEventListener("click", () => popOpen(b));
+// Go to a bar (v204): the page number opens a field; the page then starts at that bar, its bars
+// gliding there when it's near.
+pgEl.addEventListener("click", () => {
+  if (pdf.on || !S.ready) return;
+  popOpen(pgEl);
+  const i = popEl.querySelector(".bp-go input");
+  if (i) { i.focus(); i.select(); }
+});
+popEl.addEventListener("submit", (e) => {
+  e.preventDefault();
+  const v = popEl.querySelector(".bp-go input")?.value.trim();
+  if (v && goToBar(v)) popClose();
+  else popEl.querySelector(".bp-go input")?.animate([{ transform: "translateX(-4px)" }, { transform: "translateX(4px)" }, { transform: "none" }], { duration: 200 });
+});
+function goToBar(v) {
+  if (!S.ready || !S.v) return false;
+  const list = S.v.measures || [];
+  let j = list.findIndex((mi) => String(numberOf(mi)) === v);
+  if (j < 0) {
+    const n = parseInt(v, 10);
+    if (!Number.isFinite(n)) return false;
+    let best = Infinity;
+    list.forEach((mi, k) => { const d = Math.abs((parseInt(numberOf(mi), 10) || 0) - n); if (d < best) { best = d; j = k; } });
+    if (j < 0) return false;
+  }
+  const i = list.indexOf(firstMeasureShown() ?? S.at);
+  const before = i >= 0 && Math.abs(j - i) <= 12 ? barMotion() : null;
+  const ok = startAt(list[j]);
+  if (ok) { flashBar(list[j]); activity("turn"); before?.(j > i ? 1 : -1); }
+  return true;
+}
 popEl.addEventListener("change", (e) => {
   const t = e.target;
   if (t.dataset?.a === "ksel") { const v = t.value; writeSingKey(S.song, /^-?\d+$/.test(v) ? Number(v) : v); rekey(); }
@@ -1930,7 +2020,7 @@ popEl.addEventListener("click", (e) => {
   renderPop();
 });
 document.addEventListener("pointerdown", (e) => {
-  if (!popFor || popEl.contains(e.target) || e.target.closest?.(".pop-btn")) return;
+  if (!popFor || popEl.contains(e.target) || e.target.closest?.(".pop-btn, #pg")) return;
   popClose();
 }, true);
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && popFor) { e.preventDefault(); e.stopPropagation(); const b = popFor; popClose(); b.focus(); } }, true);
@@ -4808,7 +4898,7 @@ async function pdfCheck(id, source) {
 }
 // A song's PDF from the cloud (sync.js fetchPdf: signed in, synced) → true when it's here now.
 async function cloudPdf(id) {
-  try { return await (await import("./sync.js?v=203")).fetchPdf(id); } catch (err) { console.warn("pdf from the cloud", err); return false; }
+  try { return await (await import("./sync.js?v=204")).fetchPdf(id); } catch (err) { console.warn("pdf from the cloud", err); return false; }
 }
 
 // (back from the PDF: the sheet is laid out again at once if the stage changed meanwhile — a rotation)
@@ -5425,7 +5515,7 @@ async function songMap(doc) {
     const kept = S.st.pdfMusic;
     if (kept && kept.n === n && Array.isArray(kept.music) && kept.music.length >= last) music = kept.music;
     else {
-      const { findStaves } = await import("./omr/pdfprep.js?v=203");
+      const { findStaves } = await import("./omr/pdfprep.js?v=204");
       const t0 = performance.now();
       music = await musicPages(doc, findStaves, { need: last });
       S.t.pdfMusic = ms(t0);
@@ -6548,7 +6638,7 @@ window.resonateDebug = () => {
   let rendered = 0;
   for (const n of S.counted.values()) rendered += n;
   return {
-    play: {
+    play: { barMove: S.barMove,
       ready: S.ready, failed: S.failed, pdfOnly: S.pdfOnly, onScreen: shownNow(), song: S.song, title: S.title, rev: S.rev, view: S.view,
       views: S.P ? Object.keys(S.P.views) : [], parts: S.P?.parts ?? [],
       keep: plan ? { ...plan, ids: S.v?.ids ?? [] } : null,
