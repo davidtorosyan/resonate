@@ -7,11 +7,11 @@
 //
 // Note ids ("n<i>", document order over the whole score) are set once on the parsed score, so
 // every view shares them and the facts map (built from the whole score) serves them all.
-import { pickMelody } from "./musicxml.js?v=202";
+import { pickMelody } from "./musicxml.js?v=203";
 
 const STEP_PC = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
 const PIANO = /piano|pno|keyboard|klavier|clavier|organ/i;
-export const VIEW_LABELS = { score: "Full score", both: "Both hands", rh: "Right hand", lh: "Left hand", melody: "Melody" };
+export const VIEW_LABELS = { score: "Full score", vr: "Voice + right hand", vl: "Voice + left hand", both: "Both hands", rh: "Right hand", lh: "Left hand", melody: "Melody" };
 
 const kids = (el, name) => { const out = []; for (const c of el.children) if (c.nodeName === name) out.push(c); return out; };
 const kid = (el, name) => { for (const c of el.children) if (c.nodeName === name) return c; return null; };
@@ -118,7 +118,8 @@ export function planViews(doc, parts = partsOf(doc)) {
         views.melody = melody;
         const ids = parts.map((p) => p.id);
         const out = { score: view("score", { kind: "score", parts: ids, brace: false, braced: null, lyrics: true, staves: parts.reduce((s, p) => s + p.staves, 0), sung: [voice.id], condense: false, words: { part: voice.id, staff: null, also: [], tune: { staff: 1, voice: "1" } } }), ...views };
-        for (const v of Object.values(out)) v.low = v.parts.includes(pno.id) && v.staff !== 1 ? [pno.id + "|2"] : [];
+        for (const [key, st] of [["vr", 1], ["vl", 2]]) out[key] = { ...out.score, key, label: VIEW_LABELS[key], only: { [pno.id]: st }, staves: out.score.staves - 1 };
+        for (const v of Object.values(out)) v.low = v.parts.includes(pno.id) && v.staff !== 1 && v.only?.[pno.id] !== 1 ? [pno.id + "|2"] : [];
         return out;
       }
       views.both = { ...melody, key: "both", label: VIEW_LABELS.both, kind: "parts" };
@@ -192,6 +193,14 @@ export function planViews(doc, parts = partsOf(doc)) {
       });
     }
   }
+  // The voice with one hand (v203): the full score with one of the piano's staves (`only`: part →
+  // the staff kept) — offered where the tune has its own part and the piano two staves.
+  if (score && piano && piano.staves === 2 && mp.id !== piano.id && score.parts.includes(piano.id)) {
+    for (const [key, st] of [["vr", 1], ["vl", 2]]) {
+      const staves = score.staves - 1;
+      views[key] = { ...score, key, label: VIEW_LABELS[key], only: { [piano.id]: st }, staves, ...(score.common ? { common: score.common - 1 } : {}), condense: staves >= 3 || !!score.sparse };
+    }
+  }
   const out = score ? { score, ...views } : views;
   // Staves read from the bottom (the Some floor names a bar's bass note there): the piano's left
   // hand, a hymn's bass part, any other bass-clef staff but a singer's (the tune, a baritone's
@@ -210,7 +219,7 @@ export function planViews(doc, parts = partsOf(doc)) {
 
 // Does the plan keep this note (part id, staff number, voice string)?
 export const keeps = (plan, part, staff, voice) =>
-  plan.parts.includes(part) && (plan.staff == null || plan.staff === staff) && (plan.voice == null || plan.voice === voice);
+  plan.parts.includes(part) && (plan.staff == null || plan.staff === staff) && (plan.voice == null || plan.voice === voice) && (plan.only?.[part] == null || plan.only[part] === staff);
 
 function sameNotes(doc, a, b) {
   let ca = 0, cb = 0;
@@ -485,10 +494,12 @@ export function buildView(doc, plan) {
       if (mine) firstStanzaOnly(part);
     } else firstStanzaOnly(part);
   }
-  if (plan.staff != null || plan.voice != null) for (const part of parts) {
+  for (const part of parts) {
+    const only = plan.only?.[part.getAttribute("id")];
+    if (plan.staff == null && plan.voice == null && only == null) continue;
     // (one staff / voice of music written across both: slurs and beams whose other end goes)
     const pairs = slurPairs(part), beams = beamGroups(part);
-    filterPart(d, part, plan.staff, plan.voice, plan.lyrics);
+    filterPart(d, part, only ?? plan.staff, only != null ? null : plan.voice, plan.lyrics);
     const drop = (sl) => { const no = sl.parentElement; sl.remove(); if (no && !no.children.length) no.remove(); };
     for (const [sl, partner] of pairs) if (sl.isConnected && !partner.isConnected) drop(sl);
     for (const sl of [...part.querySelectorAll("notations > slur")]) if (!pairs.has(sl)) drop(sl);
