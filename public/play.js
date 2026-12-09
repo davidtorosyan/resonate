@@ -14,30 +14,30 @@
 //
 // A PDF only (added, not converted yet: docs/LIBRARY.md) opens straight into its PDF (📄's view, no
 // Verovio): ‹ › and the pedals turn its pages, the keyboard stays under it, ⟳ reads Convert.
-import { spaceChanged } from "./nav.js?v=202";
-import { SAMPLES, loadSong, songChoices, songRev } from "./catalog.js?v=202";
-import { prepare, buildView, VIEW_LABELS, keeps } from "./playprep.js?v=202";
-import { decorate, fullName, labelOf } from "./playnames.js?v=202";
-import { loadPiano, pianoNow, holdPiano, primeHold, playPiano, keepAlive, pianoBus } from "./piano.js?v=202";
-import { parseMusicXml, DEFAULT_TEMPO } from "./musicxml.js?v=202";
-import { timeline, track, onsets, nextOnset, barAt } from "./playtime.js?v=202";
-import { listPdfIds, getPdf, persistent, dbGen } from "./library.js?v=202";
-import * as lib from "./library.js?v=202"; // (getSong; getPages where this library has it)
-import { readLayout, matchMeasures, sheetPages, focusRects, musicPages } from "./pdfmap.js?v=202";
-import { mountKeyboard } from "./keyboard.js?v=202";
-import { chordMoments, romanOf } from "./chords.js?v=202";
-import { barsText, sliceMeasures, spanInfo, placeOf, textLegend } from "./scoretext.js?v=202";
-import { remote, hasAssistant, shareFocus, shareFingering } from "./assist.js?v=202";
-import { fingerText } from "./fingertext.js?v=202";
-import { fingeringFor, stats as fingStats } from "./fingering.js?v=202";
-import { sungXml } from "./unfoldxml.js?v=202";
-import { transposeXml, scoreShift, keyFor, fold, sungIds } from "./transposexml.js?v=202";
-import { transposeKey, keyName, guessMinor, noteName } from "./music.js?v=202";
-import { fitOptions, fitKey as fitKeyOf } from "./fit.js?v=202";
-import { activeProfile } from "./profiles.js?v=202";
-import { buildScore, readSource } from "./composer.js?v=202";
-import { mountEditor } from "./scoreedit.js?v=202";
-import { corrReport, setCorrHidden, setCorrSkip, undoCorr, corrItems, applyItems } from "./corrections.js?v=202";
+import { spaceChanged } from "./nav.js?v=203";
+import { SAMPLES, loadSong, songChoices, songRev } from "./catalog.js?v=203";
+import { prepare, buildView, VIEW_LABELS, keeps } from "./playprep.js?v=203";
+import { decorate, fullName, labelOf } from "./playnames.js?v=203";
+import { loadPiano, pianoNow, holdPiano, primeHold, playPiano, keepAlive, pianoBus } from "./piano.js?v=203";
+import { parseMusicXml, DEFAULT_TEMPO } from "./musicxml.js?v=203";
+import { timeline, track, onsets, nextOnset, barAt } from "./playtime.js?v=203";
+import { listPdfIds, getPdf, persistent, dbGen } from "./library.js?v=203";
+import * as lib from "./library.js?v=203"; // (getSong; getPages where this library has it)
+import { readLayout, matchMeasures, sheetPages, focusRects, musicPages } from "./pdfmap.js?v=203";
+import { mountKeyboard } from "./keyboard.js?v=203";
+import { chordMoments, romanOf } from "./chords.js?v=203";
+import { barsText, sliceMeasures, spanInfo, placeOf, textLegend } from "./scoretext.js?v=203";
+import { remote, hasAssistant, shareFocus, shareFingering } from "./assist.js?v=203";
+import { fingerText } from "./fingertext.js?v=203";
+import { fingeringFor, stats as fingStats } from "./fingering.js?v=203";
+import { sungXml } from "./unfoldxml.js?v=203";
+import { transposeXml, scoreShift, keyFor, fold, sungIds } from "./transposexml.js?v=203";
+import { transposeKey, keyName, guessMinor, noteName } from "./music.js?v=203";
+import { fitOptions, fitKey as fitKeyOf } from "./fit.js?v=203";
+import { activeProfile } from "./profiles.js?v=203";
+import { buildScore, readSource } from "./composer.js?v=203";
+import { mountEditor } from "./scoreedit.js?v=203";
+import { corrReport, setCorrHidden, setCorrSkip, undoCorr, corrItems, applyItems } from "./corrections.js?v=203";
 
 const $ = (id) => document.getElementById(id);
 const stage = $("stage"), msgEl = $("msg"), pgEl = $("pg");
@@ -57,6 +57,7 @@ const K = {
                                 // doesn't change the score, nor the other way round — this device's
   names: "resonate.play.names", // the level a song opened for the first time starts at — this device's
   keys: "resonate.play.keys",   // the keyboard under the music (🎹): "on" | "off" (none: on a tablet or a desktop, off on a phone) — this device's
+  bars: "resonate.play.bars", // bar numbers over every bar (v203): "off" hides them (none: on) — this device's
   rhythm: "resonate.play.rhythm", // the beat grid (v179): "beats" | "lengths" (none: off) — this device's
   chords: "resonate.play.chords", // chord names under the piano: "on" | "roman" (names + numerals, v195) | "off" (none: on) — this device's
   gen: "resonate.play.gen",     // the songs' database generation seen at the last visit — this device's
@@ -150,7 +151,7 @@ function device() {
 }
 // The size pref of a view: the full score has its own. → { key, step (− / +: steps from the
 // default, 0 = the default) }
-const sizeKind = (view) => (view === "score" ? "score" : "piano");
+const sizeKind = (view) => (view === "score" || view === "vr" || view === "vl" ? "score" : "piano");
 function savedSize(kind) {
   const key = kind === "score" ? K.zoomScore : K.zoom, v = recall(key);
   return { key, step: /^[+-][1-8]$/.test(v || "") ? Number(v) : 0 };
@@ -199,6 +200,7 @@ const S = {
   showGen: 0,       // bumped by every drawing of the shown pages
   hear: null,       // { P, view, groups }: what ▶ can play in the view, a chip each (hearGroups)
   rhythm: ["beats", "lengths"].includes(recall(K.rhythm)) ? recall(K.rhythm) : "off", // the beat grid (v179)
+  barNums: recall(K.bars) !== "off", // (v203) a number over every bar
   chords: recall(K.chords) !== "off", // chord names under the piano (the 𝄢 chord button)
   roman: recall(K.chords) === "roman", // (v195) and each chord's number in the key under its name
   cm: null,         // { P, view, list }: the view's chord moments (chordMoments) — built once a view
@@ -275,7 +277,7 @@ function engine() {
     const mod = await createVerovioModule();
     const t = new VerovioToolkit(mod);
     vrvMake = () => new VerovioToolkit(mod); // (a second toolkit on the same module: the compare's)
-    t.setOptions(VRV);
+    t.setOptions({ ...VRV, mnumInterval: S.barNums ? 1 : 0 });
     S.t.engine = ms(t0);
     tk = t;
     return t;
@@ -1107,8 +1109,21 @@ function stepBar(d) {
   if (i < 0) return false;
   const j = i + d;
   if (j < 0 || j >= list.length) return false;
+  // (the slide, v203: a bar shown before and after — the new first bar going forward, the old one
+  // going back — starts where it was and glides to where it is now)
+  const anchor = list[d > 0 ? j : i], barRect = () => stage.querySelector(`.page g[id="m${anchor}"]`)?.getBoundingClientRect();
+  const was = barRect();
   const ok = startAt(list[j]);
-  if (ok) { flashBar(list[j]); activity("turn"); }
+  if (ok) {
+    flashBar(list[j]); activity("turn");
+    const now = was && barRect();
+    if (now && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      const dx = was.left - now.left, dy = was.top - now.top;
+      if (Math.abs(dx) > 2 || Math.abs(dy) > 2) for (const pg of stage.querySelectorAll(".page")) {
+        pg.animate([{ transform: `translate(${Math.max(-400, Math.min(400, dx))}px, ${Math.max(-300, Math.min(300, dy))}px)` }, { transform: "none" }], { duration: 260, easing: "cubic-bezier(.2,.7,.3,1)" });
+      }
+    }
+  }
   return ok;
 }
 // The bar the page now starts at, for a moment in place of the page number.
@@ -1185,6 +1200,7 @@ function show() {
   S.t.badges = ms(t1);
   drawChords();
   drawRhythm();
+  drawShade();
   S.showGen++;
   PB.lit = new Map(); // (new elements: what sounds is lit again on the next frame)
   PB.litKey = "";
@@ -1292,7 +1308,7 @@ function chordHands() {
   if (plan.kind === "score") {
     const sung = new Set(plan.sung || []);
     const parts = both.parts.filter((p) => !sung.has(p) || both.kind === "hymn" || both.kind === "piano");
-    return (e) => parts.includes(e.part);
+    return (e) => parts.includes(e.part) && (plan.only?.[e.part] == null || plan.only[e.part] === e.staff);
   }
   return (e) => keeps(plan, e.part, e.staff, e.voice);
 }
@@ -1518,6 +1534,41 @@ chordsBtn.addEventListener("click", () => {
 // falls: between the bar's onsets as drawn (each onset at its heads' left edge), its barline the
 // bar's end — so the lines run through the notes that start on them, however Verovio spaced the bar.
 const RHY = ["off", "beats", "lengths"];
+// Every other line of music on a light grey (v203; the owner: a melody's three lines read like one
+// line of voice + both hands) — from halfway to the line above to halfway to the line below,
+// multiplied: the ink stays black.
+function drawShade() {
+  for (const s of stage.querySelectorAll(".page > svg.shade")) s.remove();
+  if (!S.ready || !S.P || pdf.on) return;
+  const NS = "http://www.w3.org/2000/svg", sp = S.sp || 10;
+  for (const pg of stage.querySelectorAll(".page")) {
+    const pr = pg.getBoundingClientRect();
+    if (!pr.width) continue;
+    const geo = [...pageGeo(pg)].sort((a, b) => a.top - b.top);
+    if (geo.length < 2 && !pg.querySelector("g.system")) continue;
+    const svg = document.createElementNS(NS, "svg");
+    svg.setAttribute("class", "shade");
+    svg.setAttribute("width", pr.width);
+    svg.setAttribute("height", pr.height);
+    svg.setAttribute("aria-hidden", "true");
+    geo.forEach((G, i) => {
+      if (i % 2 === 0) return;
+      const up = i > 0 ? (geo[i - 1].bottom + G.top) / 2 : G.top - 3 * sp;
+      const dn = i < geo.length - 1 ? (G.bottom + geo[i + 1].top) / 2 : Math.min(pr.height, G.bottom + 4 * sp);
+      const n = document.createElementNS(NS, "rect");
+      for (const [k, v] of Object.entries({ x: 0, y: up, width: pr.width, height: Math.max(0, dn - up) })) n.setAttribute(k, v);
+      svg.append(n);
+    });
+    pg.prepend(svg);
+  }
+}
+function setBarNums(on) {
+  S.barNums = on;
+  keep(K.bars, on ? null : "off");
+  if (!tk) return;
+  tk.setOptions({ mnumInterval: on ? 1 : 0 });
+  relayout();
+}
 // (takerhythm.js's feltBeat, here so Play doesn't load rhythm.js and practice.js for one line)
 const feltBeat = ([b, t]) => (b > 3 && b % 3 === 0 && t >= 8 ? { q: 12 / t, n: b / 3 } : { q: 4 / t, n: b });
 const RHY_LABEL = { off: "Beats: off", beats: "Beats", lengths: "Beats and note lengths" };
@@ -1781,12 +1832,12 @@ function rangeLine(notes, prof, cur) {
 const selHtml = (act, groups, cur) => `<select data-a="${act}" aria-label="${act === "ksel" ? "Singing key" : "Score key"}">${groups.map((g) => (g.label ? `<optgroup label="${esc(g.label)}">` : "") + g.items.map(([t, v]) => `<option value="${esc(v)}"${v === String(cur) ? " selected" : ""}>${esc(t)}</option>`).join("") + (g.label ? "</optgroup>" : "")).join("")}</select>`;
 // The parts shown, as toggles: Voice, Right hand, Left hand — each combination a view
 // (voice with one hand alone isn't a view yet: that toggle is off while it would make one)
-const PART_SET = { score: "vrl", both: "rl", rh: "r", lh: "l", melody: "v" };
+const PART_SET = { score: "vrl", vr: "vr", vl: "vl", both: "rl", rh: "r", lh: "l", melody: "v" };
 function viewFor(set) {
   const v = set.includes("v"), r = set.includes("r"), l = set.includes("l"), V = S.P.views;
   if (v && r && l) return V.score ? "score" : null;
   if (v && !r && !l) return V.melody ? "melody" : null;
-  if (v) return null;
+  if (v) return r ? (V.vr ? "vr" : null) : V.vl ? "vl" : null;
   if (r && l) return V.both ? "both" : null;
   return r ? (V.rh ? "rh" : null) : l ? (V.lh ? "lh" : null) : null;
 }
@@ -1830,6 +1881,7 @@ function renderPop() {
     h += '<div class="bp-tiles">';
     h += tile("names", `<b class="abc">${S.names === "some" ? "A·C" : "ABC"}</b>`, { all: "Names", some: "Some", off: "No names" }[S.names], { on: S.names !== "off", dis: off, tip: `Note names: ${S.names}` });
     h += tile("chords", chordsBtn.innerHTML, !S.chords ? "Chords" : S.roman ? "+ IV" : "Chords", { on: !!S.chords, level: !S.chords ? "off" : S.roman ? "roman" : "on", dis: off, tip: chordsBtn.title });
+    h += tile("bars", '<b class="abc">12</b>', S.barNums ? "Bar no." : "No bar no.", { on: S.barNums, dis: off, tip: S.barNums ? "Bar numbers: every bar" : "Bar numbers: off" });
     h += tile("rhythm", rhythmBtn.innerHTML, S.rhythm === "lengths" ? "Lengths" : "Beats", { on: S.rhythm !== "off", level: S.rhythm, dis: off, tip: rhythmBtn.title });
     if (S.sungOk) h += tile("rep", ICON.rep, S.unf ? "As sung" : "As printed", { on: !!S.unf, tip: "Repeats written out as sung" });
     const cr = corrReport(S.song);
@@ -1870,6 +1922,7 @@ popEl.addEventListener("click", (e) => {
   if (a === "names") namesBtn.click();
   else if (a === "chords") chordsBtn.click();
   else if (a === "rhythm") rhythmBtn.click();
+  else if (a === "bars") { setBarNums(!S.barNums); renderPop(); }
   else if (a === "size") resize(n);
   else if (a === "rep") return setSung(!S.unf);
   else if (a === "corr") { const cr = corrReport(S.song); setCorrHidden(S.song, !cr?.hidden); }
@@ -2878,7 +2931,8 @@ function hearGroups() {
     plan.parts.forEach((pid, i) => {
       if (voices.includes(pid)) groups.push(whole(pid, { label: vnames[voices.indexOf(pid)], hand: "voice" }));
       else if (keyboard.includes(pid)) {
-        if (both.kind === "piano") groups.push(whole(pid, { label: "Piano", hand: "piano" }));
+        if (both.kind === "piano" && plan.only?.[pid] != null) groups.push(whole(pid, plan.only[pid] === 1 ? { label: "RH", hand: "rh" } : { label: "LH", hand: "lh" }));
+        else if (both.kind === "piano") groups.push(whole(pid, { label: "Piano", hand: "piano" }));
         else groups.push(whole(pid, pid === both.parts[1] ? { label: "LH", hand: "lh" } : { label: "RH", hand: "rh" }));
       } else groups.push(whole(pid, { label: named(pid) || `Part ${i + 1}`, hand: "part" }));
     });
@@ -4754,7 +4808,7 @@ async function pdfCheck(id, source) {
 }
 // A song's PDF from the cloud (sync.js fetchPdf: signed in, synced) → true when it's here now.
 async function cloudPdf(id) {
-  try { return await (await import("./sync.js?v=202")).fetchPdf(id); } catch (err) { console.warn("pdf from the cloud", err); return false; }
+  try { return await (await import("./sync.js?v=203")).fetchPdf(id); } catch (err) { console.warn("pdf from the cloud", err); return false; }
 }
 
 // (back from the PDF: the sheet is laid out again at once if the stage changed meanwhile — a rotation)
@@ -5371,7 +5425,7 @@ async function songMap(doc) {
     const kept = S.st.pdfMusic;
     if (kept && kept.n === n && Array.isArray(kept.music) && kept.music.length >= last) music = kept.music;
     else {
-      const { findStaves } = await import("./omr/pdfprep.js?v=202");
+      const { findStaves } = await import("./omr/pdfprep.js?v=203");
       const t0 = performance.now();
       music = await musicPages(doc, findStaves, { need: last });
       S.t.pdfMusic = ms(t0);
