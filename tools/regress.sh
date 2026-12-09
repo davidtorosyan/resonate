@@ -76,6 +76,7 @@ run timingcases 60 node timingcases.mjs         # timing.js: taps → knots → 
 run tempomark 60 node tempomark.mjs             # pdfprep.js tempoMark: "= 104", "in 2", music-text fonts
 run coachcases 60 node coachcases.mjs           # coach.js: every verdict's words; no digits, %, fail, score
 run composecases 60 node composecases.mjs       # composer.js: the notes' text → bars, ties, words, MusicXML, its text kept
+run hummelodycases 30 node hummelodycases.mjs   # hummelody.js: a hum or whistle → notes on the beat (the Score's ● Record)
 run practicecases 120 node practicecases.mjs    # practice.js: phrases, verdicts, the ladder, a 500-step fuzz
 run guidedverdicts 300 node guidedverdicts.mjs  # synthetic rounds through features → grades → verdicts → words
 run earcases 900 node earcases.mjs              # Ear (E8): synthetic singers → ear.js judgeFree / judgeBeats / holds; the store, Pick words (~5 min; PLAY_SCORES: the owner's songs' lines)

@@ -1,5 +1,5 @@
 // Mic + YIN pitch detection: the tuner's (shell/tuner.js), Sing's, Record's and Voice's.
-import { activeProfile } from "./profiles.js?v=204";
+import { activeProfile } from "./profiles.js?v=205";
 
 export const MIN_RMS = 0.012;    // loudness gate (−38 dB) until this device's volume is calibrated
 export const GATE_DB = 6;        // a calibrated gate: this far above the room's noise, or under your quietest hold when that's higher
@@ -36,10 +36,10 @@ export function soundGone(ac, end) {
 // distort pitch and level). Returns the pieces the caller needs. `ac`: an AudioContext
 // to use (made earlier, in a tap, so it can run without one now) — left open by close(). `gate`: the
 // reader's loudness gate (rms; default this device's, micGate).
-export async function openMic({ ac: given = null, gate, test = null } = {}) {
+export async function openMic({ ac: given = null, gate, test = null, maxFreq = MAX_FREQ } = {}) {
   // (a test voice instead of the mic: { data: Float32Array, sampleRate } played into the same analyser — and out loud —
   // as if sung; Sing's lab, testsinger.js)
-  if (test) return openTest(given, gate, test);
+  if (test) return openTest(given, gate, test, maxFreq);
   try { if (navigator.audioSession) navigator.audioSession.type = "play-and-record"; } catch {}
   const stream = await navigator.mediaDevices.getUserMedia({
     audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
@@ -51,7 +51,7 @@ export async function openMic({ ac: given = null, gate, test = null } = {}) {
   analyser.fftSize = FFT_SIZE;
   analyser.smoothingTimeConstant = 0;
   source.connect(analyser);
-  const read = createReader(analyser, ac.sampleRate, gate);
+  const read = createReader(analyser, ac.sampleRate, gate, maxFreq);
 
   async function close() {
     stream.getTracks().forEach((t) => t.stop());
@@ -62,7 +62,7 @@ export async function openMic({ ac: given = null, gate, test = null } = {}) {
   return { stream, ac, source, analyser, read, close };
 }
 
-async function openTest(given, gate, test) {
+async function openTest(given, gate, test, maxFreq = MAX_FREQ) {
   try { if (navigator.audioSession) navigator.audioSession.type = "playback"; } catch {}
   const ac = given || new (window.AudioContext || window.webkitAudioContext)();
   if (ac.state !== "running") await Promise.race([ac.resume(), new Promise((r) => setTimeout(r, 1500))]).catch(() => {});
@@ -79,7 +79,7 @@ async function openTest(given, gate, test) {
   const ended = new Promise((r) => { source.onended = r; });
   const stop = () => { try { source.stop(); } catch {} };
   const stream = { getTracks: () => [{ stop }] };
-  const read = createReader(analyser, ac.sampleRate, gate);
+  const read = createReader(analyser, ac.sampleRate, gate, maxFreq);
   async function close() { stop(); try { source.disconnect(); } catch {} if (!given) try { await ac.close(); } catch {} }
   return { stream, ac, source, analyser, read, close, ended, test: true };
 }
@@ -87,9 +87,10 @@ async function openTest(given, gate, test) {
 // An AnalyserNode (fftSize FFT_SIZE) fed by a mic → read() the newest window:
 // { rms, db, midi | null }. A pitch needs the window and its newest TAIL_SAMPLES above read.gate
 // (rms; this device's gate unless given — Voice changes it during its calibration).
-export function createReader(analyser, sampleRate, gate = micGate()) {
+// maxFreq: the highest pitch read (MAX_FREQ: a voice; the Score's melody recorder raises it for a whistle)
+export function createReader(analyser, sampleRate, gate = micGate(), maxFreq = MAX_FREQ) {
   const floatBuf = new Float32Array(FFT_SIZE);
-  const detect = createYin(sampleRate, FFT_SIZE);
+  const detect = createYin(sampleRate, FFT_SIZE, maxFreq);
   read.gate = gate;
   return read;
   function read() {
@@ -103,7 +104,7 @@ export function createReader(analyser, sampleRate, gate = micGate()) {
     let midi = null;
     if (rms > read.gate && tailRms > read.gate) {
       const r = detect(floatBuf);
-      if (r && r.clarity > MIN_CLARITY && r.freq >= MIN_FREQ && r.freq <= MAX_FREQ) {
+      if (r && r.clarity > MIN_CLARITY && r.freq >= MIN_FREQ && r.freq <= maxFreq) {
         midi = 69 + 12 * Math.log2(r.freq / 440);
       }
     }
@@ -112,8 +113,8 @@ export function createReader(analyser, sampleRate, gate = micGate()) {
 }
 
 // YIN (de Cheveigné & Kawahara, 2002), bounded to the vocal range.
-export function createYin(sampleRate, size) {
-  const minTau = Math.max(2, Math.floor(sampleRate / MAX_FREQ));
+export function createYin(sampleRate, size, maxFreq = MAX_FREQ) {
+  const minTau = Math.max(2, Math.floor(sampleRate / maxFreq));
   const maxTau = Math.min((size >> 1) - 1, Math.floor(sampleRate / MIN_FREQ));
   const yinBuf = new Float32Array(maxTau + 1);
   return function detect(buf) {
