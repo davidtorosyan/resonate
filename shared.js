@@ -12,11 +12,11 @@
 // Each signed-in device offers its own conversions (the server keeps the best) and notes, per song,
 // what's on offer: Songs shows it on the row's ⋯ — "Use newer conversion" / "Take N fixes" — never
 // applied by itself.
-import { listSongs, getSong, putSong, replaceSong, getPdf, putPdf, addSong, addPdfSong, isMusicXml } from "./library.js?v=200";
-import { ready } from "./assist.js?v=200";
-import { supabase, savedUser } from "./auth.js?v=200";
-import { activeSpace } from "./space.js?v=200";
-import { minorOf } from "./omr/engine.js?v=200";
+import { listSongs, getSong, putSong, replaceSong, getPdf, putPdf, addSong, addPdfSong, isMusicXml } from "./library.js?v=201";
+import { ready } from "./assist.js?v=201";
+import { supabase, savedUser } from "./auth.js?v=201";
+import { activeSpace } from "./space.js?v=201";
+import { minorOf } from "./omr/engine.js?v=201";
 
 const BUCKET = "songs";
 const SHA_KEY = "resonate.pdfsha";   // device: { songId: { rev, sha (the PDF's), x (the MusicXML's) } }
@@ -64,7 +64,7 @@ export function conversionPass() {
     const c = await ready();
     if (!c) return;
     const space = activeSpace();
-    const { corrItems } = await import("./corrections.js?v=200");
+    const { corrItems } = await import("./corrections.js?v=201");
     const list = {};
     for (const s of (await listSongs()).filter((x) => x.k === "conv" && !x.sh)) {
       if (activeSpace() !== space) return;
@@ -119,7 +119,7 @@ export async function takeOffer(id) {
       ? await c.sb.from("score_corrections").upsert({ user_id: c.uid, song: id, data: { v: 1, items: corr } })
       : got.xml_sha !== h.x ? await c.sb.from("score_corrections").delete().eq("song", id) : { error: null };
     if (r.error) console.warn("shared: corrections", r.error);
-    (await import("./corrections.js?v=200")).refreshCorr();
+    (await import("./corrections.js?v=201")).refreshCorr();
     const o = readJ(OFFER_KEY, null);
     if (o?.list) { delete o.list[id]; writeJ(OFFER_KEY, o); fire("resonate:offers", { list: o.list }); }
     return true;
@@ -210,7 +210,7 @@ async function storeShared(sb, t, id, r) {
     xml = await gunzip(await f.data.arrayBuffer());
     if (!isMusicXml(xml)) xml = null;
     else if (items.length) {
-      const { applyItems } = await import("./corrections.js?v=200");
+      const { applyItems } = await import("./corrections.js?v=201");
       xml = applyItems(xml, items).xml || xml;
     }
   }
@@ -230,7 +230,7 @@ async function storeShared(sb, t, id, r) {
 }
 async function dropShared(id) {
   if (!(await getSong(id))?.shared) return false;
-  const { forgetSong } = await import("./forget.js?v=200");
+  const { forgetSong } = await import("./forget.js?v=201");
   await forgetSong(id);
   return true;
 }

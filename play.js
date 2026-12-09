@@ -14,28 +14,30 @@
 //
 // A PDF only (added, not converted yet: docs/LIBRARY.md) opens straight into its PDF (📄's view, no
 // Verovio): ‹ › and the pedals turn its pages, the keyboard stays under it, ⟳ reads Convert.
-import { spaceChanged } from "./nav.js?v=200";
-import { SAMPLES, loadSong, songChoices, songRev } from "./catalog.js?v=200";
-import { prepare, buildView, VIEW_LABELS, keeps } from "./playprep.js?v=200";
-import { decorate, fullName, labelOf } from "./playnames.js?v=200";
-import { loadPiano, pianoNow, holdPiano, primeHold, playPiano, keepAlive, pianoBus } from "./piano.js?v=200";
-import { parseMusicXml, DEFAULT_TEMPO } from "./musicxml.js?v=200";
-import { timeline, track, onsets, nextOnset, barAt } from "./playtime.js?v=200";
-import { listPdfIds, getPdf, persistent, dbGen } from "./library.js?v=200";
-import * as lib from "./library.js?v=200"; // (getSong; getPages where this library has it)
-import { readLayout, matchMeasures, sheetPages, focusRects, musicPages } from "./pdfmap.js?v=200";
-import { mountKeyboard } from "./keyboard.js?v=200";
-import { chordMoments, romanOf } from "./chords.js?v=200";
-import { barsText, sliceMeasures, spanInfo, placeOf, textLegend } from "./scoretext.js?v=200";
-import { remote, hasAssistant, shareFocus, shareFingering } from "./assist.js?v=200";
-import { fingerText } from "./fingertext.js?v=200";
-import { fingeringFor, stats as fingStats } from "./fingering.js?v=200";
-import { sungXml } from "./unfoldxml.js?v=200";
-import { transposeXml, scoreShift, keyFor, fold, sungIds } from "./transposexml.js?v=200";
-import { transposeKey, keyName, guessMinor } from "./music.js?v=200";
-import { buildScore, readSource } from "./composer.js?v=200";
-import { mountEditor } from "./scoreedit.js?v=200";
-import { corrReport, setCorrHidden, setCorrSkip, undoCorr, corrItems, applyItems } from "./corrections.js?v=200";
+import { spaceChanged } from "./nav.js?v=201";
+import { SAMPLES, loadSong, songChoices, songRev } from "./catalog.js?v=201";
+import { prepare, buildView, VIEW_LABELS, keeps } from "./playprep.js?v=201";
+import { decorate, fullName, labelOf } from "./playnames.js?v=201";
+import { loadPiano, pianoNow, holdPiano, primeHold, playPiano, keepAlive, pianoBus } from "./piano.js?v=201";
+import { parseMusicXml, DEFAULT_TEMPO } from "./musicxml.js?v=201";
+import { timeline, track, onsets, nextOnset, barAt } from "./playtime.js?v=201";
+import { listPdfIds, getPdf, persistent, dbGen } from "./library.js?v=201";
+import * as lib from "./library.js?v=201"; // (getSong; getPages where this library has it)
+import { readLayout, matchMeasures, sheetPages, focusRects, musicPages } from "./pdfmap.js?v=201";
+import { mountKeyboard } from "./keyboard.js?v=201";
+import { chordMoments, romanOf } from "./chords.js?v=201";
+import { barsText, sliceMeasures, spanInfo, placeOf, textLegend } from "./scoretext.js?v=201";
+import { remote, hasAssistant, shareFocus, shareFingering } from "./assist.js?v=201";
+import { fingerText } from "./fingertext.js?v=201";
+import { fingeringFor, stats as fingStats } from "./fingering.js?v=201";
+import { sungXml } from "./unfoldxml.js?v=201";
+import { transposeXml, scoreShift, keyFor, fold, sungIds } from "./transposexml.js?v=201";
+import { transposeKey, keyName, guessMinor, noteName } from "./music.js?v=201";
+import { fitOptions, fitKey as fitKeyOf } from "./fit.js?v=201";
+import { activeProfile } from "./profiles.js?v=201";
+import { buildScore, readSource } from "./composer.js?v=201";
+import { mountEditor } from "./scoreedit.js?v=201";
+import { corrReport, setCorrHidden, setCorrSkip, undoCorr, corrItems, applyItems } from "./corrections.js?v=201";
 
 const $ = (id) => document.getElementById(id);
 const stage = $("stage"), msgEl = $("msg"), pgEl = $("pg");
@@ -507,7 +509,6 @@ function viewMenu() {
   handsSel.replaceChildren(...opts);
   handsSel.value = S.view;
   handsSel.hidden = false;
-  partsBtn.hidden = Object.keys(views).length < 2;
   keyBtn.hidden = viewBtn.hidden = false;
   renderPop();
 }
@@ -1702,7 +1703,7 @@ biggerBtn.addEventListener("click", () => resize(1));
 // Parts (the views), Key (Sing's and the Score's, linked by default), View (how the page looks:
 // names, chords, the beat grid, size, repeats, corrections, the PDF). One panel open at a time,
 // under its button (a bottom sheet on a narrow screen); a tap outside or Escape closes it.
-const partsBtn = $("partsbtn"), keyBtn = $("keybtn"), viewBtn = $("viewbtn"), popEl = $("barpop");
+const keyBtn = $("keybtn"), viewBtn = $("viewbtn"), popEl = $("barpop");
 var popFor = null; // (var: sizeButtons may ask before this line runs)
 const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const LINK_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3.2-3.2a4.5 4.5 0 0 0-6.4-6.4L12 5.6"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3.2 3.2a4.5 4.5 0 0 0 6.4 6.4L12 18.4"/></svg>';
@@ -1710,74 +1711,169 @@ const UNLINK_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" s
 function popOpen(btn) {
   if (popFor === btn) return popClose();
   popFor = btn;
-  for (const b of [partsBtn, keyBtn, viewBtn]) b.setAttribute("aria-expanded", String(b === btn));
+  for (const b of [keyBtn, viewBtn]) b.setAttribute("aria-expanded", String(b === btn));
   popEl.hidden = false;
   renderPop();
 }
 function popClose() {
   if (!popFor) return;
   popFor = null;
-  for (const b of [partsBtn, keyBtn, viewBtn]) b.setAttribute("aria-expanded", "false");
+  for (const b of [keyBtn, viewBtn]) b.setAttribute("aria-expanded", "false");
   popEl.hidden = true;
   popEl.replaceChildren();
 }
+// (v201: always just under the bar, near the top — the owner: no bottom sheets)
 function placePop() {
   if (!popFor) return;
-  const sheet = innerWidth < 560;
-  popEl.toggleAttribute("data-sheet", sheet);
-  if (sheet) { popEl.style.left = popEl.style.top = ""; return; }
-  const r = popFor.getBoundingClientRect(), w = popEl.offsetWidth;
+  const r = popFor.getBoundingClientRect(), narrow = innerWidth < 560;
   popEl.style.top = `${Math.round(r.bottom + 6)}px`;
+  if (narrow) { popEl.style.left = "8px"; popEl.style.right = "8px"; popEl.style.width = "auto"; return; }
+  popEl.style.right = popEl.style.width = "";
+  const w = popEl.offsetWidth;
   popEl.style.left = `${Math.round(Math.max(8, Math.min(innerWidth - w - 8, r.left + r.width / 2 - w / 2)))}px`;
 }
-const segRow = (label, act, opts, cur, dis = false) =>
-  `<div class="bp-r"><span class="bp-l">${label}</span><span class="bp-s">${opts.map(([v, t, tip]) => `<button type="button" data-a="${act}:${v}" aria-pressed="${v === cur}"${dis ? " disabled" : ""}${tip ? ` aria-label="${esc(tip)}" title="${esc(tip)}"` : ""}>${t}</button>`).join("")}</span></div>`;
+// The song's melody as Sing reads it, as written (for the singer's range and the key's fit)
+function singNotes() {
+  if (S.singNotes?.song === S.song) return S.singNotes.notes;
+  let notes = [];
+  try { notes = parseMusicXml(S.unf ? S.unf.xml : S.written).notes.filter((n) => n.midi != null); } catch {}
+  S.singNotes = { song: S.song, notes };
+  return notes;
+}
+const signed = (t) => (t ? `${t > 0 ? "+" : "−"}${Math.abs(t)}` : "");
+const tLabel = (t) => `${t ? signed(t) + " " : ""}${keyLabel(fold(t))}${t && t % 12 === 0 ? " · same key" : ""}`;
+const pctOut = (f) => `${Math.round(f * 100) || "<1"}% out`;
+// The singing key's menu, as Sing's: with a voice range, the keys that fit it first.
+function singOptions(notes, prof, cur) {
+  const groups = [], listed = new Set();
+  const add = (g, text, v) => { if (listed.has(v)) return; listed.add(v); g.items.push([text, v]); };
+  const group = (label) => { const g = { label, items: [] }; groups.push(g); return g; };
+  const opts = prof?.range && notes.length ? fitOptions(notes, prof.range) : [];
+  const optLabel = (o) => (o.split ? `${[...o.moves].sort((a, b) => b.shift - a.shift).map((m) => signed(m.shift) || "±0").join(" / ")} ${keyLabel(fold(o.key))}` : tLabel(o.key));
+  const value = (o) => (o.split ? `fit:${o.s}` : String(o.key));
+  if (opts.length) {
+    const byTotal = (a, b) => a.total - b.total;
+    const good = opts.filter((o) => o.outside < 0.02 && !o.beyond).sort(byTotal);
+    const close = opts.filter((o) => !good.includes(o) && o.outside < 0.15 && o.beyond < 0.02).sort(byTotal).slice(0, 8);
+    const r = prof.range, name = prof.name.length > 12 ? `${prof.name.slice(0, 11)}…` : prof.name;
+    if (good.length) { const g = group(`Fits ${name} (${noteName(r.comfortLow)}–${noteName(r.comfortHigh)})`); for (const o of good) add(g, optLabel(o), value(o)); }
+    if (close.length) { const g = group(good.length ? "Close" : `Closest for ${name}`); for (const o of close) add(g, `${optLabel(o)} · ${pctOut(o.outside)}`, value(o)); }
+  }
+  const other = group(opts.length ? "Other keys" : "");
+  for (let t = -12; t <= 12; t++) add(other, tLabel(t), String(t));
+  if (!listed.has(String(cur))) add(other, typeof cur === "number" ? tLabel(cur) : `Fit · ${keyLabel(fold(Number(String(cur).slice(4)) || 0))}`, String(cur));
+  return groups;
+}
+// "E♭4–E♭5 → D3–D4 · Dave C3–E4 ✓" — the song's range as written → as sung, and the comfortable range
+function rangeLine(notes, prof, cur) {
+  if (!notes.length) return "";
+  let shifts = notes.map(() => (typeof cur === "number" ? cur : 0)), fit = null;
+  if (typeof cur === "string" && cur.startsWith("fit:") && prof?.range) { fit = fitKeyOf(notes, prof.range, Number(cur.slice(4))); if (fit) shifts = fit.shifts; }
+  else if (prof?.range) fit = fitOptions(notes, prof.range).find((o) => !o.split && o.key === cur) || null;
+  const flats = (S.wkey?.fifths || 0) < 0;
+  const span = (d) => { let lo = Infinity, hi = -Infinity; notes.forEach((n, i) => { const m = n.midi + (d ? shifts[i] : 0); lo = Math.min(lo, m); hi = Math.max(hi, m); }); return `${noteName(lo, flats)}–${noteName(hi, flats)}`; };
+  const moved = shifts.some((x) => x);
+  let t = `<span>${span(false)}${moved ? ` → ${span(true)}` : ""}</span>`;
+  if (!prof?.range) return t + ' · <a href="./?open=voice">Set your range</a>';
+  const ok = fit && fit.outside < 0.02 && !fit.beyond;
+  return t + ` · ${esc(prof.name)} ${noteName(prof.range.comfortLow)}–${noteName(prof.range.comfortHigh)}${!fit ? "" : ok ? ' <b class="ok">✓</b>' : ` · ${pctOut(fit.outside)}`}`;
+}
+const selHtml = (act, groups, cur) => `<select data-a="${act}" aria-label="${act === "ksel" ? "Singing key" : "Score key"}">${groups.map((g) => (g.label ? `<optgroup label="${esc(g.label)}">` : "") + g.items.map(([t, v]) => `<option value="${esc(v)}"${v === String(cur) ? " selected" : ""}>${esc(t)}</option>`).join("") + (g.label ? "</optgroup>" : "")).join("")}</select>`;
+// The parts shown, as toggles: Voice, Right hand, Left hand — each combination a view
+// (voice with one hand alone isn't a view yet: that toggle is off while it would make one)
+const PART_SET = { score: "vrl", both: "rl", rh: "r", lh: "l", melody: "v" };
+function viewFor(set) {
+  const v = set.includes("v"), r = set.includes("r"), l = set.includes("l"), V = S.P.views;
+  if (v && r && l) return V.score ? "score" : null;
+  if (v && !r && !l) return V.melody ? "melody" : null;
+  if (v) return null;
+  if (r && l) return V.both ? "both" : null;
+  return r ? (V.rh ? "rh" : null) : l ? (V.lh ? "lh" : null) : null;
+}
+const ICON = {
+  v: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg>',
+  r: '<svg viewBox="0 0 24 24" fill="currentColor"><text x="12" y="17" text-anchor="middle" font-size="13" font-weight="700" font-family="system-ui,sans-serif">R</text></svg>',
+  l: '<svg viewBox="0 0 24 24" fill="currentColor"><text x="12" y="17" text-anchor="middle" font-size="13" font-weight="700" font-family="system-ui,sans-serif">L</text></svg>',
+  rep: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12a8 8 0 0 1 13.7-5.6L20 9M20 4v5h-5M20 12a8 8 0 0 1-13.7 5.6L4 15M4 20v-5h5"/></svg>',
+  corr: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="5" fill="#0b8f78"/></svg>',
+  pdf: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 15h6M9 18h4"/></svg>',
+  minus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21M7.5 10.5h6"/></svg>',
+  plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21M7.5 10.5h6M10.5 7.5v6"/></svg>',
+};
+const tile = (act, icon, cap, { on = null, dis = false, level = null, tip = cap } = {}) =>
+  `<button type="button" class="bp-t" data-a="${act}"${on === null ? "" : ` aria-pressed="${on}"`}${level ? ` data-level="${level}"` : ""}${dis ? " disabled" : ""} aria-label="${esc(tip)}" title="${esc(tip)}">${icon}<span>${esc(cap)}</span></button>`;
 function renderPop() {
   if (!popFor || !S.P) { if (popFor && !S.P) popClose(); return; }
   let h = "";
-  if (popFor === partsBtn) {
-    for (const k of Object.keys(S.P.views)) h += `<button type="button" class="bp-o" data-a="view:${k}" aria-pressed="${k === S.view}"><span class="bp-c">${k === S.view ? "✓" : ""}</span>${esc(VIEW_LABELS[k] || k)}</button>`;
-  } else if (popFor === keyBtn) {
-    const linked = S.st.keyLink !== false, v = S.vshift || 0, p = S.shift || 0;
-    const kv = (s) => `<span class="bp-kv">${esc(keyLabel(s))}<small>${s ? (s > 0 ? "+" : "−") + Math.abs(s) : "as written"}</small></span>`;
-    const stepper = (act, s) => `<span class="bp-s"><button type="button" data-a="${act}:-1" aria-label="Down a semitone">−</button>${kv(s)}<button type="button" data-a="${act}:1" aria-label="Up a semitone">+</button></span>`;
-    h += `<div class="bp-r"><span class="bp-l">Singing</span>${stepper("ks", v)}</div>`;
+  if (popFor === keyBtn) {
+    const linked = S.st.keyLink !== false, cur = singKeys()[S.song] ?? 0, p = S.shift || 0;
+    const notes = singNotes(), prof = activeProfile();
+    h += `<div class="bp-h">Singing</div><div class="bp-k"><button type="button" data-a="ks:-1" aria-label="Singing down a semitone">−</button>${selHtml("ksel", singOptions(notes, prof, cur), cur)}<button type="button" data-a="ks:1" aria-label="Singing up a semitone">+</button></div>`;
+    h += `<div class="bp-range">${rangeLine(notes, prof, cur)}</div>`;
     h += `<div class="bp-link"><button type="button" data-a="link" aria-pressed="${linked}" aria-label="${linked ? "Linked: the score follows the singing" : "Unlinked"}" title="${linked ? "Linked" : "Unlinked"}">${linked ? LINK_SVG + "linked" : UNLINK_SVG + "unlinked"}</button></div>`;
-    h += `<div class="bp-r"><span class="bp-l">Score</span>${stepper("kp", p)}</div>`;
-    h += `<div class="bp-foot">Written in ${esc(keyLabel(0))}${v || p || !linked ? '<button type="button" data-a="kreset">Reset</button>' : ""}</div>`;
+    const sg = [{ label: "", items: [] }];
+    for (let t = -5; t <= 6; t++) sg[0].items.push([tLabel(t) + (t ? "" : " · as written"), String(t)]);
+    h += `<div class="bp-h">Score</div><div class="bp-k"><button type="button" data-a="kp:-1" aria-label="Score down a semitone">−</button>${selHtml("psel", sg, p)}<button type="button" data-a="kp:1" aria-label="Score up a semitone">+</button></div>`;
+    h += `<div class="bp-foot">Written in ${esc(keyLabel(0))}${cur || p || !linked ? '<button type="button" data-a="kreset">Reset</button>' : ""}</div>`;
   } else {
-    const off = pdf.on;
-    h += segRow("Note names", "names", [["all", "All"], ["some", "Some"], ["off", "Off"]], S.names, off);
-    h += segRow("Chords", "chords", [["off", "Off"], ["on", "Names"], ["roman", "+ IV", "Names and numerals"]], !S.chords ? "off" : S.roman ? "roman" : "on", off);
-    h += segRow("Beat grid", "rhythm", [["off", "Off"], ["beats", "Beats"], ["lengths", "+ Lengths", "Beats and note lengths"]], S.rhythm, off);
-    h += `<div class="bp-r"><span class="bp-l">Size</span><span class="bp-s"><button type="button" data-a="size:-1" aria-label="Smaller"${smallerBtn.disabled ? " disabled" : ""}>−</button><button type="button" data-a="size:1" aria-label="Larger"${biggerBtn.disabled ? " disabled" : ""}>+</button></span></div>`;
-    if (S.sungOk) h += segRow("Repeats", "rep", [["printed", "As printed"], ["sung", "As sung"]], S.unf ? "sung" : "printed");
+    const off = pdf.on, set = PART_SET[S.view] || "", V = S.P.views;
+    const parts = [["v", "Voice", !!(V.melody || V.score)], ["r", "Right", !!V.rh], ["l", "Left", !!V.lh]].filter((x) => x[2]);
+    if (parts.length > 1 && !S.pdfOnly) {
+      h += '<div class="bp-tiles">';
+      for (const [k, cap] of parts) {
+        const on = set.includes(k), next = on ? set.replace(k, "") : set + k;
+        const to = next ? viewFor(next) : null;
+        h += tile(`part:${k}`, ICON[k], cap, { on, dis: !to || off, tip: to ? `${on ? "Hide" : "Show"} ${cap.toLowerCase()}` : set.includes("v") && k !== "v" ? "Hide the voice to show one hand" : "Not with these parts" });
+      }
+      h += "</div>";
+    }
+    h += '<div class="bp-tiles">';
+    h += tile("names", `<b class="abc">${S.names === "some" ? "A·C" : "ABC"}</b>`, { all: "Names", some: "Some", off: "No names" }[S.names], { on: S.names !== "off", dis: off, tip: `Note names: ${S.names}` });
+    h += tile("chords", chordsBtn.innerHTML, !S.chords ? "Chords" : S.roman ? "+ IV" : "Chords", { on: !!S.chords, level: !S.chords ? "off" : S.roman ? "roman" : "on", dis: off, tip: chordsBtn.title });
+    h += tile("rhythm", rhythmBtn.innerHTML, S.rhythm === "lengths" ? "Lengths" : "Beats", { on: S.rhythm !== "off", level: S.rhythm, dis: off, tip: rhythmBtn.title });
+    if (S.sungOk) h += tile("rep", ICON.rep, S.unf ? "As sung" : "As printed", { on: !!S.unf, tip: "Repeats written out as sung" });
     const cr = corrReport(S.song);
-    if (cr) h += segRow(`AI corrections · ${cr.n}`, "corr", [["on", "On"], ["off", "Off"]], cr.hidden ? "off" : "on");
-    if (!pdfBtn.hidden) h += segRow("Original PDF", "pdf", [["on", "On"], ["off", "Off"]], pdf.on ? "on" : "off");
+    if (cr) h += tile("corr", ICON.corr, `Fixes · ${cr.n}`, { on: !cr.hidden, tip: "AI corrections" });
+    if (!pdfBtn.hidden) h += tile("pdf", ICON.pdf, "PDF", { on: pdf.on, tip: "Original PDF" });
+    h += tile("size:-1", ICON.minus, "Smaller", { dis: smallerBtn.disabled });
+    h += tile("size:1", ICON.plus, "Larger", { dis: biggerBtn.disabled });
+    h += "</div>";
   }
   popEl.innerHTML = h;
   popEl.setAttribute("aria-label", popFor.getAttribute("aria-label"));
   placePop();
 }
-for (const b of [partsBtn, keyBtn, viewBtn]) b.addEventListener("click", () => popOpen(b));
+for (const b of [keyBtn, viewBtn]) b.addEventListener("click", () => popOpen(b));
+popEl.addEventListener("change", (e) => {
+  const t = e.target;
+  if (t.dataset?.a === "ksel") { const v = t.value; writeSingKey(S.song, /^-?\d+$/.test(v) ? Number(v) : v); rekey(); }
+  else if (t.dataset?.a === "psel") {
+    const s = Number(t.value);
+    if (S.st.keyLink !== false) { writeSingKey(S.song, keyFor(singKeys()[S.song], s)); rekey(); }
+    else { S.st.pianoKey = s; rekey(); }
+  }
+});
 popEl.addEventListener("click", (e) => {
   const t = e.target.closest?.("button[data-a]");
   if (!t || t.disabled) return;
   const [a, v] = t.dataset.a.split(":");
   const n = Number(v);
-  if (a === "view") { popClose(); if (v !== S.view) { if (ED) ED.viewPicked = true; changeView(v); } return; }
+  if (a === "part") {
+    const set = PART_SET[S.view] || "", next = set.includes(v) ? set.replace(v, "") : set + v, to = viewFor(next);
+    if (to && to !== S.view) { if (ED) ED.viewPicked = true; changeView(to); }
+    return;
+  }
   if (a === "ks") return stepSing(n);
   if (a === "kp") return stepScore(n);
   if (a === "link") return setLink(S.st.keyLink === false);
   if (a === "kreset") { delete S.st.keyLink; delete S.st.pianoKey; return stepSing(null); }
-  if (a === "names") setNames(v, true);
-  else if (a === "chords") setChords(v !== "off", true, v === "roman");
-  else if (a === "rhythm") setRhythm(v, true);
+  if (a === "names") namesBtn.click();
+  else if (a === "chords") chordsBtn.click();
+  else if (a === "rhythm") rhythmBtn.click();
   else if (a === "size") resize(n);
-  else if (a === "rep") { popClose(); return setSung(v === "sung"); }
-  else if (a === "corr") setCorrHidden(S.song, v === "off");
-  else if (a === "pdf") { if ((v === "on") !== pdf.on) pdfBtn.click(); }
+  else if (a === "rep") return setSung(!S.unf);
+  else if (a === "corr") { const cr = corrReport(S.song); setCorrHidden(S.song, !cr?.hidden); }
+  else if (a === "pdf") pdfBtn.click();
   renderPop();
 });
 document.addEventListener("pointerdown", (e) => {
@@ -4658,7 +4754,7 @@ async function pdfCheck(id, source) {
 }
 // A song's PDF from the cloud (sync.js fetchPdf: signed in, synced) → true when it's here now.
 async function cloudPdf(id) {
-  try { return await (await import("./sync.js?v=200")).fetchPdf(id); } catch (err) { console.warn("pdf from the cloud", err); return false; }
+  try { return await (await import("./sync.js?v=201")).fetchPdf(id); } catch (err) { console.warn("pdf from the cloud", err); return false; }
 }
 
 // (back from the PDF: the sheet is laid out again at once if the stage changed meanwhile — a rotation)
@@ -5275,7 +5371,7 @@ async function songMap(doc) {
     const kept = S.st.pdfMusic;
     if (kept && kept.n === n && Array.isArray(kept.music) && kept.music.length >= last) music = kept.music;
     else {
-      const { findStaves } = await import("./omr/pdfprep.js?v=200");
+      const { findStaves } = await import("./omr/pdfprep.js?v=201");
       const t0 = performance.now();
       music = await musicPages(doc, findStaves, { need: last });
       S.t.pdfMusic = ms(t0);
