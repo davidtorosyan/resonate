@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#0f0f1e" />
     <title>Resonate · Play</title>
-    <script src="away.js?v=203" data-open="score"></script>
+    <script src="away.js?v=204" data-open="score"></script>
     <style>
       :root { color-scheme: dark; }
       /* An open menu's list takes the option's own colours (Chrome on Windows drew the see-through
@@ -326,6 +326,9 @@
       /* the beat grid (v179): behind the ink by multiplying, the downbeat strongest, a beat, then its
          halves (or thirds) fainter; a note's length a band in its hand's colour, a rest's dashed */
       #stage .page > svg.rhy { position: absolute; left: 0; top: 0; pointer-events: none; mix-blend-mode: multiply; overflow: visible; }
+      #pg { background: none; border: 0; color: inherit; font: inherit; cursor: pointer; padding: 6px 4px; border-radius: 8px; min-height: 36px; }
+      #pg:hover { background: rgba(255,255,255,.08); }
+      .bp-go { display: flex; gap: 8px; align-items: center; } .bp-go input { flex: 1; min-width: 0; font: inherit; font-size: 18px; padding: 8px 10px; border-radius: 10px; border: 1px solid #4a4a7a; background: #26264a; color: #fff; } .bp-go button { font: inherit; font-weight: 600; padding: 9px 16px; border-radius: 10px; border: 0; background: #7c4dff; color: #fff; cursor: pointer; } .bp-go-r { font-size: 12px; opacity: .7; margin-top: 6px; }
       #stage .page > svg.shade { position: absolute; left: 0; top: 0; pointer-events: none; mix-blend-mode: multiply; } svg.shade rect { fill: #efeff3; }
       svg.rhy line { stroke-linecap: round; }
       svg.rhy .rd { stroke: #7f9fd9; stroke-width: 1.6; }
@@ -599,12 +602,12 @@
       <span class="pager">
         <button id="marks" type="button" aria-label="Bookmarks" title="Bookmarks" aria-haspopup="dialog" aria-expanded="false" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 3.5h9a1 1 0 0 1 1 1v16l-5.5-4-5.5 4v-16a1 1 0 0 1 1-1z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></button>
         <button id="prev" type="button" aria-label="Previous page" title="Previous page — hold: one bar back (Shift+←)">‹</button>
-        <span id="pg" aria-live="polite">…</span>
+        <button id="pg" type="button" aria-live="polite" aria-label="Go to a bar" title="Go to a bar" aria-haspopup="dialog">…</button>
         <button id="next" type="button" aria-label="Next page" title="Next page — hold: one bar on (Shift+→)">›</button>
       </span>
       <span class="brk"></span>
       <button id="remote-btn" type="button" hidden aria-pressed="false" aria-label="Let an assistant control this device" title="Let an assistant control this device"><svg class="ai-mark" viewBox="0 0 20 16" aria-hidden="true" focusable="false"><path d="M8 1C8.6 5.2 9.8 6.6 14 8C9.8 9.4 8.6 10.8 8 15C7.4 10.8 6.2 9.4 2 8C6.2 6.6 7.4 5.2 8 1ZM16 .8C16.25 2.4 16.6 2.9 18.4 3.5C16.6 4.1 16.25 4.6 16 6.2C15.75 4.6 15.4 4.1 13.6 3.5C15.4 2.9 15.75 2.4 16 .8Z" fill="currentColor"/></svg></button>
-      <span id="version" class="mono">v203</span>
+      <span id="version" class="mono">v204</span>
       <div id="barpop" role="dialog" hidden></div>
       <div id="marklist" role="dialog" aria-label="Bookmarks" hidden></div>
     </header>
@@ -630,7 +633,7 @@
       <div id="hear" class="hear" role="group" aria-label="Hear" hidden></div>
       <div id="strip" aria-hidden="true"></div>
     </div>
-    <script type="module" src="nav.js?v=203"></script>
-    <script type="module" src="play.js?v=203"></script>
+    <script type="module" src="nav.js?v=204"></script>
+    <script type="module" src="play.js?v=204"></script>
   </body>
 </html>
