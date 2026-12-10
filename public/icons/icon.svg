@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="42%" r="75%">
+      <stop offset="0" stop-color="#2a1d5e"/>
+      <stop offset=".55" stop-color="#14112f"/>
+      <stop offset="1" stop-color="#08081a"/>
+    </radialGradient>
+    <linearGradient id="ring" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#6f8dff"/>
+      <stop offset=".55" stop-color="#a64fff"/>
+      <stop offset="1" stop-color="#ff5fa8"/>
+    </linearGradient>
+    <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="14"/>
+    </filter>
+    <filter id="soft" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="6"/>
+    </filter>
+  </defs>
+  <rect width="512" height="512" fill="url(#bg)"/>
+  <!-- resonance: rings spreading out -->
+  <g fill="none" stroke="url(#ring)">
+    <circle cx="256" cy="256" r="214" stroke-width="5" opacity=".16"/>
+    <circle cx="256" cy="256" r="186" stroke-width="7" opacity=".3"/>
+  </g>
+  <!-- the main ring, glowing -->
+  <circle cx="256" cy="256" r="150" fill="none" stroke="url(#ring)" stroke-width="34" filter="url(#glow)" opacity=".85"/>
+  <circle cx="256" cy="256" r="150" fill="none" stroke="url(#ring)" stroke-width="26"/>
+  <!-- the voice -->
+  <path d="M150 266c28 0 32-92 64-92s32 160 64 160 32-114 62-114 22 46 62 46" fill="none" stroke="#c9a8ff" stroke-width="30" stroke-linecap="round" stroke-linejoin="round" filter="url(#soft)" opacity=".9"/>
+  <path d="M150 266c28 0 32-92 64-92s32 160 64 160 32-114 62-114 22 46 62 46" fill="none" stroke="#fff" stroke-width="22" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

@@ -26,12 +26,12 @@
 // (hand.js, forScore().hands()). In hand mode the row grows a band under the keys (handplan.js
 // bandOf: from the keys' height; 0 where a white key is too narrow for a hand — numbers then) for the
 // palm, the wrist and the forearm; it comes or goes with the Score laid out once (resized: keep).
-import { mountKeyboard } from "../keyboard.js?v=205";
-import { mountHands } from "../hand.js?v=205";
-import { bandOf } from "../handplan.js?v=205";
-import { loadPiano, pianoNow, holdPiano, primeHold, pianoBus, keepAlive, ownContext, sleepAudio } from "../piano.js?v=205";
-import { soundGone } from "../pitch.js?v=205";
-import { SHARPS } from "../music.js?v=205";
+import { mountKeyboard } from "../keyboard.js?v=206";
+import { mountHands } from "../hand.js?v=206";
+import { bandOf } from "../handplan.js?v=206";
+import { loadPiano, pianoNow, holdPiano, primeHold, pianoBus, keepAlive, ownContext, sleepAudio } from "../piano.js?v=206";
+import { soundGone } from "../pitch.js?v=206";
+import { SHARPS } from "../music.js?v=206";
 
 const MIN_PRESS = 0.25; // s: a quick tap still sounds this long
 const LIFT_PLAY = 0.8; // s: a press that could only sound at the lift
