@@ -7,16 +7,16 @@
 // them all. The conversions run one after another in the tray (tray.js: its queue), each row says
 // what its song is and where it is: "PDF only · 2d", "PDF · 2d" (converted), "queued", "converting
 // 3/7" — and, only when a newer engine would read it again, a quiet "v9 → v10" beside that.
-import { listSongs, addSong, addPdfSong, listPdfIds } from "../library.js?v=207";
-import { SAMPLES, songInfo } from "../catalog.js?v=207";
-import { readScoreFile, parseMusicXml } from "../musicxml.js?v=207";
-import { spaceChanged } from "../nav.js?v=207";
-import { forgetSong } from "../forget.js?v=207";
-import { titleFromFileName } from "../omr/importer.js?v=207";
-import { staleness, engineLabel, ENGINE_LABEL } from "../omr/engine.js?v=207";
-import { ic, fic, esc, openOverlay, closeOverlay, overlayOpen } from "./chrome.js?v=207";
-import { offers, takeOffer, listLinks, createLink, removeLink, copyShared } from "../shared.js?v=207";
-import { savedUser } from "../auth.js?v=207";
+import { listSongs, addSong, addPdfSong, listPdfIds } from "../library.js?v=208";
+import { SAMPLES, songInfo } from "../catalog.js?v=208";
+import { readScoreFile, parseMusicXml } from "../musicxml.js?v=208";
+import { spaceChanged } from "../nav.js?v=208";
+import { forgetSong } from "../forget.js?v=208";
+import { titleFromFileName } from "../omr/importer.js?v=208";
+import { staleness, engineLabel, ENGINE_LABEL } from "../omr/engine.js?v=208";
+import { ic, fic, esc, openOverlay, closeOverlay, overlayOpen } from "./chrome.js?v=208";
+import { offers, takeOffer, listLinks, createLink, removeLink, copyShared } from "../shared.js?v=208";
+import { savedUser } from "../auth.js?v=208";
 
 const SONG_KEY = "resonate.sing.song";
 const $ = (id) => document.getElementById(id);
@@ -248,7 +248,7 @@ export function mountSongs({ tray, view = () => null, onDeleted = () => {} }) {
         return;
       }
       say("Getting its PDF…");
-      import("../sync.js?v=207").then((m) => m.fetchPdf(id)).catch(() => false).then((ok) => {
+      import("../sync.js?v=208").then((m) => m.fetchPdf(id)).catch(() => false).then((ok) => {
         if (!ok) return say("Its PDF isn't on this device — sign in with sync on to get it.", "error");
         say("");
         tray.convert([id], { force: true });
@@ -478,7 +478,7 @@ export function mountSongs({ tray, view = () => null, onDeleted = () => {} }) {
     closeAdd();
     if (spaceChanged()) return;
     try {
-      const { buildScore } = await import("../composer.js?v=207");
+      const { buildScore } = await import("../composer.js?v=208");
       const n = (await listSongs()).filter((x) => /^New song( \d+)?$/.test(x.title)).length;
       const title = n ? `New song ${n + 1}` : "New song";
       const id = await addSong(title, buildScore({ title }).xml, { source: "compose" });
