@@ -30,7 +30,8 @@ for (const file of files) {
   if (file.endsWith(".html")) {
     s = s.replace(/(<span id="version"[^>]*>)v\d+(<\/span>)/, `$1v${v}$2`);
     s = s.replace(/(<script\b[^>]*\bsrc=")(?![a-z]+:\/\/)([^"?]+\.js)(\?v=\d+)?(")/g, `$1$2?v=${v}$4`);
-  } else {
+  }
+  { // (also an html page's inline module scripts — v208: tools.html's import() calls)
     s = s.replace(/(\bfrom\s+|\bimport\s*\(\s*|addModule\(\s*|new Worker\(\s*|importScripts\(\s*)(["'`])([^"'`?]+?\.js)(\?v=\d+)?\2/g, `$1$2$3?v=${v}$2`);
   }
   if (s !== before) {

@@ -112,8 +112,8 @@
       // pass downloads every song again (a new database generation: the sync starts over from the
       // cloud — nothing reads as deleted). Two taps.
       {
-        const { savedUser } = await import("./auth.js?v=206");
-        const { dbName, activeSpace, SYNC_META } = await import("./space.js?v=206");
+        const { savedUser } = await import("./auth.js?v=208");
+        const { dbName, activeSpace, SYNC_META } = await import("./space.js?v=208");
         const user = savedUser();
         const cloud = user && activeSpace() === user.id && localStorage.getItem("resonate.sync.off") !== "1";
         document.getElementById("clear-what").textContent = cloud
