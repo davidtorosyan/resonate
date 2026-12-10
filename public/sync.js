@@ -22,11 +22,11 @@
 // pages' "resonate:data" events (debounced), when the page becomes visible, and every 2 minutes
 // while it's open — one at a time across tabs (Web Locks).
 
-import { supabase, savedUser } from "./auth.js?v=206";
-import { activeSpace, SYNC_META } from "./space.js?v=206";
-import { listSongs, getSong, putSong, replaceSong, removeSong, getPdf, putPdf, listPdfIds, countVoices, countClips, listTakes, getTake, putTake, removeTake, persistent, dbGen, isMusicXml } from "./library.js?v=206";
-import { dropFromQueue } from "./omr/queue.js?v=206";
-import { deleteJobsFor } from "./omr/jobs.js?v=206";
+import { supabase, savedUser } from "./auth.js?v=207";
+import { activeSpace, SYNC_META } from "./space.js?v=207";
+import { listSongs, getSong, putSong, replaceSong, removeSong, getPdf, putPdf, listPdfIds, countVoices, countClips, listTakes, getTake, putTake, removeTake, persistent, dbGen, isMusicXml } from "./library.js?v=207";
+import { dropFromQueue } from "./omr/queue.js?v=207";
+import { deleteJobsFor } from "./omr/jobs.js?v=207";
 
 export const SONG_LIMIT = 20; // (the server's: 20261120010000_sync_limits_20.sql — applied before this ships)
 const FILE_LIMIT = 10 * 1024 * 1024;
@@ -500,6 +500,7 @@ async function pull(sb, meta, uid) {
   try {
     const { count } = await sb.from("sync_items").select("id", { count: "exact", head: true }).eq("kind", "song").gt("updated_at", since);
     if (count > 0) progress({ active: true, done: 0, of: count });
+    else if (prog.active) progress({ active: false });
   } catch {}
   let after = null; // the last row read: { t, kind, id }
   const q = (v) => `"${String(v).replace(/["\\]/g, "")}"`;
@@ -724,6 +725,7 @@ async function push(sb, uid, meta, items, changed) {
 const prog = { active: false, done: 0, of: 0 };
 function progress(p) {
   Object.assign(prog, p);
+  try { window.resonateSyncProg = { ...prog }; } catch {} // (a Songs sheet mounted later reads it)
   try { window.dispatchEvent(new CustomEvent("resonate:syncprogress", { detail: { ...prog } })); } catch {}
 }
 export const syncProgress = () => ({ ...prog });
@@ -798,6 +800,8 @@ async function pass() {
   // Changes made here since the last pass are stamped before the pull, so a pulled older change
   // doesn't overwrite them (a fresh start has nothing to compare: the cloud comes first).
   if (meta.cursor) noteChanges(meta, await localItems(meta), Date.now());
+  // (v207: a first pull — a new device, storage cleared — says so before the count comes back)
+  else progress({ active: true, done: 0, of: 0 });
   saveMeta(meta);
   const changed = await pull(sb, meta, uid);
   if (!current(uid)) return { skipped: true };

@@ -42,6 +42,8 @@
       #checks { margin: 0.6rem 0 0; padding: 0; list-style: none; font-size: 0.8rem; line-height: 1.7; }
       .credit { font-size: 0.72rem; opacity: 0.5; line-height: 1.5; text-align: center; margin: 0.5rem 0 0; }
       .credit a { color: inherit; }
+      .danger { margin-top: 0.6rem; font: inherit; font-weight: 700; padding: 0.5rem 1.1rem; border-radius: 999px; border: 1px solid rgba(255,138,154,0.5); background: rgba(255,138,154,0.12); color: #ff8a9a; cursor: pointer; }
+      .danger[data-arm] { background: #ff5f7a; color: #fff; }
       #checks b { display: inline-block; width: 1.3em; }
       /* Headers wrap rather than overflow (a phone, with the Play pill and Sing's 📡). */
       header { flex-wrap: wrap; row-gap: 0.4rem; }
@@ -56,7 +58,7 @@
         <a class="nav-link" href="./">Resonate</a>
         <a class="nav-link" href="account.html" data-account-link>Sign in</a>
       </div>
-      <span id="version" class="mono">v206</span>
+      <span id="version" class="mono">v207</span>
     </header>
     <main>
       <a class="tool" href="pdf-import.html?page">
@@ -75,11 +77,16 @@
         <h2>Device check</h2>
         <ul id="checks" class="mono"></ul>
       </section>
+      <section class="tool">
+        <h2>Clear song storage</h2>
+        <p id="clear-what">This device's songs, their PDFs and takes.</p>
+        <button id="clear" type="button" class="danger">Clear</button>
+      </section>
       <p class="credit">PDF → Song: <a href="https://github.com/Audiveris/audiveris">Audiveris</a> (AGPL-3.0,
         <a href="https://github.com/davidtorosyan/resonate/tree/main/omr-build">this build's source</a>) ·
         Tesseract OCR · pdf.js · <a href="https://cheerpj.com">CheerpJ</a> (Community Edition, personal use)</p>
     </main>
-    <script type="module" src="nav.js?v=206"></script>
+    <script type="module" src="nav.js?v=207"></script>
     <script type="module">
       const checks = document.getElementById("checks");
       const row = (ok, label, extra = "") => {
@@ -100,6 +107,38 @@
       row(true, `${navigator.hardwareConcurrency || "?"} CPU threads`);
       if (navigator.storage?.estimate) {
         navigator.storage.estimate().then(({ usage, quota }) => row(true, "Storage", `${(usage / 1e6).toFixed(0)} MB / ${(quota / 1e9).toFixed(1)} GB`));
+      }
+      // Clear song storage (v207): this space's song databases go; signed in with sync on, the next
+      // pass downloads every song again (a new database generation: the sync starts over from the
+      // cloud — nothing reads as deleted). Two taps.
+      {
+        const { savedUser } = await import("./auth.js?v=206");
+        const { dbName, activeSpace, SYNC_META } = await import("./space.js?v=206");
+        const user = savedUser();
+        const cloud = user && activeSpace() === user.id && localStorage.getItem("resonate.sync.off") !== "1";
+        document.getElementById("clear-what").textContent = cloud
+          ? "This device's songs, PDFs and takes. They download again from the cloud."
+          : "This device's songs, PDFs and takes. Not in the cloud: gone for good.";
+        const btn = document.getElementById("clear");
+        let armT = 0;
+        btn.addEventListener("click", async () => {
+          if (!btn.hasAttribute("data-arm")) {
+            btn.setAttribute("data-arm", ""); btn.textContent = "Clear?";
+            clearTimeout(armT); armT = setTimeout(() => { btn.removeAttribute("data-arm"); btn.textContent = "Clear"; }, 3000);
+            return;
+          }
+          clearTimeout(armT);
+          btn.disabled = true; btn.textContent = "Clearing…";
+          const db = dbName();
+          for (const name of [db, `${db}-files`]) {
+            await new Promise((done) => {
+              try { const r = indexedDB.deleteDatabase(name); r.onsuccess = r.onerror = r.onblocked = () => done(); }
+              catch { done(); }
+            });
+          }
+          for (const k of [`resonate.dbgen.${db}`, "resonate.songs.index", SYNC_META, "resonate.convert"]) { try { localStorage.removeItem(k); } catch {} }
+          location.href = "./";
+        });
       }
       if (performance.memory) row(true, "JS heap limit", `${Math.round(performance.memory.jsHeapSizeLimit / 1e6)} MB`);
     </script>

@@ -25,10 +25,10 @@ import {
   parseLyrics, lyricsText, partEvents, partText, totalOf, setLength, padParts, dropBar, syllableIndex, timeOf,
   spell, stepTo, posOf, pitchOfStep, durLetter, START_OCTAVE, placeEvent, eventAt, onsetOf,
   insertAt, removeRange, resize, isFill, fillersOf,
-} from "./composer.js?v=206";
-import { openMic, ANALYSIS_LAG, INPUT_LAG } from "./pitch.js?v=206";
-import { playClick } from "./piano.js?v=206";
-import { transcribe } from "./hummelody.js?v=206";
+} from "./composer.js?v=207";
+import { openMic, ANALYSIS_LAG, INPUT_LAG } from "./pitch.js?v=207";
+import { playClick } from "./piano.js?v=207";
+import { transcribe } from "./hummelody.js?v=207";
 const PN = ["voice", "rh", "lh"];
 const CLIP = "resonate.compose.clip";
 const HOLD_MS = 500;
@@ -609,7 +609,16 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview, onR
       if (now < R.down) recLabel(String(Math.ceil((R.down - now) / spb)), "count");
       else {
         R.live = r.midi != null ? r.midi : null;
-        recLabel(R.live != null ? nameOf(spell(Math.round(R.live), src.fifths)).replace(/-?\d+$/, "") : "", "rec");
+        // (v207: with its octave as it will be written — a whistle folded down as transcribe does,
+        // from the median of what's been heard so far, refreshed every ~0.3 s)
+        if (R.live != null && (!R.foldAt || now - R.foldAt > 0.3)) {
+          R.foldAt = now;
+          const ms = R.frames.filter((f) => f.midi != null).slice(-400).map((f) => f.midi).sort((a, b) => a - b);
+          let med = ms[ms.length >> 1] ?? R.live, sh = 0;
+          while (med + sh > 79) sh -= 12;
+          R.fold = sh;
+        }
+        recLabel(R.live != null ? nameOf(spell(Math.round(R.live) + (R.fold || 0), src.fifths)) : "", "rec");
         if (t > REC_MAX_S) recStop(true);
       }
     }, 12);
