@@ -3,10 +3,10 @@
 // Everything goes through the admin-only functions of supabase/migrations/…_admin.sql (an admin's app
 // session; no table's row rules widen). A song copied lands in this device's songs — its MusicXML as it
 // is in the cloud now, its PDF, its engine and its corrections — and the sync takes it up to this account.
-import { handing } from "./nav.js?v=205";
-import { supabase, savedUser } from "./auth.js?v=205";
-import { activeSpace } from "./space.js?v=205";
-import * as lib from "./library.js?v=205";
+import { handing } from "./nav.js?v=206";
+import { supabase, savedUser } from "./auth.js?v=206";
+import { activeSpace } from "./space.js?v=206";
+import * as lib from "./library.js?v=206";
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
