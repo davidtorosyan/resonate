@@ -6,8 +6,8 @@
 // (adopt); signing in to an existing account shelves it and brings the account's from the cloud
 // (enter, then sync.js); signing out removes the account's data from the device and brings the
 // shelved data back (leave).
-import { supabase, accountUrl, savedUser, STORAGE_KEY } from "./auth.js?v=206";
-import { ensureSpace, activeSpace, adopt, enter, leave, park } from "./space.js?v=206";
+import { supabase, accountUrl, savedUser, STORAGE_KEY } from "./auth.js?v=207";
+import { ensureSpace, activeSpace, adopt, enter, leave, park } from "./space.js?v=207";
 
 const ADOPT = "resonate.adopt"; // { email, at }: an account being made on this device (sign up)
 const SYNC_OFF = "resonate.sync.off"; // (sync.js OFF_KEY: this device doesn't sync)
@@ -122,7 +122,7 @@ async function settle(s) {
 }
 async function startSync() {
   try {
-    const m = await import("./sync.js?v=206");
+    const m = await import("./sync.js?v=207");
     if (!m.syncOff()) m.start();
     return m;
   } catch (err) { console.warn("sync", err); return null; }
@@ -155,14 +155,17 @@ async function busy(fn) {
   finally { buttons.forEach((b) => { b.disabled = false; }); }
 }
 const email = () => $("email").value.trim();
+let homeAfter = false; // (v207: a sign-in made on this page lands in the app, not here)
 const notConfirmed = (e) => e?.code === "email_not_confirmed" || /not confirmed/i.test(e?.message || "");
 
 $("v-out").addEventListener("submit", (e) => {
   e.preventDefault();
   busy(async () => {
     say();
-    const { error } = await sb.auth.signInWithPassword({ email: email(), password: $("password").value });
-    if (!error) return; // onAuthStateChange shows the signed-in view
+    homeAfter = true; // (v207: signed in → the app, once settled; set first: SIGNED_IN may come before the answer)
+    const { error } = await sb.auth.signInWithPassword({ email: email(), password: $("password").value }).catch((e) => { homeAfter = false; throw e; });
+    if (!error) return;
+    homeAfter = false;
     if (notConfirmed(error)) {
       $("sent-to").textContent = email();
       show("sent");
@@ -180,14 +183,16 @@ $("signup").addEventListener("click", () => {
     // after the email is confirmed and the account signs in here).
     localStorage.setItem(ADOPT, JSON.stringify({ email: email().toLowerCase(), at: Date.now() }));
     let res;
+    homeAfter = true;
     try { res = await sb.auth.signUp({ email: email(), password: $("password").value, options: { emailRedirectTo: accountUrl() } }); }
-    catch (err) { localStorage.removeItem(ADOPT); throw err; }
+    catch (err) { localStorage.removeItem(ADOPT); homeAfter = false; throw err; }
     const { data, error } = res;
+    if (!data?.session) homeAfter = false;
     if (error) {
       localStorage.removeItem(ADOPT);
       return error.code === "user_already_exists" ? say("That email has an account — sign in.", "error") : sayError(error);
     }
-    if (data.session) return; // no confirmation needed: signed in
+    if (data.session) return; // no confirmation needed: signed in → the app
     // An address that already has an account comes back with no identities (and no email is sent).
     if (data.user && data.user.identities?.length === 0) { localStorage.removeItem(ADOPT); return say("That email has an account — sign in.", "error"); }
     $("sent-to").textContent = email();
@@ -242,7 +247,7 @@ $("signout").addEventListener("click", () => busy(async () => {
     if (text && !confirm(text)) return;
   }
   // No sync from here on (a pass under way could otherwise write into the data coming back).
-  if (m || window.resonateSync) { try { await (m || await import("./sync.js?v=206")).stop(); } catch {} }
+  if (m || window.resonateSync) { try { await (m || await import("./sync.js?v=207")).stop(); } catch {} }
   // The account's data goes before the session does: other tabs, told of the sign-out, then
   // find nothing to put away (space.js park). (Another account found active is parked.)
   // This device only — other devices stay signed in. (Offline, or when the server fails, the
@@ -302,6 +307,7 @@ sb.auth.onAuthStateChange((event, s) => {
   setTimeout(async () => {
     if (event === "SIGNED_IN" && s && (await settle(s)) === false) s = null;
     session = s;
+    if (event === "SIGNED_IN" && s && homeAfter) { location.replace("./"); return; }
     render();
   }, 0);
 });

@@ -7,16 +7,16 @@
 // them all. The conversions run one after another in the tray (tray.js: its queue), each row says
 // what its song is and where it is: "PDF only · 2d", "PDF · 2d" (converted), "queued", "converting
 // 3/7" — and, only when a newer engine would read it again, a quiet "v9 → v10" beside that.
-import { listSongs, addSong, addPdfSong, listPdfIds } from "../library.js?v=206";
-import { SAMPLES, songInfo } from "../catalog.js?v=206";
-import { readScoreFile, parseMusicXml } from "../musicxml.js?v=206";
-import { spaceChanged } from "../nav.js?v=206";
-import { forgetSong } from "../forget.js?v=206";
-import { titleFromFileName } from "../omr/importer.js?v=206";
-import { staleness, engineLabel, ENGINE_LABEL } from "../omr/engine.js?v=206";
-import { ic, fic, esc, openOverlay, closeOverlay, overlayOpen } from "./chrome.js?v=206";
-import { offers, takeOffer, listLinks, createLink, removeLink, copyShared } from "../shared.js?v=206";
-import { savedUser } from "../auth.js?v=206";
+import { listSongs, addSong, addPdfSong, listPdfIds } from "../library.js?v=207";
+import { SAMPLES, songInfo } from "../catalog.js?v=207";
+import { readScoreFile, parseMusicXml } from "../musicxml.js?v=207";
+import { spaceChanged } from "../nav.js?v=207";
+import { forgetSong } from "../forget.js?v=207";
+import { titleFromFileName } from "../omr/importer.js?v=207";
+import { staleness, engineLabel, ENGINE_LABEL } from "../omr/engine.js?v=207";
+import { ic, fic, esc, openOverlay, closeOverlay, overlayOpen } from "./chrome.js?v=207";
+import { offers, takeOffer, listLinks, createLink, removeLink, copyShared } from "../shared.js?v=207";
+import { savedUser } from "../auth.js?v=207";
 
 const SONG_KEY = "resonate.sing.song";
 const $ = (id) => document.getElementById(id);
@@ -81,7 +81,7 @@ export function mountSongs({ tray, view = () => null, onDeleted = () => {} }) {
     if (s.k === "conv") return `PDF · ${when}`;
     return `${s.c ? "Written here" : "MusicXML"} · ${age(s.added)}`;
   }
-  let syncProg = { active: false, done: 0, of: 0 };
+  let syncProg = window.resonateSyncProg || { active: false, done: 0, of: 0 };
   let rendering = 0;
   let known = new Map(); // id → index entry (the list as drawn: the menu's choices)
   let pdfIds = new Set();
@@ -89,8 +89,14 @@ export function mountSongs({ tray, view = () => null, onDeleted = () => {} }) {
   // library write) waits until it closes: the menu stays where it is — an armed Delete too — and its
   // row isn't redrawn under it (the confirming tap would land on the row below and open that song).
   let stale = false;
+  const syncText = () => syncProg.of ? `Getting your songs · ${Math.min(syncProg.done + 1, syncProg.of)}/${syncProg.of}` : "Getting your songs…";
+  const syncLine = () => syncProg.active ? `<div class="syncline mono" role="status"><span class="spin" aria-hidden="true"></span>${syncText()}</div>` : "";
+  const samplesHtml = () => `<div class="sec"><span class="sh">Samples</span></div><div class="rows">${Object.entries(SAMPLES).map(([id, s]) => `<div class="songrow" data-id="${esc(id)}"><button class="song" type="button" data-id="${esc(id)}"><span class="tile" data-src="sample">${ic("score")}</span><span class="mid"><span class="t">${esc(s.title)}</span></span></button></div>`).join("")}</div>`;
   async function render() {
     const gen = ++rendering;
+    // (v207: an empty sheet is drawn at once — the sync's writes can hold the library's read back
+    // for a while on a new device, and the sheet showed nothing at all meanwhile)
+    if (!body.firstChild) body.innerHTML = syncLine() + samplesHtml();
     let mine = [], pdfs = new Set(), shared = [];
     try { mine = await listSongs(); } catch (err) { console.warn("songs", err); }
     shared = mine.filter((s) => s.sh);
@@ -123,7 +129,7 @@ export function mountSongs({ tray, view = () => null, onDeleted = () => {} }) {
         (nRe ? `<button class="secbtn" type="button" data-act="reconvert-all">Reconvert all · ${nRe}</button>` : "");
     // (a row's ⋯ focused — the menu closed with Escape — keeps the focus across the redraw)
     const fa = document.activeElement, refocus = fa?.matches?.(".songrow .more") && body.contains(fa) ? fa.closest(".songrow").dataset.id : null;
-    const sp = syncProg.active && syncProg.of ? `<div class="syncline mono" role="status"><span class="spin" aria-hidden="true"></span>Getting your songs · ${Math.min(syncProg.done + 1, syncProg.of)}/${syncProg.of}</div>` : "";
+    const sp = syncLine();
     body.innerHTML = sp +
       (reading || mine.length ? `<div class="sec"><span class="sh">My songs <span class="mono">${mine.length || ""}</span></span>${acts ? `<span class="sacts">${acts}</span>` : ""}</div><div class="rows">${reading}${mineHtml}</div>` : "") +
       (shared.length ? `<div class="sec"><span class="sh">Shared with you</span></div><div class="rows">${shared.map((s) => row(s.id, s.title, {
@@ -242,7 +248,7 @@ export function mountSongs({ tray, view = () => null, onDeleted = () => {} }) {
         return;
       }
       say("Getting its PDF…");
-      import("../sync.js?v=206").then((m) => m.fetchPdf(id)).catch(() => false).then((ok) => {
+      import("../sync.js?v=207").then((m) => m.fetchPdf(id)).catch(() => false).then((ok) => {
         if (!ok) return say("Its PDF isn't on this device — sign in with sync on to get it.", "error");
         say("");
         tray.convert([id], { force: true });
@@ -422,13 +428,14 @@ export function mountSongs({ tray, view = () => null, onDeleted = () => {} }) {
   songsBtn.addEventListener("click", () => (overlayOpen("songs") ? closeOverlay() : open()));
   addEventListener("resonate:data", () => { if (!sheet.hidden) render(); });
   // (v198: the sync's first pull on a new device — the sheet and the Songs button say it's working)
+  songsBtn.toggleAttribute("data-syncing", !!syncProg.active);
   addEventListener("resonate:syncprogress", (e) => {
     const was = syncProg.active;
     syncProg = e.detail || { active: false };
     songsBtn.toggleAttribute("data-syncing", !!syncProg.active);
     if (sheet.hidden) return;
     const line = body.querySelector(".syncline");
-    if (line && syncProg.active) line.lastChild.textContent = `Getting your songs · ${Math.min(syncProg.done + 1, syncProg.of)}/${syncProg.of}`;
+    if (line && syncProg.active) line.lastChild.textContent = syncText();
     else if (was !== !!syncProg.active || syncProg.active) render();
   });
   addEventListener("resonate:remote", (e) => { if (!sheet.hidden && (e.detail?.songs || e.detail?.replaced)) render(); });
@@ -471,7 +478,7 @@ export function mountSongs({ tray, view = () => null, onDeleted = () => {} }) {
     closeAdd();
     if (spaceChanged()) return;
     try {
-      const { buildScore } = await import("../composer.js?v=206");
+      const { buildScore } = await import("../composer.js?v=207");
       const n = (await listSongs()).filter((x) => /^New song( \d+)?$/.test(x.title)).length;
       const title = n ? `New song ${n + 1}` : "New song";
       const id = await addSong(title, buildScore({ title }).xml, { source: "compose" });

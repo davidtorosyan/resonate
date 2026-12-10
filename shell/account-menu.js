@@ -2,17 +2,17 @@
 // out; read from the saved session, the sign-in library is never loaded here) and its menu: a sheet
 // on a phone, a popover under the avatar on a tablet. Sign in, password and sign out stay on
 // account.html (its Sign out order: sync, warn, stop the sync, leave, sign out).
-import { savedUser } from "../auth.js?v=206";
-import { activeSpace } from "../space.js?v=206";
-import { activeProfile } from "../profiles.js?v=206";
-import { SHARPS } from "../music.js?v=206";
-import { ic, esc, openOverlay, closeOverlay, overlayOpen, go } from "./chrome.js?v=206";
+import { savedUser } from "../auth.js?v=207";
+import { activeSpace } from "../space.js?v=207";
+import { activeProfile } from "../profiles.js?v=207";
+import { SHARPS } from "../music.js?v=207";
+import { ic, esc, openOverlay, closeOverlay, overlayOpen, go } from "./chrome.js?v=207";
 
 const SYNC_OFF = "resonate.sync.off"; // (sync.js OFF_KEY, as account.js: this device doesn't sync)
 const $ = (id) => document.getElementById(id);
 const nm = (m) => `${SHARPS[((m % 12) + 12) % 12]}${Math.floor(m / 12) - 1}`;
 
-export function mountAccount({ version }) {
+export function mountAccount() {
   const btn = $("avatar"), menu = $("acct");
   const user = savedUser();
 
@@ -37,7 +37,7 @@ export function mountAccount({ version }) {
     const synced = user && activeSpace() === user.id;
     menu.innerHTML = `<div class="grab"></div>
       <div class="acct-head"><span class="face ${user ? "" : "out"}">${user ? esc((user.email[0] || "?").toUpperCase()) : ic("person")}</span>
-        <div class="who-w"><div class="who">${user ? esc(user.email) : "Not signed in"}</div>${user ? "" : `<div class="cl">Everything works signed out</div>`}</div></div>
+        <div class="who-w"><div class="who">${user ? esc(user.email) : "Not signed in"}</div></div></div>
       ${user ? "" : `<div class="signin"><a class="primary" href="account.html" data-nav>Sign in</a></div>`}
       <div class="group">${row("./?open=voice", lead("voice", "l-voice"), voice)}</div>
       ${user ? `<div class="group">
@@ -48,8 +48,7 @@ export function mountAccount({ version }) {
       <div class="group">
         ${row("tools.html", lead("tools", "l-plain"), `<span class="pl">Tools</span>`)}
         ${user ? row("account.html", lead("lock", "l-plain"), `<span class="pl">Account<small>password · sign out</small></span>`, ic("out", "chev")) : ""}
-      </div>
-      <div class="foot">Resonate <b>${esc(version)}</b></div>`;
+      </div>`;
   }
   menu.addEventListener("click", (e) => {
     const a = e.target.closest("a[data-nav]");
@@ -59,7 +58,7 @@ export function mountAccount({ version }) {
       const on = sw.getAttribute("aria-checked") !== "true";
       try { on ? localStorage.removeItem(SYNC_OFF) : localStorage.setItem(SYNC_OFF, "1"); } catch {}
       sw.setAttribute("aria-checked", String(on));
-      if (on) import("../sync.js?v=206").then((m) => { if (!m.syncOff()) { m.start(); m.syncNow(); } }).catch((err) => console.warn("sync", err));
+      if (on) import("../sync.js?v=207").then((m) => { if (!m.syncOff()) { m.start(); m.syncNow(); } }).catch((err) => console.warn("sync", err));
     }
   });
 
