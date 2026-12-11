@@ -265,7 +265,7 @@ async function run(dev, phone) {
   { const r = await at(page, 'cv1x0x0'); await page.mouse.click(r.x, r.y); await page.waitForTimeout(150); }
   await selMenu();
   const icons = await page.$$eval('.se-float.menu:not([hidden]) button', (bs) => bs.map((b) => b.getAttribute('aria-label') + (b.querySelector('svg, .sw') ? '' : ' (no icon)')));
-  ok(icons.join() === 'Copy,Cut,Paste,Delete,Clear selection', `${dev}: the Select menu, each with an icon (${icons})`);
+  ok(icons.join() === 'Duplicate,Copy,Cut,Paste,Delete,Clear selection', `${dev}: the Select menu, each with an icon (${icons})`);
   await selMenu('Delete');
   ok((await ed(page)).src.voice.match(/^Ge E5?q x/), `${dev}: Delete: the notes after it close up (${(await ed(page)).src.voice.slice(0, 14)})`);
   await page.click('.se button[aria-label="Undo"]'); await settle(page);
@@ -277,7 +277,7 @@ async function run(dev, phone) {
     await page.mouse.move(k.x, k.y); await page.mouse.down();
     for (let i = 1; i <= 12; i++) { await page.mouse.move(k.x + (r.x - 2 - k.x) * i / 12, k.y + (r.y + 10 - k.y) * i / 12); await page.waitForTimeout(20); }
     await page.waitForTimeout(150); await page.mouse.up(); await page.waitForTimeout(300); await settle(page); }
-  ok(/^G4?e?\s/.test(await bar2()) && await page.$eval('.se-float.clipp', (c) => c.hidden), `${dev}: the clip dragged onto bar 2: put in there, the clip gone (${await bar2()})`);
+  ok(/^G4?e?\s/.test(await bar2()) && !(await page.$eval('.se-float.clipp', (c) => c.hidden)), `${dev}: the clip dragged onto bar 2: put in there, the clip still out for another (${await bar2()})`);
   ok((await perLines()) === per0, `${dev}: the lines keep their bars after a paste (${per0} → ${await perLines()})`);
   await selMenu('Clear selection');
   ok(!(await ed(page)).sel, `${dev}: Clear selection`);

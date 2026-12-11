@@ -54,6 +54,7 @@ const DUR_RE = "([whqest])?(\\.{0,2})(~)?";
 // A part's text → its events: { kind: "note" | "rest" | "bar", notes: [{ step, alter, octave, midi }], dur, tie, from, to }.
 // The key decides an unmarked note's alteration (a # / b / n written changes it for that note only:
 // the bar's accidentals are worked out again when the score is written).
+const notes0 = (inner) => inner.split(/[\s,]+/).filter(Boolean).length;
 export function parsePart(text, { octave = 4, fifths = 0 } = {}) {
   const events = [], errors = [];
   const ka = keyAlters(fifths);
@@ -83,14 +84,16 @@ export function parsePart(text, { octave = 4, fifths = 0 } = {}) {
     if (tok[0] === "[") {
       const close = tok.indexOf("]");
       const inner = close < 0 ? tok.slice(1) : tok.slice(1, close), rest = close < 0 ? "" : tok.slice(close + 1);
-      const d = new RegExp(`^${DUR_RE}$`).exec(rest);
+      // (v209: "!" after the bracket — a chord put in whole from the chords panel, locked: it moves
+      // by octaves, its notes together)
+      const d = new RegExp(`^(?:!)?${DUR_RE}$`).exec(rest), lock = rest[0] === "!" && notes0(inner) > 1;
       const ps = inner.split(/[\s,]+/).filter(Boolean).map(pitchOf);
       if (close < 0 || !d || !ps.length || ps.some((p) => !p)) { errors.push({ from, to, text: tok }); continue; }
       const save = ref;
       const notes = ps.map(place);
       ref = 7 * notes[0].octave + LETTERS.indexOf(notes[0].step); // (the next note is nearest the chord's first)
       void save;
-      events.push({ kind: "note", notes, dur: lenOf(d[1], d[2]), tie: !!d[3], from, to });
+      events.push({ kind: "note", notes, dur: lenOf(d[1], d[2]), tie: !!d[3], from, to, ...(lock ? { lock: true } : {}) });
       continue;
     }
     const r = new RegExp(`^[rR]${DUR_RE}$`).exec(tok);
@@ -388,7 +391,7 @@ export function stepTo(pos, fifths) {
 }
 
 export const partEvents = (text, opts) => parsePart(text, opts).events.filter((e) => e.kind !== "bar")
-  .map((e) => ({ kind: e.kind, notes: e.notes.map((n) => ({ ...n })), dur: e.dur, tie: e.tie, ...(e.fill ? { fill: true } : {}) }));
+  .map((e) => ({ kind: e.kind, notes: e.notes.map((n) => ({ ...n })), dur: e.dur, tie: e.tie, ...(e.fill ? { fill: true } : {}), ...(e.lock ? { lock: true } : {}) }));
 export const totalOf = (evs) => evs.reduce((a, e) => a + e.dur, 0);
 // (a length → written values, longest first: a note split this way is tied)
 export const pieces = (d) => written(d).map((w) => w[0]);
@@ -430,7 +433,7 @@ export function partText(events, { octave = 4, fifths = 0 } = {}, len = 96) {
         const names = e.notes.map(name);
         void first;
         ref = posOf(e.notes[0]);
-        out.push(`[${names.join(" ")}]${lt}${tie}`);
+        out.push(`[${names.join(" ")}]${e.lock ? "!" : ""}${lt}${tie}`);
       } else out.push(name(e.notes[0]) + lt + tie);
       pos += d;
       if (pos % len === 0 && pos < total) out.push("|");
