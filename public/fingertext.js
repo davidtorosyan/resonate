@@ -31,8 +31,8 @@
 // Position = the hand's frame (the ghost hand): the key under its thumb; several in a bar: "RH
 // positions: thumb on E4 · @3 thumb on G4".
 
-import { ALG } from "./finger.js?v=210";
-import { fingOf, nameOf, midiName, staffWords } from "./scoretext.js?v=210";
+import { ALG } from "./finger.js?v=211";
+import { fingOf, nameOf, midiName, staffWords } from "./scoretext.js?v=211";
 
 export const FINGER_TEXT_V = 1;
 const EPS = 1e-6;

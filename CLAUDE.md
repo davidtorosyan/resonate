@@ -74,6 +74,8 @@ Every page shows a `v<N>` badge (`#version`, purple: top right — the shell's i
 
 **v210:** the Score's key change moves each key signature's stretch by its own interval (`transposexml.js` `moveIn`: the key with the fewest accidentals from that key) — a song whose intro is in A♭ and whose body is in A, moved +3, used to spell the body's A as B♯ and C♯ as D𝄪 (one interval from the first key, A♭ → B an augmented second) under a key of 12 sharps folded to C; now its intro is in B and its body in C. Known: the key's name (menus, Sing) still comes from the first key signature.
 
+**v211:** the song's key is the one where the singing starts (musicxml.js: `score.fifths` / `mode` at the melody's first note, `introFifths` the first key when it differs, `kf` on each note — Sing spells a transposed note by its own key's interval; play.js `writtenKey`: the key in effect at the melody's first note, `intro`), so Merry Little Christmas reads A, not its intro's A♭, and +3 is C; the Key panel says the key in words beside Singing and Score ("C major", music.js `keyWords`, minor from `<mode>` else `guessMinor`) and its foot "Written in A major · intro A♭".
+
 **The app icon (v206):** `public/icons/icon.svg` (the brand mark: the gradient ring glowing, two fainter rings, the white voice wave, on deep navy) → PNGs rendered with Playwright (apple-touch-icon 180, icon-192 / -512, maskable-512 with 10% padding, favicon-32); every page links the SVG + PNG favicons and the apple-touch-icon, index.html also `manifest.webmanifest`. iOS keeps a Home Screen icon from when it was added: remove and add again to see a new one.
 
 ## Stack

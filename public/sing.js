@@ -2,28 +2,28 @@
 // line with their lyrics; after a count-in you sing along, and each score
 // note is graded on the pitch you held during its own time slot (any octave).
 
-import { parseMusicXml, readScoreFile, notesForVerse, lyricLines } from "./musicxml.js?v=210";
-import { noteName as nameOf, BLACK, fold, median, centsLabel, transposeKey, keyName, spellTransposed, metricAccent, guessMinor } from "./music.js?v=210";
-import { openMic, createReader, soundGone, ANALYSIS_LAG, FFT_SIZE, MIN_RMS } from "./pitch.js?v=210";
-import { gradeTake, gradeLive, takeScore, timingTendency, MAX_SHIFT, GOOD_CENTS, OK_CENTS } from "./grade.js?v=210";
-import { analyzeLines, lineDelta, feedback, rhythmText, roundResult, runResult, securedText } from "./coach.js?v=210";
-import * as P from "./practice.js?v=210";
-import { knotsFromTaps, mergeKnots, makeTiming, splitPauses, MIN_GAP } from "./timing.js?v=210";
-import { startCapture, playVoice } from "./capture.js?v=210";
-import { loadPiano, pianoReady, playPiano, holdPiano, playClick, clickWave, CLICK_GAIN, scheduleAhead, keepAlive, ownContext, sleepAudio } from "./piano.js?v=210";
-import { makeFeatures, findClicks, tolOn, attackTimes, soundSpan } from "./rhythm.js?v=210";
-import * as TR from "./takerhythm.js?v=210";
-import * as E from "./ear.js?v=210";
-import { SINGERS, renderSinger } from "./testsinger.js?v=210";
-import { listSongs, getSong, addSong, persistent, getTake, putTake, putClip, getClip, listClips } from "./library.js?v=210";
-import { SAMPLES, songXml, songRev, songInfo } from "./catalog.js?v=210";
-import { forgetSong } from "./forget.js?v=210";
-import { applyCorr, applyItems, corrItems, barsDiffering, chooseVersion } from "./corrections.js?v=210";
-import { activeProfile } from "./profiles.js?v=210";
-import { fitOptions, fitKey, fitToRange } from "./fit.js?v=210";
-import { DATA_KEYS } from "./space.js?v=210";
-import { spaceChanged } from "./nav.js?v=210";
-import { shareSong, takeStarted, lineDone, takeEnded, remote, paintRemote } from "./assist.js?v=210";
+import { parseMusicXml, readScoreFile, notesForVerse, lyricLines } from "./musicxml.js?v=211";
+import { noteName as nameOf, BLACK, fold, median, centsLabel, transposeKey, keyName, spellTransposed, metricAccent, guessMinor } from "./music.js?v=211";
+import { openMic, createReader, soundGone, ANALYSIS_LAG, FFT_SIZE, MIN_RMS } from "./pitch.js?v=211";
+import { gradeTake, gradeLive, takeScore, timingTendency, MAX_SHIFT, GOOD_CENTS, OK_CENTS } from "./grade.js?v=211";
+import { analyzeLines, lineDelta, feedback, rhythmText, roundResult, runResult, securedText } from "./coach.js?v=211";
+import * as P from "./practice.js?v=211";
+import { knotsFromTaps, mergeKnots, makeTiming, splitPauses, MIN_GAP } from "./timing.js?v=211";
+import { startCapture, playVoice } from "./capture.js?v=211";
+import { loadPiano, pianoReady, playPiano, holdPiano, playClick, clickWave, CLICK_GAIN, scheduleAhead, keepAlive, ownContext, sleepAudio } from "./piano.js?v=211";
+import { makeFeatures, findClicks, tolOn, attackTimes, soundSpan } from "./rhythm.js?v=211";
+import * as TR from "./takerhythm.js?v=211";
+import * as E from "./ear.js?v=211";
+import { SINGERS, renderSinger } from "./testsinger.js?v=211";
+import { listSongs, getSong, addSong, persistent, getTake, putTake, putClip, getClip, listClips } from "./library.js?v=211";
+import { SAMPLES, songXml, songRev, songInfo } from "./catalog.js?v=211";
+import { forgetSong } from "./forget.js?v=211";
+import { applyCorr, applyItems, corrItems, barsDiffering, chooseVersion } from "./corrections.js?v=211";
+import { activeProfile } from "./profiles.js?v=211";
+import { fitOptions, fitKey, fitToRange } from "./fit.js?v=211";
+import { DATA_KEYS } from "./space.js?v=211";
+import { spaceChanged } from "./nav.js?v=211";
+import { shareSong, takeStarted, lineDone, takeEnded, remote, paintRemote } from "./assist.js?v=211";
 
 const $ = (id) => document.getElementById(id);
 const canvas = $("lane");
@@ -274,7 +274,8 @@ function applySong() {
   notes = notesForVerse(score, verse).map((n, i) => ({
     wmidi: n.midi, // as written (before transpose / fit shifts)
     midi: n.midi + shifts[i],
-    name: spellTransposed(n, shifts[i], transposeKey(score.fifths, shifts[i]).steps, flats).name,
+    // (v210) each note in its own key's terms: an intro in another key (A♭, then A) isn't moved by the body's interval
+    name: (({ steps, fifths }) => spellTransposed(n, shifts[i], steps, fifths < 0).name)(transposeKey(n.kf ?? score.fifths, shifts[i])),
     q: n.onset,
     dq: n.dur,
     t: qToT(n.onset),

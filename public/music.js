@@ -53,6 +53,10 @@ export function transposeKey(fifths, semis) {
 export function keyName(fifths, minor) {
   return minor ? `${MINOR_KEYS[fifths + 7]}m` : MAJOR_KEYS[fifths + 7];
 }
+// (v210) "A♭ major", "C minor"
+export function keyWords(fifths, minor) {
+  return minor ? `${MINOR_KEYS[fifths + 7]} minor` : `${MAJOR_KEYS[fifths + 7]} major`;
+}
 
 // Spell a written note ({ midi, letter 0-6, alter }) moved by `semis` semitones and
 // `steps` letters. Double sharps/flats are respelled (a singer reads G, not F𝄪) with
