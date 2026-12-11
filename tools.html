@@ -58,7 +58,7 @@
         <a class="nav-link" href="./">Resonate</a>
         <a class="nav-link" href="account.html" data-account-link>Sign in</a>
       </div>
-      <span id="version" class="mono">v209</span>
+      <span id="version" class="mono">v210</span>
     </header>
     <main>
       <a class="tool" href="pdf-import.html?page">
@@ -86,7 +86,7 @@
         <a href="https://github.com/davidtorosyan/resonate/tree/main/omr-build">this build's source</a>) ·
         Tesseract OCR · pdf.js · <a href="https://cheerpj.com">CheerpJ</a> (Community Edition, personal use)</p>
     </main>
-    <script type="module" src="nav.js?v=209"></script>
+    <script type="module" src="nav.js?v=210"></script>
     <script type="module">
       const checks = document.getElementById("checks");
       const row = (ok, label, extra = "") => {
@@ -112,8 +112,8 @@
       // pass downloads every song again (a new database generation: the sync starts over from the
       // cloud — nothing reads as deleted). Two taps.
       {
-        const { savedUser } = await import("./auth.js?v=209");
-        const { dbName, activeSpace, SYNC_META } = await import("./space.js?v=209");
+        const { savedUser } = await import("./auth.js?v=210");
+        const { dbName, activeSpace, SYNC_META } = await import("./space.js?v=210");
         const user = savedUser();
         const cloud = user && activeSpace() === user.id && localStorage.getItem("resonate.sync.off") !== "1";
         document.getElementById("clear-what").textContent = cloud
