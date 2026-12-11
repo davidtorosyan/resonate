@@ -1,0 +1,30 @@
+From 8caba41ff9dafaa5e5ac3e54c931945a2450bc9d Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Fri, 11 Dec 2026 19:24:44 +0000
+Subject: [PATCH] A head on a ledger tried a pixel below it as well as above
+ (the offsets were one short: 0, -1 only)
+
+---
+ .../java/org/audiveris/omr/sheet/note/NoteHeadsBuilder.java | 6 +++++-
+ 1 file changed, 5 insertions(+), 1 deletion(-)
+
+diff --git a/app/src/main/java/org/audiveris/omr/sheet/note/NoteHeadsBuilder.java b/app/src/main/java/org/audiveris/omr/sheet/note/NoteHeadsBuilder.java
+index d0d7f3e46..6cf19a130 100644
+--- a/app/src/main/java/org/audiveris/omr/sheet/note/NoteHeadsBuilder.java
++++ b/app/src/main/java/org/audiveris/omr/sheet/note/NoteHeadsBuilder.java
+@@ -1914,7 +1914,11 @@ public class NoteHeadsBuilder
+ 
+                 return offsets;
+             } else { // OnLine
+-                final int[] offsets = new int[1 + params.maxClosedDy];
++                // On a ledger, a pixel below too (0, -1, +1): a whole note on a ledger a pixel low
++                // scored under the stemless cut ("Have Yourself A Merry" bar 11). Not on a staff
++                // line: there the extra place found void heads on quarter rests.
++                final boolean ledger = Math.abs(pitch) > line.getStaff().getLineCount();
++                final int[] offsets = new int[1 + ((ledger ? 2 : 1) * params.maxClosedDy)];
+ 
+                 // 0, -1, +1, -2, +2, ...
+                 for (int i = 0; i < offsets.length; i++) {
+-- 
+2.43.0
+
