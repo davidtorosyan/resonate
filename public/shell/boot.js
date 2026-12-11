@@ -4,20 +4,20 @@
 // as soon as it's added, converted in the background (one song after another: the Reader tray); the
 // avatar (top right) opens the account menu. nav.js ran first, so whose data the device shows is
 // settled before anything here reads it.
-import { spaceChanged, handing } from "../nav.js?v=209";
-import { mountTuner, tunerHtml } from "./tuner.js?v=209";
-import { mountSongs, mountNextUp, openSong, setOpener } from "./songlist.js?v=209";
-import { mountSongView } from "./songview.js?v=209";
-import { mountTray } from "./tray.js?v=209";
-import { mountAccount } from "./account-menu.js?v=209";
-import { ic, fic, device, overlayOpen, setUnderWay } from "./chrome.js?v=209";
-import { fadeIn } from "./motion.js?v=209";
-import { mountPlaces } from "./places.js?v=209";
-import { mountRemote } from "./remote.js?v=209";
-import { songInfo } from "../catalog.js?v=209";
-import { readFlag } from "../omr/jobs.js?v=209";
-import { activeSpace, activeDb } from "../space.js?v=209";
-import "./vercheck.js?v=209";
+import { spaceChanged, handing } from "../nav.js?v=210";
+import { mountTuner, tunerHtml } from "./tuner.js?v=210";
+import { mountSongs, mountNextUp, openSong, setOpener } from "./songlist.js?v=210";
+import { mountSongView } from "./songview.js?v=210";
+import { mountTray } from "./tray.js?v=210";
+import { mountAccount } from "./account-menu.js?v=210";
+import { ic, fic, device, overlayOpen, setUnderWay } from "./chrome.js?v=210";
+import { fadeIn } from "./motion.js?v=210";
+import { mountPlaces } from "./places.js?v=210";
+import { mountRemote } from "./remote.js?v=210";
+import { songInfo } from "../catalog.js?v=210";
+import { readFlag } from "../omr/jobs.js?v=210";
+import { activeSpace, activeDb } from "../space.js?v=210";
+import "./vercheck.js?v=210";
 
 // An email link at the root, handed to account.html (nav.js): nothing here starts. (nav.js waits
 // forever then, which holds this module back in Chromium — not in WebKit, which runs a module whose
@@ -103,14 +103,14 @@ places = mountPlaces({
 });
 remoteHome = mountRemote({ sing: song.sing, song, places });
 // (each converted song's PDF cut into its systems for assistants auditing it — barshare.js; only with one connected)
-import("../barshare.js?v=209").then((m) => m.startBars()).catch((err) => console.info("bars:", err?.message || err));
+import("../barshare.js?v=210").then((m) => m.startBars()).catch((err) => console.info("bars:", err?.message || err));
 hooks();
 
 // --- Sharing (v198: shared.js) ----------------------------------------------------------------------
 // A share link (?s=…): the song read from its owner's account — signed out too — and opened with the
 // Score; a link that has ended says so. Shared copies are read again now and then (the owner's changes
 // come, an ended link's copy goes); this account's conversions offered to others holding the same PDF.
-const sharedMod = import("../shared.js?v=209");
+const sharedMod = import("../shared.js?v=210");
 sharedMod.then((m) => m.startShared()).catch((err) => console.info("shared:", err?.message || err));
 if (shareToken) {
   sharedMod.then(async (m) => {
@@ -136,7 +136,7 @@ addEventListener("resonate:shared-gone", (e) => {
   const paint = async () => {
     const id = song.current;
     let s = null;
-    if (id && id[0] === "v") s = (await import("../library.js?v=209").then((l) => l.listSongs()).catch(() => [])).find((x) => x.id === id && x.sh);
+    if (id && id[0] === "v") s = (await import("../library.js?v=210").then((l) => l.listSongs()).catch(() => [])).find((x) => x.id === id && x.sh);
     if (!s) { chip.hidden = true; shownFor = null; return; }
     const key = `${id}|${s.exp}`;
     if (shownFor === key && !chip.hidden) return;

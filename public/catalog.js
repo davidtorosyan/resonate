@@ -1,7 +1,7 @@
 // The songs the Sing and Play pages offer: the bundled samples and My songs (library.js), and a
 // song's MusicXML as the pages read it — as stored.
-import { listSongs, getSong, isMusicXml } from "./library.js?v=209";
-import { applyCorr, startCorr } from "./corrections.js?v=209";
+import { listSongs, getSong, isMusicXml } from "./library.js?v=210";
+import { applyCorr, startCorr } from "./corrections.js?v=210";
 
 if (typeof document !== "undefined") startCorr(); // (the account's corrections, kept fresh: corrections.js)
 

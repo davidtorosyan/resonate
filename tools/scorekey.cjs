@@ -31,6 +31,16 @@ const SH = require('./lib/shell.cjs');
         root: d.querySelector('root-step').textContent + (d.querySelector('root-alter')?.textContent || ''), bass: d.querySelector('bass-step').textContent + (d.querySelector('bass-alter')?.textContent || ''),
         same: m.transposeXml(xml, 0) === xml,
         shifts: [m.scoreShift(-12), m.scoreShift(-10), m.scoreShift(7), m.scoreShift('fit:-5'), m.scoreShift('fit'), m.scoreShift(undefined)],
+        // (v210) an A♭ intro then the song in A, +3: each stretch by its own key (B, then C), never B♯ / D𝄪
+        mixed: (() => {
+          const x = `<score-partwise><part id="P1"><measure number="1"><attributes><key><fifths>-4</fifths></key></attributes>
+<note><pitch><step>A</step><alter>-1</alter><octave>4</octave></pitch><duration>1</duration></note></measure>
+<measure number="2"><attributes><key><fifths>3</fifths></key></attributes>
+<note><pitch><step>A</step><octave>3</octave></pitch><duration>1</duration></note>
+<note><pitch><step>C</step><alter>1</alter><octave>4</octave></pitch><duration>1</duration></note></measure></part></score-partwise>`;
+          const d = new DOMParser().parseFromString(m.transposeXml(x, 3), 'application/xml');
+          return [...d.querySelectorAll('fifths')].map((f) => f.textContent).join(',') + ' ' + [...d.querySelectorAll('pitch')].map((p) => p.querySelector('step').textContent + (p.querySelector('alter')?.textContent || '') + p.querySelector('octave').textContent).join(' ');
+        })(),
         keyFor: [m.keyFor(-12, 2), m.keyFor(undefined, -3), m.keyFor('fit:3', -2), m.keyFor(5, 0), m.keyFor('fit:1', 6)] };
     }, v);
     ok(r.fifths === '-1', `C minor +2 → D minor (fifths ${r.fifths})`);
@@ -38,6 +48,7 @@ const SH = require('./lib/shell.cjs');
     ok(r.acc === 'sharp', `the printed natural becomes a sharp (${r.acc})`);
     ok(r.root === 'B-1' && r.bass === 'D', `chord A♭/C → B♭/D (${r.root}/${r.bass})`);
     ok(r.same, '0 semitones: the same text');
+    ok(r.mixed === '5,0 B4 C4 E4', `A♭ intro + A body, +3 → B then C (${r.mixed})`);
     ok(JSON.stringify(r.shifts) === JSON.stringify([0, 2, -5, -5, 0, 0]), `scoreShift: octaves the singer's (${r.shifts})`);
     ok(JSON.stringify(r.keyFor) === JSON.stringify([-10, -3, 'fit:-2', 0, 'fit:-6']), `keyFor keeps the octave and a split (${JSON.stringify(r.keyFor)})`);
     await p0.close();
