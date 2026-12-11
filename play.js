@@ -14,30 +14,30 @@
 //
 // A PDF only (added, not converted yet: docs/LIBRARY.md) opens straight into its PDF (📄's view, no
 // Verovio): ‹ › and the pedals turn its pages, the keyboard stays under it, ⟳ reads Convert.
-import { spaceChanged } from "./nav.js?v=210";
-import { SAMPLES, loadSong, songChoices, songRev } from "./catalog.js?v=210";
-import { prepare, buildView, VIEW_LABELS, keeps } from "./playprep.js?v=210";
-import { decorate, fullName, labelOf } from "./playnames.js?v=210";
-import { loadPiano, pianoNow, holdPiano, primeHold, playPiano, keepAlive, pianoBus } from "./piano.js?v=210";
-import { parseMusicXml, DEFAULT_TEMPO } from "./musicxml.js?v=210";
-import { timeline, track, onsets, nextOnset, barAt } from "./playtime.js?v=210";
-import { listPdfIds, getPdf, persistent, dbGen } from "./library.js?v=210";
-import * as lib from "./library.js?v=210"; // (getSong; getPages where this library has it)
-import { readLayout, matchMeasures, sheetPages, focusRects, musicPages } from "./pdfmap.js?v=210";
-import { mountKeyboard } from "./keyboard.js?v=210";
-import { chordMoments, romanOf } from "./chords.js?v=210";
-import { barsText, sliceMeasures, spanInfo, placeOf, textLegend } from "./scoretext.js?v=210";
-import { remote, hasAssistant, shareFocus, shareFingering } from "./assist.js?v=210";
-import { fingerText } from "./fingertext.js?v=210";
-import { fingeringFor, stats as fingStats } from "./fingering.js?v=210";
-import { sungXml } from "./unfoldxml.js?v=210";
-import { transposeXml, scoreShift, keyFor, fold, sungIds } from "./transposexml.js?v=210";
-import { transposeKey, keyName, guessMinor, noteName } from "./music.js?v=210";
-import { fitOptions, fitKey as fitKeyOf } from "./fit.js?v=210";
-import { activeProfile } from "./profiles.js?v=210";
-import { buildScore, readSource } from "./composer.js?v=210";
-import { mountEditor } from "./scoreedit.js?v=210";
-import { corrReport, setCorrHidden, setCorrSkip, undoCorr, corrItems, applyItems } from "./corrections.js?v=210";
+import { spaceChanged } from "./nav.js?v=211";
+import { SAMPLES, loadSong, songChoices, songRev } from "./catalog.js?v=211";
+import { prepare, buildView, VIEW_LABELS, keeps } from "./playprep.js?v=211";
+import { decorate, fullName, labelOf } from "./playnames.js?v=211";
+import { loadPiano, pianoNow, holdPiano, primeHold, playPiano, keepAlive, pianoBus } from "./piano.js?v=211";
+import { parseMusicXml, pickMelody, DEFAULT_TEMPO } from "./musicxml.js?v=211";
+import { timeline, track, onsets, nextOnset, barAt } from "./playtime.js?v=211";
+import { listPdfIds, getPdf, persistent, dbGen } from "./library.js?v=211";
+import * as lib from "./library.js?v=211"; // (getSong; getPages where this library has it)
+import { readLayout, matchMeasures, sheetPages, focusRects, musicPages } from "./pdfmap.js?v=211";
+import { mountKeyboard } from "./keyboard.js?v=211";
+import { chordMoments, romanOf } from "./chords.js?v=211";
+import { barsText, sliceMeasures, spanInfo, placeOf, textLegend } from "./scoretext.js?v=211";
+import { remote, hasAssistant, shareFocus, shareFingering } from "./assist.js?v=211";
+import { fingerText } from "./fingertext.js?v=211";
+import { fingeringFor, stats as fingStats } from "./fingering.js?v=211";
+import { sungXml } from "./unfoldxml.js?v=211";
+import { transposeXml, scoreShift, keyFor, fold, sungIds } from "./transposexml.js?v=211";
+import { transposeKey, keyName, keyWords, guessMinor, noteName } from "./music.js?v=211";
+import { fitOptions, fitKey as fitKeyOf } from "./fit.js?v=211";
+import { activeProfile } from "./profiles.js?v=211";
+import { buildScore, readSource } from "./composer.js?v=211";
+import { mountEditor } from "./scoreedit.js?v=211";
+import { corrReport, setCorrHidden, setCorrSkip, undoCorr, corrItems, applyItems } from "./corrections.js?v=211";
 
 const $ = (id) => document.getElementById(id);
 const stage = $("stage"), msgEl = $("msg"), pgEl = $("pg");
@@ -517,16 +517,37 @@ function viewMenu() {
 // The song's written key ({ fifths, minor } from its first <key>) and a key's name s semitones away
 const singKeysKey = "resonate.sing.keys";
 function singKeys() { try { const o = JSON.parse(recall(singKeysKey) || "{}"); return o && typeof o === "object" ? o : {}; } catch { return {}; } }
+// (v210) the key where the singing starts — an intro in another key (Merry Little Christmas: two bars
+// in A♭, then the song in A) isn't the song's key; intro = the first key when it differs
 function writtenKey(xml) {
+  const clamp = (f) => Math.max(-7, Math.min(7, f));
+  try {
+    const d = new DOMParser().parseFromString(xml || "", "application/xml");
+    const mel = pickMelody(d.documentElement);
+    if (mel?.part) {
+      let first = null, cur = null;
+      const read = (k) => ({ fifths: clamp(Number(k.querySelector("fifths")?.textContent) || 0), minor: k.querySelector("mode")?.textContent.trim() === "minor" });
+      out: for (const m of mel.part.querySelectorAll(":scope > measure")) {
+        for (const el of m.children) {
+          if (el.nodeName === "attributes") { const k = el.querySelector("key"); if (k) { cur = read(k); first ??= cur; } }
+          else if (el.nodeName === "note" && el.querySelector(":scope > pitch") && (el.querySelector(":scope > voice")?.textContent.trim() || "1") === mel.voice) break out;
+        }
+      }
+      if (cur) return { ...cur, intro: first && first.fifths !== cur.fifths ? first : null };
+    }
+  } catch {}
   const m = /<key\b[^>]*>([\s\S]*?)<\/key>/.exec(xml || "");
   const f = m ? Number((/<fifths>\s*(-?\d+)/.exec(m[1]) || [])[1]) || 0 : 0;
-  return { fifths: Math.max(-7, Math.min(7, f)), minor: !!m && /<mode>\s*minor/.test(m[1]) };
+  return { fifths: clamp(f), minor: !!m && /<mode>\s*minor/.test(m[1]), intro: null };
 }
+const keyMinor = () => (S.wkey?.minor || !!songSing()?.minor);
 function keyLabel(s, menu = false) {
   const w = S.wkey || { fifths: 0, minor: false };
-  const name = keyName(s ? transposeKey(w.fifths, s).fifths : w.fifths, w.minor);
+  const name = keyName(s ? transposeKey(w.fifths, s).fifths : w.fifths, keyMinor());
   return menu && !s ? `As written · ${name}` : name;
 }
+// "C major" — the key s semitones from the song's, in words
+const keyWordsAt = (s) => { const w = S.wkey || { fifths: 0 }; return keyWords(s ? transposeKey(w.fifths, s).fifths : w.fifths, keyMinor()); };
 // (v200) Two keys: Sing's (the sung parts: resonate.sing.keys, per song) and the Score's (every
 // other part). Linked by default — the Score in Sing's key; unlinked, the Score's own
 // (resonate.play[id].keyLink false + pianoKey, −5…+6). The octave is the singer's: the Score shows
@@ -1918,13 +1939,14 @@ function renderPop() {
   } else if (popFor === keyBtn) {
     const linked = S.st.keyLink !== false, cur = singKeys()[S.song] ?? 0, p = S.shift || 0;
     const notes = singNotes(), prof = activeProfile();
-    h += `<div class="bp-h">Singing</div><div class="bp-k"><button type="button" data-a="ks:-1" aria-label="Singing down a semitone">−</button>${selHtml("ksel", singOptions(notes, prof, cur), cur)}<button type="button" data-a="ks:1" aria-label="Singing up a semitone">+</button></div>`;
+    h += `<div class="bp-h">Singing <b>${esc(keyWordsAt(scoreShift(cur)))}</b></div><div class="bp-k"><button type="button" data-a="ks:-1" aria-label="Singing down a semitone">−</button>${selHtml("ksel", singOptions(notes, prof, cur), cur)}<button type="button" data-a="ks:1" aria-label="Singing up a semitone">+</button></div>`;
     h += `<div class="bp-range">${rangeLine(notes, prof, cur)}</div>`;
     h += `<div class="bp-link"><button type="button" data-a="link" aria-pressed="${linked}" aria-label="${linked ? "Linked: the score follows the singing" : "Unlinked"}" title="${linked ? "Linked" : "Unlinked"}">${linked ? LINK_SVG + "linked" : UNLINK_SVG + "unlinked"}</button></div>`;
     const sg = [{ label: "", items: [] }];
     for (let t = -5; t <= 6; t++) sg[0].items.push([tLabel(t) + (t ? "" : " · as written"), String(t)]);
-    h += `<div class="bp-h">Score</div><div class="bp-k"><button type="button" data-a="kp:-1" aria-label="Score down a semitone">−</button>${selHtml("psel", sg, p)}<button type="button" data-a="kp:1" aria-label="Score up a semitone">+</button></div>`;
-    h += `<div class="bp-foot">Written in ${esc(keyLabel(0))}${cur || p || !linked ? '<button type="button" data-a="kreset">Reset</button>' : ""}</div>`;
+    h += `<div class="bp-h">Score <b>${esc(keyWordsAt(p))}</b></div><div class="bp-k"><button type="button" data-a="kp:-1" aria-label="Score down a semitone">−</button>${selHtml("psel", sg, p)}<button type="button" data-a="kp:1" aria-label="Score up a semitone">+</button></div>`;
+    const intro = S.wkey?.intro ? ` · intro ${keyName(S.wkey.intro.fifths, S.wkey.intro.minor)}` : "";
+    h += `<div class="bp-foot">Written in ${esc(keyWordsAt(0) + intro)}${cur || p || !linked ? '<button type="button" data-a="kreset">Reset</button>' : ""}</div>`;
   } else {
     const off = pdf.on, set = PART_SET[S.view] || "", V = S.P.views;
     const parts = [["v", "Voice", !!(V.melody || V.score)], ["r", "Right", !!V.rh], ["l", "Left", !!V.lh]].filter((x) => x[2]);
@@ -4953,7 +4975,7 @@ async function pdfCheck(id, source) {
 }
 // A song's PDF from the cloud (sync.js fetchPdf: signed in, synced) → true when it's here now.
 async function cloudPdf(id) {
-  try { return await (await import("./sync.js?v=210")).fetchPdf(id); } catch (err) { console.warn("pdf from the cloud", err); return false; }
+  try { return await (await import("./sync.js?v=211")).fetchPdf(id); } catch (err) { console.warn("pdf from the cloud", err); return false; }
 }
 
 // (back from the PDF: the sheet is laid out again at once if the stage changed meanwhile — a rotation)
@@ -5570,7 +5592,7 @@ async function songMap(doc) {
     const kept = S.st.pdfMusic;
     if (kept && kept.n === n && Array.isArray(kept.music) && kept.music.length >= last) music = kept.music;
     else {
-      const { findStaves } = await import("./omr/pdfprep.js?v=210");
+      const { findStaves } = await import("./omr/pdfprep.js?v=211");
       const t0 = performance.now();
       music = await musicPages(doc, findStaves, { need: last });
       S.t.pdfMusic = ms(t0);

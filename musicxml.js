@@ -52,6 +52,10 @@ export function parseMusicXml(xmlText, fallbackName = "Untitled") {
   const tempo = findTempo(root);
   let divisions = 1;
   let fifths = null, mode = null;
+  // (v210) the key in effect as the melody goes (kf on each note: Sing spells a transposed note in
+  // its own key's terms) and the song's key = the one where the singing starts — an intro in
+  // another key (Merry Little Christmas: two bars in A♭, then A) isn't the song's key
+  let curFifths = null, curMode = null, sungKey = null;
   let beats = null, beatType = null;
   let meter = null; // the time signature in effect (changes too, not only the first)
   const notes = [];
@@ -112,9 +116,10 @@ export function parseMusicXml(xmlText, fallbackName = "Untitled") {
         const d = text(el.querySelector("divisions"));
         if (d) divisions = Number(d) || 1;
         const f = text(el.querySelector("key > fifths"));
-        if (f && fifths === null) {
-          fifths = Number(f);
-          mode = { major: "major", minor: "minor" }[text(el.querySelector("key > mode"))] || null;
+        if (f) {
+          curFifths = Number(f);
+          curMode = { major: "major", minor: "minor" }[text(el.querySelector("key > mode"))] || null;
+          if (fifths === null) { fifths = curFifths; mode = curMode; }
         }
         if (el.querySelector("time > beats")) {
           meter = [Number(text(el.querySelector("time > beats"))) || 4, Number(text(el.querySelector("time > beat-type"))) || 4];
@@ -207,7 +212,8 @@ export function parseMusicXml(xmlText, fallbackName = "Untitled") {
         continue;
       }
       lineStart = false;
-      notes.push({ midi, letter, alter, onset, dur, measure: mNum, mi, verses, restBefore: restPending, tieOpen: tieTypes.includes("start"), ...(fermata ? { fermata: true } : {}) });
+      if (!sungKey) sungKey = { fifths: curFifths ?? 0, mode: curMode };
+      notes.push({ midi, letter, alter, kf: curFifths ?? 0, onset, dur, measure: mNum, mi, verses, restBefore: restPending, tieOpen: tieTypes.includes("start"), ...(fermata ? { fermata: true } : {}) });
       restPending = false;
     }
     measureStart += maxPos;
@@ -217,7 +223,8 @@ export function parseMusicXml(xmlText, fallbackName = "Untitled") {
 
   const verses = [...verseSet].sort((a, b) => (Number(a) || 0) - (Number(b) || 0) || a.localeCompare(b));
   const score = {
-    title, partName, fifths: fifths ?? 0, mode, tempo: tempo ?? DEFAULT_TEMPO, tempoFromScore: tempo !== null,
+    title, partName, fifths: sungKey ? sungKey.fifths : fifths ?? 0, mode: sungKey ? sungKey.mode : mode,
+    ...(sungKey && fifths !== null && fifths !== sungKey.fifths ? { introFifths: fifths } : {}), tempo: tempo ?? DEFAULT_TEMPO, tempoFromScore: tempo !== null,
     beats: beats ?? 4, beatType: beatType ?? 4, verses, measures, length: measureStart, notes,
     meters: meters.map((m) => m || [beats ?? 4, beatType ?? 4]),
     finalBass: finalBass(parts),
@@ -559,7 +566,7 @@ export function notesForVerse(score, verse) {
   let lastSyl = null;
   return score.notes.map((n) => {
     const v = n.verses[verse];
-    const base = { midi: n.midi, letter: n.letter, alter: n.alter, onset: n.onset, dur: n.dur, measure: n.measure, restBefore: n.restBefore, pass: n.pass ?? 1, ...(n.fermata ? { fermata: true } : {}) };
+    const base = { midi: n.midi, letter: n.letter, alter: n.alter, kf: n.kf, onset: n.onset, dur: n.dur, measure: n.measure, restBefore: n.restBefore, pass: n.pass ?? 1, ...(n.fermata ? { fermata: true } : {}) };
     if (v) {
       lastSyl = v;
       return { ...base, text: v.text, syllabic: v.syllabic, melisma: false };
