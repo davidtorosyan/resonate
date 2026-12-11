@@ -29,7 +29,9 @@
 //   35  OCR: Armenian — the LSTM's hye+eng words on Armenian lyric lines, the legacy engine
 //       reading in English for the rest; patch 0033: a word the text font can't draw sized as
 //       Latin, not dropped as too big ("Siro Yerg", v196)
-export const ENGINE_N = 35;
+//   36  patch 0034: a head on a line or ledger also tried a pixel below it (a whole note on a
+//       ledger a pixel low was dropped: "Have Yourself A Merry" bar 11, "sight.", v212)
+export const ENGINE_N = 36;
 // The minor counts the clean-ups' versions within a major, and starts again at 0 with each new
 // major (the owner, v197: 34.2 → 35.0, not 35.2). The clean-ups' history, for reference:
 //   v152  the first minor kept (then 1): every clean-up up to v151's, extras.js's text, at conversion only

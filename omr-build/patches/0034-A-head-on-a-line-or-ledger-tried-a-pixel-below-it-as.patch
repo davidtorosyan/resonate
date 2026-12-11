@@ -1,0 +1,26 @@
+From f84c83a175fe772bacf3aea4700b9d4e49ebec69 Mon Sep 17 00:00:00 2001
+From: build <build@localhost>
+Date: Fri, 11 Dec 2026 19:24:44 +0000
+Subject: [PATCH] A head on a line or ledger tried a pixel below it as well as
+ above (the offsets were one short: 0, -1 only)
+
+---
+ .../java/org/audiveris/omr/sheet/note/NoteHeadsBuilder.java     | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/app/src/main/java/org/audiveris/omr/sheet/note/NoteHeadsBuilder.java b/app/src/main/java/org/audiveris/omr/sheet/note/NoteHeadsBuilder.java
+index d0d7f3e46..cb797fff1 100644
+--- a/app/src/main/java/org/audiveris/omr/sheet/note/NoteHeadsBuilder.java
++++ b/app/src/main/java/org/audiveris/omr/sheet/note/NoteHeadsBuilder.java
+@@ -1914,7 +1914,7 @@ public class NoteHeadsBuilder
+ 
+                 return offsets;
+             } else { // OnLine
+-                final int[] offsets = new int[1 + params.maxClosedDy];
++                final int[] offsets = new int[1 + (2 * params.maxClosedDy)];
+ 
+                 // 0, -1, +1, -2, +2, ...
+                 for (int i = 0; i < offsets.length; i++) {
+-- 
+2.43.0
+
