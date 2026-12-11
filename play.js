@@ -14,30 +14,30 @@
 //
 // A PDF only (added, not converted yet: docs/LIBRARY.md) opens straight into its PDF (📄's view, no
 // Verovio): ‹ › and the pedals turn its pages, the keyboard stays under it, ⟳ reads Convert.
-import { spaceChanged } from "./nav.js?v=208";
-import { SAMPLES, loadSong, songChoices, songRev } from "./catalog.js?v=208";
-import { prepare, buildView, VIEW_LABELS, keeps } from "./playprep.js?v=208";
-import { decorate, fullName, labelOf } from "./playnames.js?v=208";
-import { loadPiano, pianoNow, holdPiano, primeHold, playPiano, keepAlive, pianoBus } from "./piano.js?v=208";
-import { parseMusicXml, DEFAULT_TEMPO } from "./musicxml.js?v=208";
-import { timeline, track, onsets, nextOnset, barAt } from "./playtime.js?v=208";
-import { listPdfIds, getPdf, persistent, dbGen } from "./library.js?v=208";
-import * as lib from "./library.js?v=208"; // (getSong; getPages where this library has it)
-import { readLayout, matchMeasures, sheetPages, focusRects, musicPages } from "./pdfmap.js?v=208";
-import { mountKeyboard } from "./keyboard.js?v=208";
-import { chordMoments, romanOf } from "./chords.js?v=208";
-import { barsText, sliceMeasures, spanInfo, placeOf, textLegend } from "./scoretext.js?v=208";
-import { remote, hasAssistant, shareFocus, shareFingering } from "./assist.js?v=208";
-import { fingerText } from "./fingertext.js?v=208";
-import { fingeringFor, stats as fingStats } from "./fingering.js?v=208";
-import { sungXml } from "./unfoldxml.js?v=208";
-import { transposeXml, scoreShift, keyFor, fold, sungIds } from "./transposexml.js?v=208";
-import { transposeKey, keyName, guessMinor, noteName } from "./music.js?v=208";
-import { fitOptions, fitKey as fitKeyOf } from "./fit.js?v=208";
-import { activeProfile } from "./profiles.js?v=208";
-import { buildScore, readSource } from "./composer.js?v=208";
-import { mountEditor } from "./scoreedit.js?v=208";
-import { corrReport, setCorrHidden, setCorrSkip, undoCorr, corrItems, applyItems } from "./corrections.js?v=208";
+import { spaceChanged } from "./nav.js?v=209";
+import { SAMPLES, loadSong, songChoices, songRev } from "./catalog.js?v=209";
+import { prepare, buildView, VIEW_LABELS, keeps } from "./playprep.js?v=209";
+import { decorate, fullName, labelOf } from "./playnames.js?v=209";
+import { loadPiano, pianoNow, holdPiano, primeHold, playPiano, keepAlive, pianoBus } from "./piano.js?v=209";
+import { parseMusicXml, DEFAULT_TEMPO } from "./musicxml.js?v=209";
+import { timeline, track, onsets, nextOnset, barAt } from "./playtime.js?v=209";
+import { listPdfIds, getPdf, persistent, dbGen } from "./library.js?v=209";
+import * as lib from "./library.js?v=209"; // (getSong; getPages where this library has it)
+import { readLayout, matchMeasures, sheetPages, focusRects, musicPages } from "./pdfmap.js?v=209";
+import { mountKeyboard } from "./keyboard.js?v=209";
+import { chordMoments, romanOf } from "./chords.js?v=209";
+import { barsText, sliceMeasures, spanInfo, placeOf, textLegend } from "./scoretext.js?v=209";
+import { remote, hasAssistant, shareFocus, shareFingering } from "./assist.js?v=209";
+import { fingerText } from "./fingertext.js?v=209";
+import { fingeringFor, stats as fingStats } from "./fingering.js?v=209";
+import { sungXml } from "./unfoldxml.js?v=209";
+import { transposeXml, scoreShift, keyFor, fold, sungIds } from "./transposexml.js?v=209";
+import { transposeKey, keyName, guessMinor, noteName } from "./music.js?v=209";
+import { fitOptions, fitKey as fitKeyOf } from "./fit.js?v=209";
+import { activeProfile } from "./profiles.js?v=209";
+import { buildScore, readSource } from "./composer.js?v=209";
+import { mountEditor } from "./scoreedit.js?v=209";
+import { corrReport, setCorrHidden, setCorrSkip, undoCorr, corrItems, applyItems } from "./corrections.js?v=209";
 
 const $ = (id) => document.getElementById(id);
 const stage = $("stage"), msgEl = $("msg"), pgEl = $("pg");
@@ -3062,6 +3062,23 @@ function mutedKeys() {
   const keys = new Set(Array.isArray(list) ? list.filter((k) => groups.some((g) => g.key === k)) : []);
   return keys.size >= groups.length ? new Set() : keys;
 }
+// The groups made louder (the owner, v209: "make the voice louder than the left and right hands …
+// similar notes in the chords … I cannot hear the melody"): the voice chip's third state — heard,
+// louder, muted. Kept per song and view in resonate.play[id].loud = { score: [keys] }; only voice
+// chips, and never one muted.
+function loudKeys() {
+  const groups = hearGroups(), muted = mutedKeys();
+  const list = groups.length ? S.st.loud?.[S.view] : null;
+  return new Set(Array.isArray(list) ? list.filter((k) => !muted.has(k) && groups.some((g) => g.key === k && g.hand === "voice")) : []);
+}
+// For playtime track: (el) → louder; null when none is.
+function loudOf() {
+  const loud = loudKeys();
+  if (!loud.size) return null;
+  const on = fingOn();
+  return (e) => loud.has(groupOfEl(e, on)?.key);
+}
+const LOUD = 1.6, SOFT = 0.62; // (a louder part's notes; everything else then: ~8 dB between them)
 // For playtime track: (el) → heard; null when everything is heard (v79's schedule exactly).
 function hearOf() {
   const muted = mutedKeys();
@@ -3077,10 +3094,10 @@ let hearDrawn = "", hearShape = ""; // (the chips drawn — with their state; wi
 function renderHear() {
   if (loading()) return;
   const groups = S.ready && !pdf.on ? hearGroups() : [];
-  const muted = mutedKeys();
+  const muted = mutedKeys(), loud = loudKeys();
   hearEl.hidden = groups.length < 2;
   hearShape = groups.map((g) => g.key + "=" + g.label + "=" + g.hand).join(",");
-  const key = groups.map((g) => g.key + (muted.has(g.key) ? "-" : "+")).join(",") + " " + hearShape;
+  const key = groups.map((g) => g.key + (muted.has(g.key) ? "-" : loud.has(g.key) ? "!" : "+")).join(",") + " " + hearShape;
   if (key !== hearDrawn) {
     hearDrawn = key;
     hearEl.replaceChildren(...groups.map((g) => {
@@ -3091,6 +3108,11 @@ function renderHear() {
       b.textContent = g.label;
       b.title = g.label;
       b.setAttribute("aria-pressed", String(!muted.has(g.key)));
+      if (loud.has(g.key)) {
+        b.dataset.loud = "";
+        b.insertAdjacentHTML("afterbegin", LOUD_ICON);
+        b.title = g.label + " louder";
+      }
       return b;
     }));
   }
@@ -3153,14 +3175,23 @@ hearEl.addEventListener("click", (e) => {
     b.classList.add("nope");
   }
 });
-// → false when refused (the last one heard).
+const LOUD_ICON = '<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" style="vertical-align:-3px;margin-right:3px"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z" fill="currentColor"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
+// → false when refused (the last one heard). A voice chip goes heard → louder → muted → heard.
 function toggleHear(key) {
   const groups = hearGroups();
-  if (!groups.some((g) => g.key === key)) return true;
-  const muted = mutedKeys();
+  const g = groups.find((o) => o.key === key);
+  if (!g) return true;
+  const muted = mutedKeys(), loud = loudKeys();
   if (muted.has(key)) muted.delete(key);
-  else if (muted.size + 1 < groups.length) muted.add(key);
+  else if (g.hand === "voice" && !loud.has(key)) loud.add(key);
+  else if (muted.size + 1 < groups.length) { muted.add(key); loud.delete(key); }
+  else if (loud.has(key)) loud.delete(key); // (the one heard: back to as written)
   else return false; // (at least one heard)
+  const l = S.st.loud && typeof S.st.loud === "object" && !Array.isArray(S.st.loud) ? { ...S.st.loud } : {};
+  if (loud.size) l[S.view] = [...loud];
+  else delete l[S.view];
+  if (Object.keys(l).length) S.st.loud = l;
+  else delete S.st.loud;
   const h = S.st.hear && typeof S.st.hear === "object" && !Array.isArray(S.st.hear) ? { ...S.st.hear } : {};
   if (muted.size) h[S.view] = groups.filter((g) => muted.has(g.key)).map((g) => g.key);
   else delete h[S.view];
@@ -4296,7 +4327,7 @@ function trackArgs(kind) {
 function trackOf(args) {
   // (a chord picked sounds whatever the chips say: it's what was asked for — what the view draws of it)
   const vk = viewKeep(), keep = args.only ? (e) => args.only.has(e.id) && vk(e) : playKeep();
-  const tr = track(songTime(), { bars: args.bars, span: args.span, keep, base: args.base, hear: args.only ? null : hearOf() });
+  const tr = track(songTime(), { bars: args.bars, span: args.span, keep, base: args.base, hear: args.only ? null : hearOf(), loud: args.only ? null : loudOf() });
   // (from the page: once only rests are left, the music's over — it stops after the last note heard)
   if (!args.span) {
     let last = -1;
@@ -4306,7 +4337,10 @@ function trackOf(args) {
   return { ...tr, base: args.base, from: args.from };
 }
 // Its events: the bar marks and the notes, in time (a bar's mark before its notes).
-const eventsOf = (tr) => [...tr.bars.map((b) => ({ bar: true, ...b })), ...tr.items, ...(tr.rests || [])].sort((x, y) => x.sec - y.sec || (y.bar ? 1 : 0) - (x.bar ? 1 : 0));
+// (nothing from the end on: a bar of rests after the last note heard would turn the page to it —
+// the owner, v209: "it scrolls to the next page, which is all rests, and just lands there" — and a
+// loop's next round starts there)
+const eventsOf = (tr) => [...tr.bars.map((b) => ({ bar: true, ...b })), ...tr.items, ...(tr.rests || [])].filter((e) => e.sec < tr.len - 1e-6 || (e.bar && e.sec <= 0)).sort((x, y) => x.sec - y.sec || (y.bar ? 1 : 0) - (x.bar ? 1 : 0));
 
 async function playStart(kind, loop = false) {
   if (pdf.on || !S.ready || (kind === "span" && !S.sel)) return;
@@ -4327,7 +4361,7 @@ async function playStart(kind, loop = false) {
     state: loop ? "looping" : "playing", kind, starting: true, a, piano: null, args, tr, ev, base: tr.base, from: tr.from,
     speed: S.speed, t0: 0, s0: 0, round: 0, idx: 0, sched: [], log: [],
     lit: new Map(), litKey: "", sysEl: null, k: -1, kr: -1, mi: -1, musicPage: 0, turns: [], defer: null,
-    busyInk: [], drawn: -1, fingAt: null, litNow: null,
+    busyInk: [], drawn: -1, fingAt: null, litNow: null, endAt: null,
   });
   activity("play");
   playButtons();
@@ -4371,7 +4405,7 @@ function pump() {
       continue;
     }
     const e = ev[PB.idx], X = PB.round * len + e.sec, when = whenOf(X);
-    if (when >= until) break;
+    if (when >= until || (PB.endAt != null && X >= PB.endAt - 1e-6)) break;
     PB.idx++;
     if (when < now - 0.05) continue; // (missed: the page was held up longer than the lookahead)
     if (e.bar) { PB.sched.push({ bar: true, when, k: e.k, mi: e.mi, round: PB.round }); continue; }
@@ -4379,7 +4413,7 @@ function pump() {
     const x = { id: e.id, midi: e.midi, when, end: when + Math.max(e.dur / PB.speed, MIN_LIT), sound: e.sound, muted: !!e.muted, X, round: PB.round, hand: e.hand ??= handOf(S.P.facts.get(e.id) || {}, e.id) };
     if (e.sound) {
       const hold = e.hold / PB.speed, tmp = [];
-      x.g = playPiano(a, PB.piano, Math.max(when, now), hold, e.midi, level(e.n) * (e.acc || 1), tmp, PB.bus);
+      x.g = playPiano(a, PB.piano, Math.max(when, now), hold, e.midi, level(e.n) * (e.acc || 1) * (PB.tr.loud ? (e.loud ? LOUD : SOFT) : 1), tmp, PB.bus);
       x.src = tmp[0];
       x.off = when + hold;
       x.stop = when + Math.max(0.12, hold) + 0.8;
@@ -4404,6 +4438,7 @@ function frame() {
   if (!a || a.state === "closed") { stopPlay(); return; }
   const now = a.currentTime - (a.outputLatency || a.baseLatency || 0); // (what is heard now)
   if (PB.state === "playing" && now >= whenOf(PB.tr.len) + 0.05) { stopPlay(true); return; }
+  if (PB.endAt != null && now >= whenOf(PB.endAt) + 0.05) { stopPlay(true); return; }
   const lit = new Map();
   let bar = null;
   for (const e of PB.sched) {
@@ -4641,7 +4676,7 @@ function playButtons() {
   const on = PB.state !== "idle" || PB.starting;
   setIcon(playBtn, on ? "stop" : "play", on ? "Stop" : "Play");
   playBtn.disabled = !on && (!S.ready || pdf.on);
-  selLoopBtn.setAttribute("aria-pressed", String(PB.state === "looping"));
+  selLoopBtn.setAttribute("aria-pressed", String(PB.state === "looping" && PB.endAt == null));
   remote.changedSoon();
 }
 
@@ -4664,7 +4699,8 @@ function placeSelbar(why = "place") {
   const was = !selbar.hidden;
   selbar.hidden = !show;
   if (!show) return;
-  selLoopBtn.hidden = selClearBtn.hidden = selMarkBtn.hidden = !S.sel;
+  selClearBtn.hidden = selMarkBtn.hidden = !S.sel;
+  selLoopBtn.hidden = !S.sel && !on; // (v209: while the song plays too — it loops what ▶ plays)
   if (S.unf) selMarkBtn.hidden = true;
   const st = stage.getBoundingClientRect();
   const w = selbar.offsetWidth, h = selbar.offsetHeight, m = 10;
@@ -4734,8 +4770,27 @@ function pageInk(st) {
   return ink;
 }
 
-playBtn.addEventListener("click", () => (PB.state !== "idle" || PB.starting ? stopPlay() : playStart(S.sel ? "span" : "page")));
-selLoopBtn.addEventListener("click", () => (PB.state === "looping" ? stopPlay() : playStart("span", true)));
+playBtn.addEventListener("click", () => (PB.state !== "idle" || PB.starting ? stopPlay() : S.sel ? playStart("span") : playStart("page", !!S.loopAll)));
+// ⟳: a stretch idle → loop it; playing → loops from here on, in place (the owner, v209: "loop a song
+// when I hit play … even if I don't select a section"); looping a stretch → ■; looping the song →
+// plays on to its end. The song's loop is kept for the next ▶ (S.loopAll, this visit).
+selLoopBtn.addEventListener("click", () => {
+  if (PB.state === "playing") {
+    PB.state = "looping";
+    if (PB.kind === "page") S.loopAll = true;
+    playButtons();
+  } else if (PB.state === "looping" && PB.kind === "page") {
+    // (the round heard now plays to its end, then it stops: what's scheduled past it is taken back)
+    S.loopAll = false;
+    if (PB.piano) {
+      const now = PB.a.currentTime, X = PB.s0 + (now - PB.t0) * PB.speed;
+      PB.endAt = (Math.floor(X / PB.tr.len + 1e-9) + 1) * PB.tr.len;
+      reschedule(now);
+    } else PB.state = "playing";
+    playButtons();
+  } else if (PB.state === "looping") stopPlay();
+  else if (S.sel) playStart("span", true);
+});
 selClearBtn.addEventListener("click", () => { if (PB.kind === "span") stopPlay(); clearSel(); });
 speedSel.addEventListener("change", () => setSpeed(Number(speedSel.value)));
 
@@ -4898,7 +4953,7 @@ async function pdfCheck(id, source) {
 }
 // A song's PDF from the cloud (sync.js fetchPdf: signed in, synced) → true when it's here now.
 async function cloudPdf(id) {
-  try { return await (await import("./sync.js?v=208")).fetchPdf(id); } catch (err) { console.warn("pdf from the cloud", err); return false; }
+  try { return await (await import("./sync.js?v=209")).fetchPdf(id); } catch (err) { console.warn("pdf from the cloud", err); return false; }
 }
 
 // (back from the PDF: the sheet is laid out again at once if the stage changed meanwhile — a rotation)
@@ -5515,7 +5570,7 @@ async function songMap(doc) {
     const kept = S.st.pdfMusic;
     if (kept && kept.n === n && Array.isArray(kept.music) && kept.music.length >= last) music = kept.music;
     else {
-      const { findStaves } = await import("./omr/pdfprep.js?v=208");
+      const { findStaves } = await import("./omr/pdfprep.js?v=209");
       const t0 = performance.now();
       music = await musicPages(doc, findStaves, { need: last });
       S.t.pdfMusic = ms(t0);
@@ -6480,7 +6535,6 @@ async function scoreRun(action, a = {}) {
           const r = await scoreRun("score_select", { from_measure: a.from_measure ?? a.to_measure, to_measure: a.to_measure ?? a.from_measure });
           if (!r.ok) return r;
         }
-        if (a.loop && !S.sel) return no("A loop plays a stretch: give from_measure and to_measure (or pick one on the page).");
         if (a.speed != null) {
           const want = Number(a.speed) > 1.5 ? Number(a.speed) / 100 : Number(a.speed);
           setSpeed(SPEEDS.reduce((x, y) => (Math.abs(y - want) < Math.abs(x - want) ? y : x)));

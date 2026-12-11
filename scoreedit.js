@@ -25,10 +25,10 @@ import {
   parseLyrics, lyricsText, partEvents, partText, totalOf, setLength, padParts, dropBar, syllableIndex, timeOf,
   spell, stepTo, posOf, pitchOfStep, durLetter, START_OCTAVE, placeEvent, eventAt, onsetOf,
   insertAt, removeRange, resize, isFill, fillersOf,
-} from "./composer.js?v=208";
-import { openMic, ANALYSIS_LAG, INPUT_LAG } from "./pitch.js?v=208";
-import { playClick } from "./piano.js?v=208";
-import { transcribe } from "./hummelody.js?v=208";
+} from "./composer.js?v=209";
+import { openMic, ANALYSIS_LAG, INPUT_LAG } from "./pitch.js?v=209";
+import { playClick } from "./piano.js?v=209";
+import { transcribe } from "./hummelody.js?v=209";
 const PN = ["voice", "rh", "lh"];
 const CLIP = "resonate.compose.clip";
 const HOLD_MS = 500;
@@ -74,6 +74,9 @@ const IC = {
   cut: ico('<circle cx="6" cy="18" r="3"/><circle cx="18" cy="18" r="3"/><path d="M8.1 16L19 4M15.9 16L5 4"/>'),
   paste: ico('<rect x="5" y="4" width="14" height="17" rx="2"/><rect x="9" y="2" width="6" height="4" rx="1"/>'),
   del: ico('<path d="M3 6h18M8 6V4h8v2M5 6l1 14h12l1-14M10 10v7M14 10v7"/>'),
+  dup: ico('<rect x="9" y="9" width="11" height="11" rx="2"/><rect x="4" y="4" width="11" height="11" rx="2"/><path d="M14.5 12.5v5M12 15h5"/>'),
+  lock: ico('<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>'),
+  unlock: ico('<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 7.7-1.5"/>'),
   clear: ico('<circle cx="12" cy="12" r="9"/><path d="M9 9l6 6M15 9l-6 6"/>'),
   tools: ico('<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>'),
   up: ico('<path d="M12 20V6M6 12l6-6 6 6"/><text x="19" y="22" font-size="9" stroke="none" fill="currentColor" font-weight="700">8</text>'),
@@ -189,6 +192,7 @@ select.chip { touch-action: manipulation; text-align: center; padding: 0 6px; }
 .se-float.chords .ci small { font-size: 12px; color: rgba(232,232,240,0.7); }
 .se .chb svg { width: 22px; height: 26px; }
 .se .icb { padding: 0; width: 44px; display: inline-flex; align-items: center; justify-content: center; }
+.se .lockb[aria-pressed="true"] { color: #ffb27a; }
 .se .ic, .se-float .ic { width: 22px; height: 22px; flex: none; }
 .se-float.menu { display: flex; flex-direction: row; flex-wrap: nowrap; gap: 2px; padding: 6px; max-width: calc(100vw - 16px); overflow-x: auto; }
 .se-float.menu .mi, .se-float.menu .rt { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; border-color: transparent; background: none; min-height: 52px; min-width: 52px; padding: 4px 6px; font-size: 11px; line-height: 1.1; text-align: center; }
@@ -382,7 +386,11 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview, onR
   moreB.innerHTML = IC.gear;
   const done = btn("Done", "Done editing", () => onDone?.());
   done.className = "done";
-  const selBits = [partL, wordB];
+  // (v209) a chord from the chords panel comes in locked — dragged up or down it moves by octaves,
+  // its notes together, no note of it picked or changed; this unlocks it (or locks any chord)
+  const lockB = btn("", "Lock the chord", () => setLock());
+  lockB.className = "icb lockb";
+  const selBits = [partL, lockB, wordB];
   // (v172) Select: a menu — drag to select (a drag picks a stretch, a tap extends it, instead of
   // moving a note), copy, cut, paste, delete, clear; the long press's menu is gone
   const selB = btn("", "Select", () => toggle("sel"));
@@ -400,10 +408,12 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview, onR
   // music it shows where it lands, let go it's put in there (the owner: "floating notes … I can move
   // around with my paddle and place where I want"; pasting at the selection gave no choice of place)
   const pasteB = item(IC.paste, "Paste", () => { if (clip()?.evs?.length) { E.clipOut = true; E.panel = null; fillClip(); show(); } });
+  // (v209) Duplicate: copy, then the clip out at once — dragged where the copy goes
+  const dupB = item(IC.dup, "Duplicate", () => { if (copy()) { E.clipOut = true; E.panel = null; fillClip(); show(); } });
   const delB = item(IC.del, "Delete", () => { E.panel = null; del(); });
   const clearB = item(IC.clear, "Clear selection", () => select(null));
   clearB.querySelector("span").textContent = "Clear";
-  const selP = el("div", { className: "se-float menu" }, [copyB, cutB, pasteB, delB, clearB]);
+  const selP = el("div", { className: "se-float menu" }, [dupB, copyB, cutB, pasteB, delB, clearB]);
   // (v172) the finer tools: octave, tie — off the bar, in a menu
   const toolsB = btn("", "Tools: octave, tie", () => toggle("tools"));
   toolsB.className = "icb";
@@ -683,7 +693,7 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview, onR
   // (v186) the note a tap on the selected chord will land on: its index in the chord, or null (all of it)
   function nextOf(ids) {
     const s = E.sel; if (!s || s.j > s.i) return null;
-    const e = cur(); if (!e || e.kind !== "note" || e.notes.length < 2) return null;
+    const e = cur(); if (!e || e.kind !== "note" || e.notes.length < 2 || e.lock) return null;
     const order = upOrder(e), at = s.n == null ? -1 : order.indexOf(s.n);
     return at + 1 < order.length ? order[at + 1] : null;
   }
@@ -692,7 +702,7 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview, onR
     if (!s) return;
     if (s.j > s.i) { pick(ids); return; }
     const e = cur();
-    if (e && e.kind === "note" && e.notes.length > 1) {
+    if (e && e.kind === "note" && e.notes.length > 1 && !e.lock) {
       const order = upOrder(e), at = s.n == null ? -1 : order.indexOf(s.n);
       E.sel = { ...s };
       if (at + 1 < order.length) E.sel.n = order[at + 1]; else delete E.sel.n;
@@ -835,9 +845,18 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview, onR
       for (const k of objs) {
         const e = P[part][k], pos = e.kind === "note" ? Math.min(...e.notes.map(posOf)) : base;
         delete e.fill;
-        e.kind = "note"; e.notes = triadNear(c, pos);
+        e.kind = "note"; e.notes = triadNear(c, pos); e.lock = true;
       }
     });
+  }
+  function setLock() {
+    if (!E.sel) return;
+    const { part, i, j } = E.sel, evs = evsOf(part);
+    const chords = [];
+    for (let k = i; k <= j; k++) if (evs[k]?.kind === "note" && evs[k].notes.length > 1) chords.push(k);
+    if (!chords.length) return;
+    const to = !chords.every((k) => evs[k].lock);
+    apply((P) => { for (const k of chords) { if (to) P[part][k].lock = true; else delete P[part][k].lock; } });
   }
   function setRestMode(on) {
     E.restMode = on;
@@ -893,7 +912,7 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview, onR
     if (!E.sel) return false;
     const { part, i, j } = E.sel;
     const t = tagged();
-    const evs = t.P[part].slice(i, j + 1).map((e) => ({ kind: e.kind, notes: e.notes, dur: e.dur, tie: e.tie, ...(e.fill ? { fill: true } : {}), ...(part === "voice" && e._syl !== undefined ? { syl: e._syl } : {}) }));
+    const evs = t.P[part].slice(i, j + 1).map((e) => ({ kind: e.kind, notes: e.notes, dur: e.dur, tie: e.tie, ...(e.fill ? { fill: true } : {}), ...(e.lock ? { lock: true } : {}), ...(part === "voice" && e._syl !== undefined ? { syl: e._syl } : {}) }));
     if (!evs.some((e) => !e.fill)) return false;
     try { localStorage.setItem(CLIP, JSON.stringify({ part, evs })); } catch { E.clip = { part, evs }; }
     return true;
@@ -905,7 +924,7 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview, onR
     if (!c?.evs?.length) return;
     let k = -1, n = c.evs.length;
     apply((P) => {
-      const group = c.evs.map((e) => ({ kind: e.kind, notes: (e.notes || []).map((x) => ({ ...x })), dur: e.dur, tie: !!e.tie, ...(e.fill ? { fill: true } : {}), ...(part === "voice" ? { _syl: e.syl ?? null } : {}) }));
+      const group = c.evs.map((e) => ({ kind: e.kind, notes: (e.notes || []).map((x) => ({ ...x })), dur: e.dur, tie: !!e.tie, ...(e.fill ? { fill: true } : {}), ...(e.lock ? { lock: true } : {}), ...(part === "voice" ? { _syl: e.syl ?? null } : {}) }));
       k = insertAt(P[part], group, t, T().beat);
       n = group.length;
       // (the group's own fillers come out of it as it settles: its last object marks its end)
@@ -932,6 +951,7 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview, onR
       return;
     }
     if (!E.sel) return;
+    if (single() && cur()?.lock) return; // (a locked chord: a key only sounds — unlock it to change it)
     if (setOne(() => spell(midi, src.fifths))) return;
     const { part, i } = E.sel;
     E.sel = { part, i, j: i };
@@ -1114,7 +1134,9 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview, onR
       else {
         // the note just brought in moves freely too (in time and pitch at once)
         const free = i === j && E.fresh != null && E.uids[part]?.[i] === E.fresh;
-        D = { kind: "move", part, i, j, e, ref, n: one, t0, d: totalOf(evs.slice(i, j + 1)), off, geo, touch, x0: x, y0: y, axis: free ? "free" : null, free };
+        // (v209) a locked chord in it: up and down by octaves only
+        const lock = one == null && evs.slice(i, j + 1).some((x) => x.lock);
+        D = { kind: "move", part, i, j, e, ref, n: one, t0, d: totalOf(evs.slice(i, j + 1)), off, geo, touch, x0: x, y0: y, axis: free ? "free" : null, free, lock };
       }
     } else if (spec.kind === "paste") {
       const c = clip(), evs = c?.evs || [];
@@ -1139,6 +1161,8 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview, onR
     bin.style.bottom = `${Math.max(16, innerHeight - top + 16)}px`;
   }
   const overBin = (x, y) => { if (bin.hidden) return false; const r = bin.getBoundingClientRect(); return Math.hypot(x - (r.left + r.width / 2), y - (r.top + r.height / 2)) < r.width * 0.9; };
+  // (v209) a locked chord moves by whole octaves: a step count rounded to one
+  const octs = (delta) => (D?.lock ? Math.round(delta / 7) * 7 : delta);
   // what a drop at (x, y) would do → { part, B, S, t, pos, notes, sig, op(P) → { part, k, j } }
   function planAt(x, y) {
     const len = T().len, beat = T().beat;
@@ -1171,7 +1195,7 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview, onR
       if (D.axis === "y" && !free) {
         // in pitch: every note of it moved by staff steps (a rest alone: a note there)
         const pos = Math.max(posOf(spell(RANGE_ALL[0])), Math.min(posOf(spell(RANGE_ALL[1])), posAt(S, py)));
-        const delta = pos - (D.ref ? posOf(D.ref.notes[0]) : 0);
+        const delta = octs(pos - (D.ref ? posOf(D.ref.notes[0]) : 0));
         const lone = !D.ref && i === j;
         const notes = D.ref ? D.ref.notes.map((n) => stepTo(posOf(n) + delta, src.fifths)) : [stepTo(pos, src.fifths)];
         const same = D.ref ? delta === 0 : !lone;
@@ -1196,7 +1220,7 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview, onR
       const g = gridOf(Math.min(D.d, D.e.dur), free ? 0 : D.t0 % len);
       const t = slotAt(part, B.bar, raw, g, free ? 0 : D.t0 % g, 0.5, D0n != null ? null : [i, j], D.t0);
       // (free: its pitch follows the finger too)
-      const delta = free && D.ref ? Math.max(posOf(spell(RANGE_ALL[0])), Math.min(posOf(spell(RANGE_ALL[1])), posAt(S, py))) - posOf(D.ref.notes[0]) : 0;
+      const delta = free && D.ref ? octs(Math.max(posOf(spell(RANGE_ALL[0])), Math.min(posOf(spell(RANGE_ALL[1])), posAt(S, py))) - posOf(D.ref.notes[0])) : 0;
       const notes = D.ref ? D.ref.notes.map((n) => (delta ? stepTo(posOf(n) + delta, src.fifths) : n)) : undefined;
       return {
         px, py, S, B, part, t, pos: D.ref ? posOf(notes[0]) : null, notes, sig: `x${t}y${delta}`, same: t === D.t0 && !delta,
@@ -1224,7 +1248,7 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview, onR
       return {
         px, py, S, B, part, t, pos: first ? posOf(first.notes[0]) : null, notes: first ? first.notes : null, d: D.d, rest: !first, sig: `p${part}${t}`,
         op: (P) => {
-          const group = src0.map((e) => ({ kind: e.kind, notes: (e.notes || []).map((x) => ({ ...x })), dur: e.dur, tie: !!e.tie, ...(e.fill ? { fill: true } : {}), ...(part === "voice" ? { _syl: e.syl ?? null } : {}), _u: "hot" }));
+          const group = src0.map((e) => ({ kind: e.kind, notes: (e.notes || []).map((x) => ({ ...x })), dur: e.dur, tie: !!e.tie, ...(e.fill ? { fill: true } : {}), ...(e.lock ? { lock: true } : {}), ...(part === "voice" ? { _syl: e.syl ?? null } : {}), _u: "hot" }));
           const k = insertAt(P[part], group, t, beat);
           let last = k;
           for (let x = k; x < P[part].length && x < k + group.length; x++) if (!isFill(P[part][x])) last = x;
@@ -1243,10 +1267,11 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview, onR
     const pos = Math.max(posOf(spell(lo)), Math.min(posOf(spell(hi)), posAt(S, py)));
     if (D.chord && part === "voice") return { px, py }; // (a chord goes in a hand)
     const notes = D.rest ? null : D.chord ? triadNear(D.chord, pos) : [stepTo(pos, src.fifths)];
+    const chord = !!D.chord; // (op runs after the drag is over: D gone)
     return {
       px, py, S, B, part, t, pos: D.chord ? posOf(notes[0]) : pos, notes, d, rest: D.rest, chord: D.chord, sig: `b${part}${t}${notes ? notes.map(nameOf).join("") : "r"}`,
       op: (P) => {
-        const ev = notes ? { kind: "note", notes: notes.map((n) => ({ ...n })), dur: d, tie: false, ...(part === "voice" ? { _syl: null } : {}) } : { kind: "rest", notes: [], dur: d, tie: false };
+        const ev = notes ? { kind: "note", notes: notes.map((n) => ({ ...n })), dur: d, tie: false, ...(part === "voice" ? { _syl: null } : {}), ...(chord ? { lock: true } : {}) } : { kind: "rest", notes: [], dur: d, tie: false };
         ev._u = "hot";
         const k = insertAt(P[part], [ev], t, beat);
         return { part, k, j: k };
@@ -1261,7 +1286,7 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview, onR
   function mergeAt(px, py) {
     if (D.kind !== "bank" && D.kind !== "move") return null;
     if (D.kind === "bank" && (D.rest || D.chord)) return null;
-    if (D.kind === "move" && (!D.ref || D.i !== D.j)) return null;
+    if (D.kind === "move" && (!D.ref || D.i !== D.j || D.lock)) return null;
     const S = staffAt(D.geo, px, py, D.kind === "move" ? D.part : null);
     if (!S || (S.part !== "rh" && S.part !== "lh")) return null;
     const B = S.B, part = S.part, len = T().len, sp = S.sp;
@@ -1271,7 +1296,7 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview, onR
     evs.forEach((e, k) => {
       const a = t;
       t += e.dur;
-      if (e.kind !== "note" || a < B.bar * len || a >= (B.bar + 1) * len) return;
+      if (e.kind !== "note" || e.lock || a < B.bar * len || a >= (B.bar + 1) * len) return; // (a locked chord takes no note)
       if (D.kind === "move" && part === D.part && k === D.i) return;
       const dx = Math.abs(xAt(B, a) - px);
       const lim = (was && was.part === part && was.k === k ? MAG_OUT : MAG) * sp;
@@ -1358,7 +1383,8 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview, onR
     lastDrag = { kind: d.kind, axis: d.axis, home: d.home ? { top: d.home.top, bar: d.home.B?.bar } : d.home, commit: !!commit, plan: plan ? { sig: plan.sig, same: !!plan.same, op: !!plan.op, bar: plan.B?.bar, top: plan.S?.top, bin: !!plan.bin } : null };
     D = null;
     const willCommit = commit && plan?.op && !plan.same;
-    if (d.kind === "paste" && commit && (willCommit || plan?.bin)) E.clipOut = false;
+    // (v209: the clip stays for another paste — the owner: "it should stick around"; ✕ or the bin puts it away)
+    if (d.kind === "paste" && commit && plan?.bin) E.clipOut = false;
     // (a preview shown and nothing kept: the music as it is again)
     if (d.shown && !willCommit) onPreview?.(null);
     delete root.dataset.drag;
@@ -1637,7 +1663,14 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview, onR
     {
       const objs = on ? evsOf(E.sel.part).slice(E.sel.i, E.sel.j + 1).filter((x) => !isFill(x)) : [];
       const notes = objs.some((x) => x.kind === "note");
-      copyB.disabled = cutB.disabled = delB.disabled = !objs.length;
+      copyB.disabled = cutB.disabled = delB.disabled = dupB.disabled = !objs.length;
+      const chords = objs.filter((x) => x.kind === "note" && x.notes.length > 1);
+      lockB.hidden = !chords.length || oneOf() != null;
+      const locked = chords.length > 0 && chords.every((x) => x.lock);
+      lockB.setAttribute("aria-pressed", String(locked));
+      lockB.innerHTML = locked ? IC.lock : IC.unlock;
+      lockB.title = locked ? "Locked: moves by octaves — tap to unlock" : "Lock the chord";
+      lockB.setAttribute("aria-label", lockB.title);
       pasteB.disabled = !clip()?.evs?.length;
       clearB.disabled = !on;
       octDn.disabled = octUp.disabled = tieB.disabled = !notes;

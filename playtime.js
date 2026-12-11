@@ -11,7 +11,7 @@
 // at the start (the song's own tempo, as Sing plays it at 100%), the score's later tempo marks as
 // ratios of its first.
 
-import { metricAccent } from "./music.js?v=208";
+import { metricAccent } from "./music.js?v=209";
 
 const kids = (el, name) => { const out = []; for (const c of el.children) if (c.nodeName === name) out.push(c); return out; };
 const kid = (el, name) => { for (const c of el.children) if (c.nodeName === name) return c; return null; };
@@ -175,7 +175,7 @@ export function barAt(T, q) {
 //     unison's second note or a muted note — lit, not struck), hold (sounding length), n (keys
 //     struck with it), k (index in bars), q, grace, muted (hear said no: lit, not heard) }],
 //     bars: [{ k, mi, sec }], len, pre }
-export function track(T, { bars, span = null, keep, base, hear = null }) {
+export function track(T, { bars, span = null, keep, base, hear = null, loud = null }) {
   const W = clock(T, base);
   const byBar = new Map(), restBar = new Map();
   for (const e of T.els) {
@@ -236,7 +236,7 @@ export function track(T, { bars, span = null, keep, base, hear = null }) {
       }
       const acc = bar.sig ? metricAccent(e.q - bar.q, bar.sig[0], bar.sig[1], bar.len) : 1;
       const it = muted ? { id: e.id, midi: e.midi, sec: at, dur, sound: false, hold: 0, k, q: e.q, muted, len: dur }
-        : { id: e.id, midi: e.midi, sec: at, dur, sound: true, hold: dur, k, q: e.q, ...(acc !== 1 ? { acc } : {}) };
+        : { id: e.id, midi: e.midi, sec: at, dur, sound: true, hold: dur, k, q: e.q, ...(acc !== 1 ? { acc } : {}), ...(loud && loud(e) ? { loud: true } : {}) };
       items.push(it);
       if (e.tieStart) open.set(key, it); else open.delete(key);
     }
@@ -256,7 +256,8 @@ export function track(T, { bars, span = null, keep, base, hear = null }) {
       if (!it.sound) continue;
       const kept = keys.get(it.midi);
       if (!kept) { keys.set(it.midi, it); continue; }
-      const [win, lose] = it.hold > kept.hold ? [it, kept] : [kept, it];
+      // (a part made louder wins its unisons: its copy is the one struck, at its level)
+      const [win, lose] = !!it.loud !== !!kept.loud ? (it.loud ? [it, kept] : [kept, it]) : it.hold > kept.hold ? [it, kept] : [kept, it];
       lose.sound = false;
       lose.hold = 0;
       keys.set(it.midi, win);
@@ -265,7 +266,7 @@ export function track(T, { bars, span = null, keep, base, hear = null }) {
     i = j;
   }
   const pre = items.length ? Math.max(0, -items[0].sec) : 0;
-  return { items, bars: marks, rests, len: Math.max(0, sec), pre };
+  return { items, bars: marks, rests, len: Math.max(0, sec), pre, loud: !!loud && items.some((it) => it.loud) };
 }
 
 // Grace notes' places before their note: 1 = nearest it. A run is one voice's graces at one onset
