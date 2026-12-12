@@ -84,6 +84,8 @@ Every page shows a `v<N>` badge (`#version`, purple: top right — the shell's i
 
 **v216:** a loop (a stretch's ⟳, the whole song's) breathes 0.8 s between rounds (play.js `LOOP_GAP`, `periodOf`: pump, reschedule, the round heard to its end); the Songs sections fold — a tap on a section's head (a chevron) hides its rows, remembered on the device (`resonate.songs.fold`: the keys folded), its actions (Convert all…) only while open.
 
+**v217:** ▶'s speed menu has 25% (`SPEEDS`, play.html `#speed`) below 50%; the assistants' `score_play {speed}` still takes 50–100 (catalog.ts).
+
 **The app icon (v206):** `public/icons/icon.svg` (the brand mark: the gradient ring glowing, two fainter rings, the white voice wave, on deep navy) → PNGs rendered with Playwright (apple-touch-icon 180, icon-192 / -512, maskable-512 with 10% padding, favicon-32); every page links the SVG + PNG favicons and the apple-touch-icon, index.html also `manifest.webmanifest`. iOS keeps a Home Screen icon from when it was added: remove and add again to see a new one.
 
 ## Stack
