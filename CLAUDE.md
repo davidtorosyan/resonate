@@ -86,6 +86,8 @@ Every page shows a `v<N>` badge (`#version`, purple: top right — the shell's i
 
 **v217:** ▶'s speed menu has 25% (`SPEEDS`, play.html `#speed`) below 50%; the assistants' `score_play {speed}` still takes 50–100 (catalog.ts).
 
+**v218:** the Score's highlight (a stretch or a chord) survives a reload — the version badge's update too: kept in sessionStorage `resonate.play.sel` as the page is hidden or goes, put back once the same song shows (play.js `keepSel` / `restoreSel`, within 10 minutes).
+
 **The app icon (v206):** `public/icons/icon.svg` (the brand mark: the gradient ring glowing, two fainter rings, the white voice wave, on deep navy) → PNGs rendered with Playwright (apple-touch-icon 180, icon-192 / -512, maskable-512 with 10% padding, favicon-32); every page links the SVG + PNG favicons and the apple-touch-icon, index.html also `manifest.webmanifest`. iOS keeps a Home Screen icon from when it was added: remove and add again to see a new one.
 
 ## Stack
