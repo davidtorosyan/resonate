@@ -17,6 +17,7 @@ export const ARRIVE = 0.04; // s: a finger is on its key this long before it str
 export const PREP = 0.36;   // s: a free finger travels to its next key at most this long ahead
 export const RAISE = 0.24;  // s: a finger lifts, then strikes, in this window before its note
 export const REL = 0.09;    // s: a finger let go goes back to its place in the hand
+export const RAWAY = 0.35, RBACK = 0.45; // s: between a loop's rounds the hand fades out this long after the last note, in this long before the next
 export const GAP = 2.5;     // s: a hand silent this long goes (fades out, comes back before its next note)
 export const NEXT = 0.42, NEXT_FAR = 0.7; // s: the next finger's ring (and a far landing's badge) this early
 export const LAG_W = 0.11, LAG_E = 0.2;   // s: the wrist, then the forearm, follow the knuckles this late
@@ -86,11 +87,12 @@ export function planHand(notes, h, g, { start = null, anchor = -Infinity, until 
   const side = h === "r" ? 1 : -1;
   const ns = [], frames = [], F = [];
   if (start) { frames.push(frameKeys(g, start.keys)); F.push({ first: start.t + 0.03, last: start.t - 0.03 }); }
-  let fid;
+  let fid, round;
   for (const n0 of notes) {
     if (!(n0.f >= 1 && n0.f <= 5)) continue;
-    if (!frames.length || n0.fid !== fid) { fid = n0.fid; frames.push(frameKeys(g, n0.keys)); F.push({ first: Infinity, last: -Infinity }); }
-    const n = { t: n0.t, d: Math.max(0.03, n0.d), midi: n0.midi, f: n0.f, id: n0.id, p: frames.length - 1, k: keyU(g, n0.midi) };
+    // (a loop's next round: a position of its own, so the hand can go between rounds — v219)
+    if (!frames.length || n0.fid !== fid || (n0.round ?? 0) !== round) { fid = n0.fid; round = n0.round ?? 0; frames.push(frameKeys(g, n0.keys)); F.push({ first: Infinity, last: -Infinity, round }); }
+    const n = { t: n0.t, d: Math.max(0.03, n0.d), midi: n0.midi, f: n0.f, id: n0.id, p: frames.length - 1, k: keyU(g, n0.midi), round };
     const G = F[n.p];
     G.first = Math.min(G.first, n.t); G.last = Math.max(G.last, n.t);
     ns.push(n);
@@ -103,6 +105,9 @@ export function planHand(notes, h, g, { start = null, anchor = -Infinity, until 
     const a = F[k - 1], b = F[k];
     for (; j < ns.length && ns[j].p < k; j++) upTo = Math.max(upTo, ns[j].t + ns[j].d);
     if (!Number.isFinite(b.first) || !Number.isFinite(a.last)) continue;
+    // a loop's next round: the hand goes and comes back just before it, at any speed (the owner, v219:
+    // "that's the cue for me that they're about to start")
+    if (a.round != null && b.round != null && a.round !== b.round) { const at = Math.max(upTo, b.first - RBACK); trans.push({ k, t0: at, t1: at, dist: 0, lift: 0, far: false, gone: true }); continue; }
     if (b.first - upTo >= GAP) { const at = b.first - 0.8; trans.push({ k, t0: at, t1: at, dist: 0, lift: 0, far: false, gone: true }); continue; }
     const dist = Math.abs(centre(frames[k]) - centre(frames[k - 1]));
     let t1 = b.first - LEAD;
@@ -189,11 +194,18 @@ export function planHand(notes, h, g, { start = null, anchor = -Infinity, until 
   if (start) vis.push({ a: start.t - 1, b: start.t });
   for (const n of ns) {
     const last = vis[vis.length - 1];
-    if (last && n.t - last.b < GAP) last.b = Math.max(last.b, n.ev);
-    else vis.push({ a: n.t, b: n.ev });
+    if (last && n.t - last.b < GAP && (last.round == null || n.round === last.round)) last.b = Math.max(last.b, n.ev);
+    else vis.push({ a: n.t, b: n.ev, round: n.round, brk: !!last && last.round != null && n.round !== last.round });
   }
   // (anchor: a hand not showing yet rises in from there — not one already showing, whose segment began before)
-  for (const v of vis) { v.a = v.a >= anchor ? Math.max(v.a - 0.75, anchor) : v.a - 0.75; v.b += 0.55; }
+  // between a loop's rounds: out RAWAY after the last note, in RBACK before the next — split at the middle when closer
+  for (let i = 0; i < vis.length; i++) {
+    const v = vis[i], nx = vis[i + 1];
+    if (v.brk) { const pv = vis[i - 1], mid = (pv.raw + v.a) / 2; v.a = Math.max(v.a - RBACK, mid); }
+    else v.a = v.a >= anchor ? Math.max(v.a - 0.75, anchor) : v.a - 0.75;
+    v.raw = v.b;
+    v.b = nx?.brk ? Math.min(v.b + RAWAY, (v.b + nx.a) / 2) : v.b + 0.55;
+  }
   if (vis.length && until > vis[vis.length - 1].b) vis[vis.length - 1].b = until;
   return { h, notes: ns, frames, trans, byF, vis, land, side, F };
 }
