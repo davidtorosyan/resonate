@@ -8,7 +8,7 @@
     <link rel="icon" type="image/svg+xml" href="icons/icon.svg" />
     <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png" />
     <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
-    <script src="away.js?v=212" data-open="score"></script>
+    <script src="away.js?v=213" data-open="score"></script>
     <style>
       :root { color-scheme: dark; }
       /* An open menu's list takes the option's own colours (Chrome on Windows drew the see-through
@@ -74,7 +74,7 @@
       #bar #hands { flex: 1000 1 0; min-width: 4.5rem; max-width: max-content; text-overflow: ellipsis; }
       /* Note names: All = a filled pill, Some = outlined "A·C", Off = grey, struck through. */
       #names { font-weight: 700; letter-spacing: 0.04em; min-width: 3.4rem; border-radius: 999px; }
-      #names[data-level="all"] { background: #a64fff; border-color: #a64fff; color: #fff; }
+      #names[data-level="all"], #names[data-level="deg"] { background: #a64fff; border-color: #a64fff; color: #fff; }
       #names[data-level="some"] { background: transparent; border-color: #c48bff; color: #e0c8ff; }
       #names[data-level="off"] { background: transparent; color: rgba(255,255,255,0.45); text-decoration: line-through; }
       /* Size: one segmented control with magnifiers (a bare − / + by ABC read as fewer / more names). */
@@ -281,7 +281,10 @@
       #msg[hidden] { display: none; }
       /* Note names (playnames.js): badges on the heads, ♭/♯ marks at Some. */
       #stage .nn, #stage .km { display: none; }
-      #stage[data-names="all"] .nn, #stage[data-names="some"] .nn.lv, #stage[data-names="some"] .km, #stage .nn.peek { display: inline; }
+      /* (v213) names + degrees: each note's degree in the key under its pill, the note value under that */
+      #stage .nn .dg, #stage .nn .nd2, #stage[data-names="deg"] .nn .nd:not(.nd2) { display: none; }
+      #stage[data-names="deg"] .nn .dg, #stage[data-names="deg"] .nn .nd2 { display: inline; }
+      #stage[data-names="all"] .nn, #stage[data-names="deg"] .nn, #stage[data-names="some"] .nn.lv, #stage[data-names="some"] .km, #stage .nn.peek { display: inline; }
       #stage g.note.peek .notehead use { fill: #d86b00; }
       /* (the peeked chord's own badges turn orange too: at All they cover its heads) */
       /* (Verovio's own <style> gives every rect a currentColor stroke — a black ring that ate into
@@ -509,7 +512,12 @@
       #stage .mtab[data-on] i { background: #5e2fb8; opacity: 1; }
       /* (v200: the bar's Parts, Key and View — icons opening one panel each; the controls they replaced
          stay in the page for the code and its tests, never shown) */
-      #bar #hands, #bar #names, #bar #chords, #bar #rhythm, #bar .size, #bar #pdf { display: none !important; }
+      #bar #hands, #bar #names, #bar #chords, #bar #rhythm, #bar #pdf { display: none !important; }
+      /* (v213: the size − / + beside the pager — moving through the music and its size together; one
+         narrow segmented pair) */
+      #bar .pager .size { margin-left: 0.3rem; }
+      #bar .pager #smaller, #bar .pager #bigger { min-width: 36px; width: 36px; }
+      #bar .pager #smaller svg, #bar .pager #bigger svg { width: 20px; height: 20px; }
       #bar[data-pdfonly] .pop-btn { display: none; }
       .pop-btn svg { width: 24px; height: 24px; display: block; margin: auto; }
       .pop-btn[aria-expanded="true"] { background: rgba(166,79,255,0.28) !important; border-color: #a64fff !important; }
@@ -597,10 +605,6 @@
         <button id="chords" type="button" aria-label="Chord names" title="Chord names" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><g fill="currentColor"><ellipse cx="9.6" cy="18.2" rx="3.3" ry="2.3" transform="rotate(-22 9.6 18.2)"/><ellipse cx="9.6" cy="12.6" rx="3.3" ry="2.3" transform="rotate(-22 9.6 12.6)"/><ellipse cx="9.6" cy="7" rx="3.3" ry="2.3" transform="rotate(-22 9.6 7)"/></g><path d="M12.6 18V2.6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><path d="M16 21.2h5.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
         <button id="rhythm" type="button" aria-label="Beats: off" title="Beats: off" aria-pressed="false" data-level="off"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3v18M12 3v18M20 3v18" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M8 4v16M16 4v16" stroke="currentColor" stroke-width="1" stroke-linecap="round" opacity=".45"/><rect class="len" x="4.6" y="10.2" width="10.6" height="3.6" rx="1.8" fill="currentColor"/></svg></button>
         <button id="keys" type="button" aria-label="Keyboard" title="Keyboard" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="5" width="19" height="14" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8.83 12.5V19M15.17 12.5V19" stroke="currentColor" stroke-width="1.4"/><rect x="7.2" y="5.6" width="3.3" height="7.4" rx="0.5" fill="currentColor"/><rect x="13.5" y="5.6" width="3.3" height="7.4" rx="0.5" fill="currentColor"/></svg></button>
-        <span class="size">
-          <button id="smaller" type="button" aria-label="Smaller" title="Smaller"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21M7.5 10.5h6"/></svg></button>
-          <button id="bigger" type="button" aria-label="Larger" title="Larger"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21M7.5 10.5h6M10.5 7.5v6"/></svg></button>
-        </span>
         <button id="pdf" type="button" aria-label="Original PDF" title="Original PDF" aria-pressed="false" hidden>📄</button>
         <span id="offer" hidden></span>
       </div>
@@ -609,10 +613,14 @@
         <button id="prev" type="button" aria-label="Previous page" title="Previous page — hold: one bar back (Shift+←)">‹</button>
         <button id="pg" type="button" aria-live="polite" aria-label="Go to a bar" title="Go to a bar" aria-haspopup="dialog">…</button>
         <button id="next" type="button" aria-label="Next page" title="Next page — hold: one bar on (Shift+→)">›</button>
+        <span class="size">
+          <button id="smaller" type="button" aria-label="Smaller" title="Smaller"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21M7.5 10.5h6"/></svg></button>
+          <button id="bigger" type="button" aria-label="Larger" title="Larger"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21M7.5 10.5h6M10.5 7.5v6"/></svg></button>
+        </span>
       </span>
       <span class="brk"></span>
       <button id="remote-btn" type="button" hidden aria-pressed="false" aria-label="Let an assistant control this device" title="Let an assistant control this device"><svg class="ai-mark" viewBox="0 0 20 16" aria-hidden="true" focusable="false"><path d="M8 1C8.6 5.2 9.8 6.6 14 8C9.8 9.4 8.6 10.8 8 15C7.4 10.8 6.2 9.4 2 8C6.2 6.6 7.4 5.2 8 1ZM16 .8C16.25 2.4 16.6 2.9 18.4 3.5C16.6 4.1 16.25 4.6 16 6.2C15.75 4.6 15.4 4.1 13.6 3.5C15.4 2.9 15.75 2.4 16 .8Z" fill="currentColor"/></svg></button>
-      <span id="version" class="mono">v212</span>
+      <span id="version" class="mono">v213</span>
       <div id="barpop" role="dialog" hidden></div>
       <div id="marklist" role="dialog" aria-label="Bookmarks" hidden></div>
     </header>
@@ -638,7 +646,7 @@
       <div id="hear" class="hear" role="group" aria-label="Hear" hidden></div>
       <div id="strip" aria-hidden="true"></div>
     </div>
-    <script type="module" src="nav.js?v=212"></script>
-    <script type="module" src="play.js?v=212"></script>
+    <script type="module" src="nav.js?v=213"></script>
+    <script type="module" src="play.js?v=213"></script>
   </body>
 </html>

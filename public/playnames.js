@@ -7,7 +7,7 @@
 export const ACC = { "-2": "𝄫", "-1": "♭", "0": "", "1": "♯", "2": "𝄪" };
 const NS = "http://www.w3.org/2000/svg";
 const FONT = '-apple-system, system-ui, "Segoe UI", "Apple Symbols", "Segoe UI Symbol", sans-serif';
-const INK = "#5e2fb8", PAPER = "#fff", KS_F = "#ffd27a", KS_H = "#b45309";
+const DEG = "#0b7a68", INK = "#5e2fb8", PAPER = "#fff", KS_F = "#ffd27a", KS_H = "#b45309";
 
 // → { letter, acc ("♭", "♯", "♮", "𝄪", "𝄫" or ""), text, ks (the accidental is the key's alone) }
 export function labelOf(f) {
@@ -191,7 +191,26 @@ export function decorate(pageEl, facts = new Map(), opts = {}) {
   // (a chord's beat count goes under its lowest head only)
   const chords = new Map();
   for (const it of live) { const c = it.g.closest("g.chord"); if (c) (chords.get(c) || chords.set(c, []).get(c)).push(it); }
-  for (const list of chords.values()) { const low = list.reduce((a, b) => (b.cy > a.cy ? b : a)); for (const it of list) if (it !== low) it.chordLow = true; }
+  for (const list of chords.values()) { const low = list.reduce((a, b) => (b.cy > a.cy ? b : a)); for (const it of list) if (it !== low) it.chordLow = true; low.chord = list; }
+  // (the names + degrees level) each note's degree in the key of its bar, under its pill; a chord's
+  // stacked under its lowest head, top note first, as the chord reads
+  // (heads struck together on one staff in another voice count as the chord: a converted score
+  // splits a chord's notes into voices — one column under the lowest, not a number on each pill)
+  if (opts.degree) {
+    for (const list of byStaff.values()) {
+      const done = new Set();
+      for (const it of list) {
+        if (done.has(it)) continue;
+        const grp = list.filter((o) => !done.has(o) && Math.abs(o.cx - it.cx) < 0.8 * Math.max(o.w, it.w) &&
+          (Number.isFinite(o.fact.onset) && Number.isFinite(it.fact.onset) ? Math.abs(o.fact.onset - it.fact.onset) < 1e-6 : true));
+        for (const o of grp) done.add(o);
+        grp.sort((a, b) => a.cy - b.cy);
+        const seen = new Set(), degs = [];
+        for (const o of grp) { const d = opts.degree(o.fact); if (d && !seen.has(d)) { seen.add(d); degs.push(d); } }
+        grp[grp.length - 1].degs = degs;
+      }
+    }
+  }
   // Writes.
   let heads = 0;
   for (const it of live) {
@@ -219,14 +238,20 @@ export function decorate(pageEl, facts = new Map(), opts = {}) {
     }
     g.appendChild(t);
     // (v166) how long it is (its note's name, v170) — centred under the pill (v169: to its right it read as the next note's), once a chord (its lowest head)
-    const bt = beatsText(it.fact);
-    if (bt && !it.chordLow) {
+    const bt = beatsText(it.fact), degs = it.degs || [];
+    const under = (cls, text, y, fill) => {
       const b = el("text", {
-        class: "nd", x: f1((L + R) / 2), y: f1(cy + ph * 1.25), "text-anchor": "middle", "font-size": f1(ph * 0.75), "font-weight": "700",
-        "font-family": FONT, fill: INK, stroke: PAPER, "stroke-width": f1(ph * 0.14), "paint-order": "stroke",
+        class: cls, x: f1((L + R) / 2), y: f1(y), "text-anchor": "middle", "font-size": f1(ph * 0.75), "font-weight": "700",
+        "font-family": FONT, fill, stroke: PAPER, "stroke-width": f1(ph * 0.14), "paint-order": "stroke",
       });
-      b.textContent = bt;
+      b.textContent = text;
       g.appendChild(b);
+    };
+    // (degrees: shown only at the names + degrees level — the value then goes under them, .nd2)
+    degs.forEach((d, k) => under("dg", d, cy + ph * (1.25 + 0.82 * k), DEG));
+    if (bt && !it.chordLow) {
+      under("nd", bt, cy + ph * 1.25, INK);
+      if (degs.length) under("nd nd2", bt, cy + ph * (1.25 + 0.82 * degs.length), INK);
     }
     if (it.some === "mark" && !it.km) g.setAttribute("data-km", "blocked");
     it.g.appendChild(g);
@@ -243,6 +268,20 @@ export function decorate(pageEl, facts = new Map(), opts = {}) {
     heads++;
   }
   return { heads, ms: Math.round(performance.now() - t0), items };
+}
+
+// A note's degree in a key: 1–7 from the tonic's letter, ♯ / ♭ where it differs from the key's
+// own scale (major, or natural minor: in A minor G♯ reads ♯7). key = { fifths, minor }.
+const LETTERS = "CDEFGAB", SIG = { F: 1, C: 2, G: 3, D: 4, A: 5, E: 6, B: 7 };
+export function degreeOf(f, key) {
+  if (!f || !key) return "";
+  const n = Math.max(-7, Math.min(7, key.fifths | 0));
+  const tonic = ((4 * n + (key.minor ? 5 : 0)) % 7 + 7) % 7;
+  const step = LETTERS.indexOf(f.step.toUpperCase());
+  if (step < 0) return "";
+  const ka = n > 0 ? (SIG[LETTERS[step]] <= n ? 1 : 0) : n < 0 ? (8 - SIG[LETTERS[step]] <= -n ? -1 : 0) : 0;
+  const d = f.alter - ka;
+  return (d ? ACC[String(Math.max(-2, Math.min(2, d)))] : "") + (((step - tonic) % 7 + 7) % 7 + 1);
 }
 
 // A written value as its note's name — the fraction of a whole note: "1", "½", "¼", "⅛", "1/16",
