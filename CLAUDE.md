@@ -78,6 +78,8 @@ Every page shows a `v<N>` badge (`#version`, purple: top right — the shell's i
 
 **v213:** the Score's note names have a fourth level, **names + degrees** (`deg`, "A1"; ABC cycles All → + degrees → Some → Off): under each pill the note's degree in the key of its bar (playnames.js `degreeOf(fact, { fifths, minor })`: 1–7 from the tonic's letter, ♯ / ♭ where it differs from the key's own scale — major or natural minor, so A minor's G♯ reads ♯7; play.js `degreeFn`: the part's `<key>` per bar and staff, its `<mode>` else the song's minor), the note value under the degrees (`.nd2`); heads struck together on a staff (any voice) get one column under the lowest, top note first, each degree once. The size − / + moved from the View panel to the bar, beside the pager (`.pager .size`, two 36 px buttons).
 
+**v214:** on a phone the Score's bar is one row (the key, the view, the tuner, ‹ page ›, − +) from 360 px: the pager's arrows 34 px, the gaps 4 px (scoreview.js); ✎ or 🔖 may still break it.
+
 **The app icon (v206):** `public/icons/icon.svg` (the brand mark: the gradient ring glowing, two fainter rings, the white voice wave, on deep navy) → PNGs rendered with Playwright (apple-touch-icon 180, icon-192 / -512, maskable-512 with 10% padding, favicon-32); every page links the SVG + PNG favicons and the apple-touch-icon, index.html also `manifest.webmanifest`. iOS keeps a Home Screen icon from when it was added: remove and add again to see a new one.
 
 ## Stack
