@@ -16,7 +16,7 @@
 // is its own <canvas>, moved by a transform and faded by its opacity, and drawn again only when its
 // shape changed; the landing badges are HTML (transform / opacity). Nothing here animates by CSS or
 // WAAPI. A budget watchdog lowers the detail when frames come late.
-import { handGeo, planHand, poseAt, frameAt, yieldHands, nailStates, keyU, clamp, lerp, MOFF, MARCH, MH, WID, LEAD, XFADE } from "./handplan.js?v=219";
+import { handGeo, planHand, poseAt, frameAt, yieldHands, nailStates, keyU, clamp, lerp, WID, LEAD, XFADE } from "./handplan.js?v=220";
 
 const COL = { r: "#a64fff", l: "#4f7cff" };
 const INK = { r: "#6f25d6", l: "#2652d6" }; // (a digit on a white nail: the hand's colour, darker)
@@ -25,17 +25,18 @@ const KH = 0.16;          // how much a height shows on screen (× S)
 const HIDE_AFTER = 2;     // s: after ▶ stops, the hands rest where they are this long, then fade
 const WINDOW = 3;         // s: notes over this long ago are dropped
 const STILL = 20;         // frames with nothing changing: the hands' own loop stops
-const TAPER = [null, [1.2, 1.08, 0.95, 0.86], [1.0, 0.95, 0.88, 0.8], [1.0, 0.95, 0.88, 0.8], [1.0, 0.95, 0.88, 0.8], [1.0, 0.95, 0.88, 0.8]];
+const FLEN = [0, 1.35, 1.45, 1.6, 1.52, 1.25]; // a finger's length on screen (× a white key, the hand's size): never stretched
+const FRAD = [0, 0.4, 0.36, 0.37, 0.35, 0.31]; // …its radius at the root
 
 const mix = (a, b, s) => {
   const pa = parseInt(a.slice(1), 16), pb = parseInt(b.slice(1), 16);
   const ch = (sh) => Math.round(lerp((pa >> sh) & 255, (pb >> sh) & 255, s));
   return `rgb(${ch(16)},${ch(8)},${ch(0)})`;
 };
-const SKIN = { r: mix("#efc6a8", COL.r, 0.27), l: mix("#efc6a8", COL.l, 0.27) };
-const SKIN_UNDER = { r: mix("#c99c88", COL.r, 0.32), l: mix("#c99c88", COL.l, 0.32) };
-const SKIN_DK = { r: mix("#d9a88f", COL.r, 0.34), l: mix("#d9a88f", COL.l, 0.34) };
-const SKIN_HI = { r: mix("#fbe8dc", COL.r, 0.12), l: mix("#fbe8dc", COL.l, 0.12) };
+const SKIN = { r: mix("#f2c9ab", COL.r, 0.18), l: mix("#f2c9ab", COL.l, 0.18) };
+const SKIN_UNDER = { r: mix("#c99c88", COL.r, 0.3), l: mix("#c99c88", COL.l, 0.3) };
+const SKIN_DK = { r: mix("#e0ad90", COL.r, 0.24), l: mix("#e0ad90", COL.l, 0.24) };
+const SKIN_HI = { r: mix("#fde3cf", COL.r, 0.1), l: mix("#fde3cf", COL.l, 0.1) };
 const SKIN_LO = { r: mix("#a87a68", COL.r, 0.4), l: mix("#a87a68", COL.l, 0.4) };
 const EDGE = { r: mix("#4a2c48", COL.r, 0.55), l: mix("#2e3050", COL.l, 0.55) };
 
@@ -213,48 +214,59 @@ export function mountHands(host) {
 
   // --- drawing --------------------------------------------------------------------------------------
   const toS = (p) => [G.x0 + p.x * G.ww, (p.z >= 0 ? G.H - p.z * G.S : G.H - p.z * G.Sb) - p.h * G.S * KH];
-  // The hand's shapes in keyboard px (a pose → points): the finger chains with their radii, the palm's
-  // outline (the back of the hand, the wrist, into the forearm), the nails.
+  // The hand's shapes in keyboard px (v220, the owner: "less terrifying" — no bones, no fingers that
+  // stretch): a cartoon hand. Each fingertip is where the pose puts it (on its key); the finger is a
+  // rounded capsule of its OWN fixed length pointing back toward the wrist (A, under the knuckles the
+  // pose moves), so a finger is never longer or shorter on screen than it is (a press curls it a
+  // little); the palm a smooth blob joining the fingers' roots to the wrist; a short forearm under it.
   function shapeOf(p, h) {
-    const k = G.k, u = G.ww, sc = 1 + 0.05 * p.lift / Math.max(k, 0.01);
-    const { ax, az, bx, bz } = p;
-    const at = (o, a, b, hh = 0) => toS({ x: o.x + (ax * a + bx * b) * k, z: o.z + (az * a + bz * b) * k, h: (o.h || 0) + hh * k });
-    const W = p.W, E = p.E;
-    let fx = E.x - W.x, fz = E.z - W.z; const fl = Math.hypot(fx, fz) || 1; fx /= fl; fz /= fl;
-    const pax = -fz * p.P.side, paz = fx * p.P.side;
-    const wa = (d, a) => toS({ x: W.x + (fx * d + pax * a) * k, z: W.z + (fz * d + paz * a) * k, h: W.h - 0.05 * d * k });
-    const wh = (d, a) => { const m = clamp(d / 2.4, 0, 1), xa = lerp(ax, pax, m), za = lerp(az, paz, m); return toS({ x: W.x + (fx * d + xa * a) * k, z: W.z + (fz * d + za * a) * k, h: W.h - 0.05 * d * k }); };
+    const k = G.k, u = G.ww * k, side = p.P.side, sc = 1 + 0.05 * p.lift / Math.max(k, 0.01), U = u * sc;
+    const Kp = toS(p.K);
+    const A = [Kp[0], Kp[1] + 2.6 * U]; // (the wrist's centre: follows the pose — black keys, lifts, rising in)
     const fingers = p.fingers.map((fg) => {
-      const pts = fg.j.map(toS), r0 = 0.5 * WID[fg.f] * k * u * sc * (1 + 0.1 * fg.F.lift);
-      const tail = pts[3], prev = pts[2];
-      return { f: fg.f, pts, rr: TAPER[fg.f].map((x) => x * r0), nail: [lerp(prev[0], tail[0], 0.62), lerp(prev[1], tail[1], 0.62)] };
+      const f = fg.f, T = toS(fg.j[3]), press = fg.F.press || 0;
+      const aim = f === 1 ? [A[0] - side * 1.0 * U, A[1] - 0.2 * U] : [A[0] + side * 0.25 * (f - 3.2) * U, A[1] + 5 * U]; // (2–5 nearly parallel)
+      let dx = aim[0] - T[0], dy = aim[1] - T[1];
+      const dl = Math.hypot(dx, dy) || 1; dx /= dl; dy /= dl;
+      const L = FLEN[f] * U * (1 - 0.1 * press), r0 = FRAD[f] * U;
+      const N = [T[0] + dx * L, T[1] + dy * L];
+      return { f, pts: [N, T], rr: [r0, r0 * 0.88], d: [dx, dy], nail: [T[0] + dx * 0.32 * U, T[1] + dy * 0.32 * U], press };
     });
-    const K = p.K, sp = p.spread;
-    const kn = [2, 3, 4, 5].map((f) => at(K, MOFF[f] * sp, MARCH[f] + 0.12, MH[f] - 1 - 0.05));
+    // a finger reaching further in (a black key) doesn't pull the palm up after it: the palm stays
+    // near the others' roots, and the finger reaches out from it (flatter, as a real finger does)
+    const avg = (fingers[1].pts[0][1] + fingers[2].pts[0][1] + fingers[3].pts[0][1] + fingers[4].pts[0][1]) / 4;
+    for (const fg of fingers) {
+      if (fg.f === 1) continue;
+      const [Nq, T] = fg.pts, y = Nq[1] < avg ? lerp(Nq[1], avg, 0.65) : Nq[1];
+      if (y === Nq[1] || Math.abs(fg.d[1]) < 0.2) continue;
+      const s2 = (y - T[1]) / fg.d[1];
+      fg.pts[0] = [T[0] + fg.d[0] * s2, y];
+    }
+    const N = fingers.map((fg) => fg.pts[0]);
+    // the palm: the roots of 2–5 (a little under them), the pinky's edge, the wrist, the thumb's mound
+    const at = (q, ax, ay) => [q[0] + side * ax * U, q[1] + ay * U];
     const palm = [
-      at(K, -1.52 * sp, -0.15, 0.15),
-      kn[0], kn[1], kn[2], kn[3],
-      at(K, 1.42 * sp, -0.3, 0.05),
-      at(K, 1.52, -1.5, -0.1),
-      wh(-0.05, 1.02), wh(0.4, 1.0), wa(2.4, 1.2), wa(5.5, 1.42),
-      wa(5.5, -1.38), wa(2.4, -1.15), wh(0.4, -0.98), wh(-0.05, -1.0),
-      at(K, -1.78, -1.85, -0.25),
-      at(K, -1.62, -0.95, -0.05),
+      at(N[1], -0.3, -0.05), at(N[2], 0, -0.2), at(N[3], 0, -0.2), at(N[4], 0.3, 0),
+      at(N[4], 0.38, 0.9),
+      at(A, 1.05, -0.2), at(A, 0.9, 0.6),
+      at(A, -0.9, 0.6), at(A, -1.25, -0.1),
+      at(N[0], -0.2, 0.35), at(N[0], 0.4, -0.1),
     ];
-    const wc = toS({ x: W.x, z: W.z, h: W.h });
-    const mid = at(K, 0.05, -1.1, 0);
+    // the forearm: from the wrist down, leaning toward the elbow, under the band's fade
+    const Ep = toS(p.E), lean = clamp((Ep[0] - A[0]) / Math.max(1, Ep[1] - A[1]), -0.6, 0.6), down = G.CH + 2 * U - A[1];
+    const arm = [at(A, -0.9, 0.2), at(A, 0.9, 0.2), [A[0] + 1.0 * U + lean * down, A[1] + down], [A[0] - 1.0 * U + lean * down, A[1] + down]];
     let bx0 = Infinity, bx1 = -Infinity;
-    for (const fg of fingers) for (const q of fg.pts) { bx0 = Math.min(bx0, q[0]); bx1 = Math.max(bx1, q[0]); }
-    for (const q of palm) { if (q[1] < G.CH + 4) { bx0 = Math.min(bx0, q[0]); bx1 = Math.max(bx1, q[0]); } }
-    const pad = Math.max(G.rD + 4, 0.5 * u) + 2;
-    return { h, fingers, palm, kn, wc, mid, box: [Math.floor(bx0 - pad), Math.ceil(bx1 + pad)], under: p.under > 0.55, kAt: (a, b) => at(K, a, b, 0), p };
+    for (const fg of fingers) for (const q of fg.pts) { bx0 = Math.min(bx0, q[0] - fg.rr[0]); bx1 = Math.max(bx1, q[0] + fg.rr[0]); }
+    for (const q of palm.concat(arm)) { if (q[1] < G.CH + 4) { bx0 = Math.min(bx0, q[0]); bx1 = Math.max(bx1, q[0]); } }
+    const pad = Math.max(G.rD + 4, 0.5 * G.ww) + 2;
+    return { h, fingers, palm, arm, A, box: [Math.floor(bx0 - pad), Math.ceil(bx1 + pad)], under: p.under > 0.55, p };
   }
   // Its signature: every point the drawing uses, relative to the canvas (¼ px), and the states.
   function sigOf(sh, tx) {
     const a = [LOD, sh.under ? 1 : 0];
     const q = (v) => Math.round(v * 4);
     for (const fg of sh.fingers) { for (const pt of fg.pts) a.push(q(pt[0] - tx), q(pt[1])); a.push(q(fg.rr[0])); }
-    for (const pt of sh.palm) a.push(q(pt[0] - tx), q(pt[1]));
+    for (const pt of sh.palm.concat(sh.arm)) a.push(q(pt[0] - tx), q(pt[1]));
     for (const n of sh.nails) a.push(n.f * 1000 + n.st.length * 10 + n.pr + (n.hidden ? 100 : 0), q(n.x - tx), q(n.y));
     for (const fg of sh.p.fingers) a.push(Math.round(fg.F.press * 20));
     return a;
@@ -287,55 +299,28 @@ export function mountHands(host) {
     else for (const [[a, b], o] of [[H.box, H.boxTx], [sh.box, tx]]) { const x0 = Math.max(0, Math.floor((a - o) * d) - 2), x1 = Math.min(H.el.width, Math.ceil((b - o) * d) + 2); if (x1 > x0) c.clearRect(x0, 0, x1 - x0, H.el.height); } // (the old drawing where it was on the canvas, the new one's place)
     H.box = sh.box; H.boxTx = tx;
     c.setTransform(d, 0, 0, d, -tx * d, 0);
-    const ow = G.ww * G.k >= 20 ? 1.3 : 1.0; // (the outline: the shapes grown by this, filled dark)
-    const chain = (path, fg, grow) => { const P = fg.pts, R = fg.rr; for (let i = 0; i < 3; i++) capsule(path, P[i][0], P[i][1], R[i] + grow, P[i + 1][0], P[i + 1][1], R[i + 1] + grow); };
-    // the thumb: first — the palm covers its root, and the hand covers it when it passes under
+    const ow = G.ww * G.k >= 20 ? 1.4 : 1.1; // (the outline: the shapes grown by this, filled dark)
+    const fing = (path, fg, grow) => { const [P0, P1] = fg.pts; capsule(path, P0[0], P0[1], fg.rr[0] + grow, P1[0], P1[1], fg.rr[1] + grow); };
+    const grow = (pts) => { const cx = pts.reduce((s, q) => s + q[0], 0) / pts.length, cy = pts.reduce((s, q) => s + q[1], 0) / pts.length; return pts.map(([x, y]) => { const dx = x - cx, dy = y - cy, l = Math.hypot(dx, dy) || 1; return [x + (dx / l) * ow, y + (dy / l) * ow]; }); };
+    const light = (y0, y1, a, b) => { const g = c.createLinearGradient(0, y0, 0, y1); g.addColorStop(0, a); g.addColorStop(1, b); return g; };
+    const top = Math.min(...sh.fingers.map((fg) => fg.pts[1][1])), bot = sh.A[1] + G.ww;
+    // the thumb first when it passes under the palm (the hand covers it), else with the rest
     const th = sh.fingers[0];
-    { const o = new Path2D(), s = new Path2D(); chain(o, th, ow); chain(s, th, 0);
-      c.fillStyle = EDGE[h]; c.fill(o); c.fillStyle = sh.under ? SKIN_UNDER[h] : SKIN[h]; c.fill(s); }
-    // the palm and fingers 2–5: one union for the outline (grown), one for the skin
-    const cx = sh.palm.reduce((s, q) => s + q[0], 0) / sh.palm.length, cy = sh.palm.reduce((s, q) => s + q[1], 0) / sh.palm.length;
-    const grown = sh.palm.map(([x, y]) => { const dx = x - cx, dy = y - cy, l = Math.hypot(dx, dy) || 1; return [x + (dx / l) * ow, y + (dy / l) * ow]; });
-    const body = new Path2D(), line = new Path2D();
-    blob(line, grown); blob(body, sh.palm);
-    for (let i = 1; i < 5; i++) { chain(line, sh.fingers[i], ow); chain(body, sh.fingers[i], 0); }
-    c.fillStyle = EDGE[h]; c.fill(line);
-    if (!compact && LOD < 1) {
-      const r = 2.6 * G.ww * G.k, gr = c.createRadialGradient(sh.mid[0], sh.mid[1] - 0.3 * r, 0.05 * r, sh.mid[0], sh.mid[1], r);
-      gr.addColorStop(0, SKIN_HI[h]); gr.addColorStop(0.5, SKIN[h]); gr.addColorStop(1, SKIN_DK[h]);
-      c.fillStyle = gr;
-    } else c.fillStyle = SKIN[h];
-    c.fill(body);
-    if (!compact && LOD < 1) {
-      // tendons, the knuckles' light, the light along each finger, the joints' creases
-      const u = G.ww * G.k;
-      const ten = new Path2D(), cre = new Path2D(), knb = new Path2D(), hi = new Path2D();
-      for (let i = 0; i < 4; i++) {
-        const kq = sh.kn[i], m = sh.kAt(MOFF[i + 2] * sh.p.spread * 0.55, -1.6);
-        ten.moveTo(lerp(sh.wc[0], kq[0], 0.18), lerp(sh.wc[1], kq[1], 0.18)); ten.quadraticCurveTo(m[0], m[1], lerp(sh.wc[0], kq[0], 0.9), lerp(sh.wc[1], kq[1], 0.9));
-        knb.moveTo(kq[0] + u * 0.2, kq[1] + 1); knb.ellipse(kq[0], kq[1] + 1, u * 0.2, u * 0.13, 0, 0, Math.PI * 2);
-      }
-      for (const fg of sh.fingers) {
-        const P = fg.pts;
-        hi.moveTo(P[0][0] - 1, P[0][1]); hi.lineTo(P[1][0] - 1, P[1][1]); hi.lineTo(P[2][0] - 1, P[2][1]);
-        for (const i of [1, 2]) {
-          const [x0, y0] = P[i - 1], [x1, y1] = P[i + 1];
-          let nx = y1 - y0, ny = -(x1 - x0); const nl = Math.hypot(nx, ny) || 1; nx /= nl; ny /= nl;
-          const rr = fg.rr[i] * 0.85;
-          cre.moveTo(P[i][0] - nx * rr, P[i][1] - ny * rr); cre.quadraticCurveTo(P[i][0] + (x1 - x0) * 0.04, P[i][1] + (y1 - y0) * 0.04, P[i][0] + nx * rr, P[i][1] + ny * rr);
-        }
-      }
-      c.lineCap = "round"; c.lineJoin = "round";
-      c.globalAlpha = 0.45; c.strokeStyle = SKIN_HI[h];
-      c.lineWidth = Math.max(1, u * 0.07); c.stroke(ten);
-      c.lineWidth = Math.max(1, u * 0.12); c.stroke(hi);
-      c.globalAlpha = 0.65; c.fillStyle = SKIN_HI[h]; c.fill(knb);
-      c.globalAlpha = 1; c.strokeStyle = SKIN_LO[h]; c.lineWidth = Math.max(0.8, u * 0.035); c.stroke(cre);
+    if (sh.under) {
+      const o = new Path2D(), sk = new Path2D(); fing(o, th, ow); fing(sk, th, 0);
+      c.fillStyle = EDGE[h]; c.fill(o); c.fillStyle = SKIN_UNDER[h]; c.fill(sk);
     }
+    // the forearm, the palm and the fingers: one union for the outline, one for the skin
+    const line = new Path2D(), body = new Path2D();
+    blob(line, grow(sh.arm)); blob(body, sh.arm);
+    blob(line, grow(sh.palm)); blob(body, sh.palm);
+    for (let i = sh.under ? 1 : 0; i < 5; i++) { fing(line, sh.fingers[i], ow); fing(body, sh.fingers[i], 0); }
+    c.fillStyle = EDGE[h]; c.fill(line);
+    c.fillStyle = !compact && LOD < 1 ? light(top, bot, SKIN_HI[h], SKIN_DK[h]) : SKIN[h];
+    c.fill(body);
     // see-through over the keys (the lit keys and their letters show): 58 %, 3 px to full at the front edge
     c.globalCompositeOperation = "destination-out";
-    c.fillStyle = "rgba(0,0,0,.42)"; c.fillRect(sh.box[0], 0, sh.box[1] - sh.box[0], G.H - 2);
-    c.fillStyle = "rgba(0,0,0,.2)"; c.fillRect(sh.box[0], G.H - 2, sh.box[1] - sh.box[0], 3);
+    c.fillStyle = "rgba(0,0,0,.12)"; c.fillRect(sh.box[0], 0, sh.box[1] - sh.box[0], G.H);
     // under the hand (destination-over: behind what's drawn): the keys going down, then the shadows
     c.globalCompositeOperation = "destination-over";
     const u = G.ww;
