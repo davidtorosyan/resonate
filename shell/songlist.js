@@ -7,16 +7,16 @@
 // them all. The conversions run one after another in the tray (tray.js: its queue), each row says
 // what its song is and where it is: "PDF only · 2d", "PDF · 2d" (converted), "queued", "converting
 // 3/7" — and, only when a newer engine would read it again, a quiet "v9 → v10" beside that.
-import { listSongs, addSong, addPdfSong, listPdfIds } from "../library.js?v=214";
-import { SAMPLES, songInfo } from "../catalog.js?v=214";
-import { readScoreFile, parseMusicXml } from "../musicxml.js?v=214";
-import { spaceChanged } from "../nav.js?v=214";
-import { forgetSong } from "../forget.js?v=214";
-import { titleFromFileName } from "../omr/importer.js?v=214";
-import { staleness, engineLabel, ENGINE_LABEL } from "../omr/engine.js?v=214";
-import { ic, fic, esc, openOverlay, closeOverlay, overlayOpen } from "./chrome.js?v=214";
-import { offers, takeOffer, listLinks, createLink, removeLink, copyShared } from "../shared.js?v=214";
-import { savedUser } from "../auth.js?v=214";
+import { listSongs, addSong, addPdfSong, listPdfIds } from "../library.js?v=215";
+import { SAMPLES, songInfo } from "../catalog.js?v=215";
+import { readScoreFile, parseMusicXml } from "../musicxml.js?v=215";
+import { spaceChanged } from "../nav.js?v=215";
+import { forgetSong } from "../forget.js?v=215";
+import { titleFromFileName } from "../omr/importer.js?v=215";
+import { staleness, engineLabel, ENGINE_LABEL } from "../omr/engine.js?v=215";
+import { ic, fic, esc, openOverlay, closeOverlay, overlayOpen } from "./chrome.js?v=215";
+import { offers, takeOffer, listLinks, createLink, removeLink, copyShared } from "../shared.js?v=215";
+import { savedUser } from "../auth.js?v=215";
 
 const SONG_KEY = "resonate.sing.song";
 const $ = (id) => document.getElementById(id);
@@ -29,6 +29,20 @@ export function setOpenSong(id, { newSong = false } = {}) {
     if (newSong) localStorage.removeItem("resonate.sing.verse"); // (as Sing's import)
   } catch {}
 }
+// When each song was last opened on this device (v215: the lists go most recent first; device-only,
+// the 200 newest kept) — never opened: when it was added.
+const SEEN_KEY = "resonate.songs.seen";
+const seenMap = () => { try { return JSON.parse(localStorage.getItem(SEEN_KEY) || "{}") || {}; } catch { return {}; } };
+export function markSeen(id) {
+  if (!id) return;
+  try {
+    const m = seenMap();
+    m[id] = Date.now();
+    const keep = Object.entries(m).sort((a, b) => b[1] - a[1]).slice(0, 200);
+    localStorage.setItem(SEEN_KEY, JSON.stringify(Object.fromEntries(keep)));
+  } catch {}
+}
+const byRecent = (list, seen, at = (s) => s.added || 0) => list.slice().sort((a, b) => (seen[b.id] || at(b)) - (seen[a.id] || at(a)));
 let opener = null; // (boot.js: the song in place — Sing, the Score; opts { sing, score }: shown for it — set before any UI exists)
 export const setOpener = (fn) => { opener = fn; };
 export function openSong(id, opts = {}) {
@@ -99,13 +113,15 @@ export function mountSongs({ tray, view = () => null, onDeleted = () => {} }) {
     if (!body.firstChild) body.innerHTML = syncLine() + samplesHtml();
     let mine = [], pdfs = new Set(), shared = [];
     try { mine = await listSongs(); } catch (err) { console.warn("songs", err); }
-    shared = mine.filter((s) => s.sh);
-    mine = mine.filter((s) => !s.sh);
+    const seen = seenMap();
+    shared = byRecent(mine.filter((s) => s.sh), seen);
+    const written = byRecent(mine.filter((s) => !s.sh && s.c), seen);
+    mine = byRecent(mine.filter((s) => !s.sh && !s.c), seen);
     try { pdfs = new Set(await listPdfIds()); } catch {}
     if (gen !== rendering) return;
     if (!rowMenu.hidden) { stale = true; return; }
     stale = false;
-    known = new Map([...mine, ...shared].map((s) => [s.id, s]));
+    known = new Map([...mine, ...written, ...shared].map((s) => [s.id, s]));
     const off = offers();
     pdfIds = pdfs;
     const cur = openSongId();
@@ -115,10 +131,11 @@ export function mountSongs({ tray, view = () => null, onDeleted = () => {} }) {
       <span class="tile" data-src="${conv ? "reading" : src}">${conv ? ring(f) : ""}${ic(src === "pdf" ? "doc" : "score")}</span>
       <span class="mid"><span class="t">${esc(title)}</span>${fact ? `<span class="sl"><span class="s mono">${esc(fact)}</span>${off[id] ? `<span class="shr" title="A newer conversion of this PDF is shared — on the ⋯">${off[id].kind === "fixes" ? "fixes" : "newer"}</span>` : ""}${old ? `<span class="eng mono" title="Read by an older engine — Reconvert reads it with ${ENGINE_LABEL}">${esc(old)} → ${ENGINE_LABEL}</span>` : ""}</span>` : ""}</span></button>${menu ? `<button class="more" type="button" data-act="menu" aria-label="Song options" aria-haspopup="menu" aria-expanded="false">${MORE}</button>` : ""}</div>`;
     const reading = tray.readingRow();
-    const mineHtml = mine.map((s) => row(s.id, s.title, {
+    const rowOf = (s) => row(s.id, s.title, {
       src: s.k === "pdf" ? "pdf" : s.k === "conv" ? "conv" : "xml", fact: factOf(s, q),
       old: isOld(s) && q.running !== s.id ? engineLabel(s.eng, s.engm) : null, conv: q.running === s.id, f: q.fraction,
-    })).join("");
+    });
+    const mineHtml = mine.map(rowOf).join(""), writtenHtml = written.map(rowOf).join("");
     // The header: convert them all — or, while a queue runs, where it is and Stop.
     const waiting = new Set([...q.ids, q.running].filter(Boolean));
     const nConv = mine.filter((s) => s.k === "pdf" && !s.fail && !waiting.has(s.id) && pdfs.has(s.id)).length;
@@ -130,13 +147,15 @@ export function mountSongs({ tray, view = () => null, onDeleted = () => {} }) {
     // (a row's ⋯ focused — the menu closed with Escape — keeps the focus across the redraw)
     const fa = document.activeElement, refocus = fa?.matches?.(".songrow .more") && body.contains(fa) ? fa.closest(".songrow").dataset.id : null;
     const sp = syncLine();
+    const samples = Object.entries(SAMPLES).map(([id, s], i) => ({ id, title: s.title, i }));
     body.innerHTML = sp +
+      (written.length ? `<div class="sec"><span class="sh">Written by you <span class="mono">${written.length}</span></span></div><div class="rows">${writtenHtml}</div>` : "") +
       (reading || mine.length ? `<div class="sec"><span class="sh">My songs <span class="mono">${mine.length || ""}</span></span>${acts ? `<span class="sacts">${acts}</span>` : ""}</div><div class="rows">${reading}${mineHtml}</div>` : "") +
       (shared.length ? `<div class="sec"><span class="sh">Shared with you</span></div><div class="rows">${shared.map((s) => row(s.id, s.title, {
         src: s.k === "pdf" ? "pdf" : s.k === "conv" ? "conv" : "xml",
         fact: `Shared · ${s.exp ? `until ${new Date(s.exp).toLocaleDateString(undefined, { month: "short", day: "numeric" })}` : "no end"}`,
       })).join("")}</div>` : "") +
-      `<div class="sec"><span class="sh">Samples</span></div><div class="rows">${Object.entries(SAMPLES).map(([id, s]) => row(id, s.title, { src: "sample", menu: false })).join("")}</div>`;
+      `<div class="sec"><span class="sh">Samples</span></div><div class="rows">${byRecent(samples, seen, (s) => -s.i).map((s) => row(s.id, s.title, { src: "sample", menu: false })).join("")}</div>`;
     if (refocus) body.querySelector(`.songrow[data-id="${CSS.escape(refocus)}"] .more`)?.focus({ preventScroll: true });
   }
   // The song being converted: its row's words and ring every second (not the whole list).
@@ -248,7 +267,7 @@ export function mountSongs({ tray, view = () => null, onDeleted = () => {} }) {
         return;
       }
       say("Getting its PDF…");
-      import("../sync.js?v=214").then((m) => m.fetchPdf(id)).catch(() => false).then((ok) => {
+      import("../sync.js?v=215").then((m) => m.fetchPdf(id)).catch(() => false).then((ok) => {
         if (!ok) return say("Its PDF isn't on this device — sign in with sync on to get it.", "error");
         say("");
         tray.convert([id], { force: true });
@@ -478,7 +497,7 @@ export function mountSongs({ tray, view = () => null, onDeleted = () => {} }) {
     closeAdd();
     if (spaceChanged()) return;
     try {
-      const { buildScore } = await import("../composer.js?v=214");
+      const { buildScore } = await import("../composer.js?v=215");
       const n = (await listSongs()).filter((x) => /^New song( \d+)?$/.test(x.title)).length;
       const title = n ? `New song ${n + 1}` : "New song";
       const id = await addSong(title, buildScore({ title }).xml, { source: "compose" });

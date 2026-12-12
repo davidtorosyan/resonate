@@ -8,7 +8,7 @@
     <link rel="icon" type="image/svg+xml" href="icons/icon.svg" />
     <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png" />
     <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
-    <script src="away.js?v=214" data-open="score"></script>
+    <script src="away.js?v=215" data-open="score"></script>
     <style>
       :root { color-scheme: dark; }
       /* An open menu's list takes the option's own colours (Chrome on Windows drew the see-through
@@ -421,7 +421,7 @@
       /* A PDF only (not converted yet): its pages, the keyboard and the pager — nothing that needs
          the notes (play.js openPdf). */
       #bar[data-pdfonly] #hands, #bar[data-pdfonly] #play, #bar[data-pdfonly] #names, #bar[data-pdfonly] #chords, #bar[data-pdfonly] #rhythm,
-      #bar[data-pdfonly] .size, #bar[data-pdfonly] #offer, #bar[data-pdfonly] #pdf, #bar[data-pdfonly] #marks { display: none; }
+      #bar[data-pdfonly] .size, #bar[data-pdfonly] #zoombtn, #bar[data-pdfonly] #offer, #bar[data-pdfonly] #pdf, #bar[data-pdfonly] #marks { display: none; }
       /* The bookmarks' 🔖 (E6) sits in the pager, before ‹, and only with marks: what it takes is given back
          on its line — the page number and ‹ › narrower, the fewer-names chip without its question, the song
          menu's basis smaller (on its row), the nav's links closer — so the bar keeps its rows with marks
@@ -515,9 +515,28 @@
       #bar #hands, #bar #names, #bar #chords, #bar #rhythm, #bar #pdf { display: none !important; }
       /* (v213: the size − / + beside the pager — moving through the music and its size together; one
          narrow segmented pair) */
-      #bar .pager .size { margin-left: 0.3rem; }
-      #bar .pager #smaller, #bar .pager #bigger { min-width: 36px; width: 36px; }
-      #bar .pager #smaller svg, #bar .pager #bigger svg { width: 20px; height: 20px; }
+      /* (v215: moving through the music is one joined control — ‹ page › —, its size one 🔍 that opens a
+         small bubble (− 100% +, as a browser's zoom), and the bookmarks live in the page number's panel:
+         the bar stays one row on a phone) */
+      #bar #marks { display: none !important; }
+      #bar .pager { gap: 0; }
+      #bar .pager #prev { border-radius: 12px 0 0 12px !important; }
+      #bar .pager #pg { border-radius: 0 !important; border-left-width: 0 !important; border-right-width: 0 !important; }
+      #bar .pager #next { border-radius: 0 12px 12px 0 !important; }
+      #bar .pager #zoombtn { margin-left: 6px; }
+      #bar .pager .size {
+        display: none; position: fixed; z-index: 37; align-items: center; gap: 2px; padding: 4px; border-radius: 16px;
+        background: #1d1d3a; box-shadow: 0 8px 28px rgba(0,0,0,0.45), inset 0 0 0 1px rgba(255,255,255,0.1);
+      }
+      #bar .pager .size[data-open] { display: inline-flex; }
+      #bar .pager .size button { min-width: 44px !important; width: 44px; min-height: 44px; border: 0 !important; border-radius: 12px !important; background: transparent !important; color: #fff; }
+      #bar .pager .size button:not(:disabled):hover { background: rgba(255,255,255,0.08) !important; }
+      #bar .pager .size button:disabled { opacity: 0.35; }
+      #bar .pager .size #zoomlbl { width: auto; min-width: 58px !important; font: 600 0.9rem/1 system-ui, -apple-system, "Segoe UI", sans-serif; font-variant-numeric: tabular-nums; color: #e0c8ff; }
+      #bar .pager .size svg { width: 22px; height: 22px; }
+      #barpop .bp-marks { display: flex; align-items: center; gap: 8px; width: 100%; margin-top: 8px; min-height: 44px; padding: 0 10px; border-radius: 10px; border: 0; background: rgba(255,255,255,0.06); color: #fff; font: inherit; cursor: pointer; }
+      #barpop .bp-marks svg { width: 20px; height: 20px; }
+      #barpop .bp-marks span { margin-left: auto; opacity: 0.6; }
       #bar[data-pdfonly] .pop-btn { display: none; }
       .pop-btn svg { width: 24px; height: 24px; display: block; margin: auto; }
       .pop-btn[aria-expanded="true"] { background: rgba(166,79,255,0.28) !important; border-color: #a64fff !important; }
@@ -613,14 +632,16 @@
         <button id="prev" type="button" aria-label="Previous page" title="Previous page — hold: one bar back (Shift+←)">‹</button>
         <button id="pg" type="button" aria-live="polite" aria-label="Go to a bar" title="Go to a bar" aria-haspopup="dialog">…</button>
         <button id="next" type="button" aria-label="Next page" title="Next page — hold: one bar on (Shift+→)">›</button>
-        <span class="size">
+        <button id="zoombtn" class="pop-btn" type="button" aria-label="Size" title="Size" aria-haspopup="dialog" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/><path d="M8 10.5h5M10.5 8v5" stroke-width="1.6"/></svg></button>
+        <span class="size" role="dialog" aria-label="Size">
           <button id="smaller" type="button" aria-label="Smaller" title="Smaller"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21M7.5 10.5h6"/></svg></button>
+          <button id="zoomlbl" type="button" aria-label="Back to the default size" title="Back to the default size">100%</button>
           <button id="bigger" type="button" aria-label="Larger" title="Larger"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21M7.5 10.5h6M10.5 7.5v6"/></svg></button>
         </span>
       </span>
       <span class="brk"></span>
       <button id="remote-btn" type="button" hidden aria-pressed="false" aria-label="Let an assistant control this device" title="Let an assistant control this device"><svg class="ai-mark" viewBox="0 0 20 16" aria-hidden="true" focusable="false"><path d="M8 1C8.6 5.2 9.8 6.6 14 8C9.8 9.4 8.6 10.8 8 15C7.4 10.8 6.2 9.4 2 8C6.2 6.6 7.4 5.2 8 1ZM16 .8C16.25 2.4 16.6 2.9 18.4 3.5C16.6 4.1 16.25 4.6 16 6.2C15.75 4.6 15.4 4.1 13.6 3.5C15.4 2.9 15.75 2.4 16 .8Z" fill="currentColor"/></svg></button>
-      <span id="version" class="mono">v214</span>
+      <span id="version" class="mono">v215</span>
       <div id="barpop" role="dialog" hidden></div>
       <div id="marklist" role="dialog" aria-label="Bookmarks" hidden></div>
     </header>
@@ -646,7 +667,7 @@
       <div id="hear" class="hear" role="group" aria-label="Hear" hidden></div>
       <div id="strip" aria-hidden="true"></div>
     </div>
-    <script type="module" src="nav.js?v=214"></script>
-    <script type="module" src="play.js?v=214"></script>
+    <script type="module" src="nav.js?v=215"></script>
+    <script type="module" src="play.js?v=215"></script>
   </body>
 </html>
