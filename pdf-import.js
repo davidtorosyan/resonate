@@ -7,11 +7,11 @@
 // ?reprocess=<song id>: that song's stored PDF read again (after an engine or clean-up fix) — a job like
 // any import; the result replaces the song's MusicXML under the same id (importer.js reprocess).
 
-import { spaceChanged } from "./nav.js?v=216";
-import { activeSpace, activeDb } from "./space.js?v=216";
-import { mount as mountReader } from "./omr/reader.js?v=216";
-import { createImporter } from "./omr/importer.js?v=216";
-import { readFlag } from "./omr/jobs.js?v=216";
+import { spaceChanged } from "./nav.js?v=217";
+import { activeSpace, activeDb } from "./space.js?v=217";
+import { mount as mountReader } from "./omr/reader.js?v=217";
+import { createImporter } from "./omr/importer.js?v=217";
+import { readFlag } from "./omr/jobs.js?v=217";
 
 const $ = (id) => document.getElementById(id);
 const chooseBtn = $("choose");
