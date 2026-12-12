@@ -306,8 +306,8 @@ const midisOf = (page, ids) => page.evaluate((ids) => [...new Set(ids.map((id) =
       await sleep(1500);
       await page.tap("#play").catch(() => {}); await sleep(200);
       // − / +: the music laid out again above it
-      await page.tap("#smaller"); await ready(page); await sleep(200);
-      await page.tap("#bigger"); await ready(page); await sleep(200);
+      await page.evaluate(() => document.getElementById("smaller").click()); await ready(page); await sleep(200);
+      await page.evaluate(() => document.getElementById("bigger").click()); await ready(page); await sleep(200);
       const log = await page.evaluate(() => { window.__sampling = false; return [...window.__dock]; });
       const rects = log.filter(([k]) => k !== "over");
       const over = log.find(([k]) => k === "over")?.[1] || 0;

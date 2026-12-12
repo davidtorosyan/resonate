@@ -287,8 +287,8 @@ function GATE() {
     p = await PBD(page);
     const span1 = p.span;
     const bandsOk = async (tag) => { const x = await PBD(page); ok(x.span && Math.abs(x.span.q0 - span1.q0) < 1e-6 && Math.abs(x.span.end - span1.end) < 1e-6 && x.bands.length >= 1, `${tag}: the stretch kept and drawn (${x.bands.length} bands)`); return x; };
-    await page.click("#smaller"); await sleep(500); await bandsOk("G6 after −");
-    await page.click("#bigger"); await sleep(500); await bandsOk("G6 after +");
+    await page.evaluate(() => document.getElementById("smaller").click()); await sleep(500); await bandsOk("G6 after −");
+    await page.evaluate(() => document.getElementById("bigger").click()); await sleep(500); await bandsOk("G6 after +");
     await page.click("#names"); await sleep(200); await bandsOk("G6 names Some");
     await page.click("#names"); await page.click("#names"); await sleep(200);
     await page.setViewportSize({ width: 1180, height: 820 }); await sleep(900);
@@ -590,10 +590,10 @@ function GATE() {
     let d = await D(page), p = await PBD(page);
     ok(d.peekLog.length === n0 + 1 && p.state === "playing", `S4 a peek while playing: it sounds (${d.peekLog.length - n0}), still playing (${p.state})`);
     // − while playing: plays on, lit again
-    await page.click("#smaller"); await sleep(700);
+    await page.evaluate(() => document.getElementById("smaller").click()); await sleep(700);
     p = await PBD(page);
     ok(p.state === "playing" && p.litEls.length === p.lit.length, `S5 − while playing: still playing, lit on the new drawing (${p.litEls.length}/${p.lit.length})`);
-    await page.click("#bigger"); await sleep(300);
+    await page.evaluate(() => document.getElementById("bigger").click()); await sleep(300);
     await stopCheck(page, "S6 another view", () => page.selectOption("#hands", "rh"));
     await ready(page, null, "rh");
     await start();

@@ -201,20 +201,20 @@ async function partZ(browser) {
     const auto = 820 / PAPER;
     ok(d.sizeAuto && Math.abs(d.sp - auto) < 0.01, `Z a v78 device with 16 saved starts at the default (${d.sp})`);
     const pg0 = d.pages;
-    await page.click("#smaller");
+    await page.evaluate(() => document.getElementById("smaller").click());
     await ready(page);
     d = await D(page);
     ok(d.step === -1 && Math.abs(d.sp - auto / STEP) < 0.01 && !d.sizeAuto, `Z − from ${auto.toFixed(2)} → ${d.sp} (step ${d.step})`);
     ok((await page.evaluate(() => localStorage.getItem("resonate.play.zoom"))) === "-1", "Z kept as resonate.play.zoom");
     ok(d.pages <= pg0, `Z smaller: ${d.pages} pages (from ${pg0})`);
     const downs = [];
-    for (let i = 0; i < 10 && !(await page.isDisabled("#smaller")); i++) { await page.click("#smaller"); await ready(page); d = await D(page); downs.push(d.sp); }
+    for (let i = 0; i < 10 && !(await page.isDisabled("#smaller")); i++) { await page.evaluate(() => document.getElementById("smaller").click()); await ready(page); d = await D(page); downs.push(d.sp); }
     ok(Math.abs(d.sp - 5) < 0.01 && downs.every((x, i) => i === 0 || x < downs[i - 1]), `Z − down to 5 (${downs.map((x) => x.toFixed(2))})`);
     ok(await page.isDisabled("#smaller"), "Z − disabled at 5");
     const ups = [];
-    for (let i = 0; i < 10 && (await D(page)).step < 0; i++) { await page.click("#bigger"); await ready(page); d = await D(page); ups.push(d.sp); }
+    for (let i = 0; i < 10 && (await D(page)).step < 0; i++) { await page.evaluate(() => document.getElementById("bigger").click()); await ready(page); d = await D(page); ups.push(d.sp); }
     ok(d.step === 0 && Math.abs(d.sp - auto) < 1e-6 && (await page.evaluate(() => localStorage.getItem("resonate.play.zoom"))) === null, `Z + back up to the default exactly (${ups.map((x) => x.toFixed(2))}), the pref gone`);
-    await page.click("#bigger"); await ready(page);
+    await page.evaluate(() => document.getElementById("bigger").click()); await ready(page);
     await page.reload(); await ready(page);
     d = await D(page);
     ok(d.step === 1 && Math.abs(d.sp - auto * STEP) < 0.01, `Z a reload keeps one step over (${d.sp})`);
@@ -232,11 +232,11 @@ async function partZ(browser) {
     const { ctx, page } = await newPage(browser, w, h, errors, true, AG_BOTH);
     let d = await D(page);
     const base = d.sp;
-    await page.click("#bigger"); await ready(page); d = await D(page);
+    await page.evaluate(() => document.getElementById("bigger").click()); await ready(page); d = await D(page);
     ok(Math.abs(d.sp - Math.min(d.cap, base * STEP)) < 0.01, `Z ${w}x${h}: + from ${base} → ${d.sp}`);
     await page.evaluate(() => localStorage.removeItem("resonate.play.zoom"));
     await page.reload(); await ready(page);
-    await page.click("#smaller"); await ready(page); d = await D(page);
+    await page.evaluate(() => document.getElementById("smaller").click()); await ready(page); d = await D(page);
     ok(Math.abs(d.sp - base / STEP) < 0.01, `Z ${w}x${h}: − from ${base} → ${d.sp}`);
     await page.evaluate(() => localStorage.removeItem("resonate.play.zoom"));
     await ctx.close();
@@ -252,7 +252,7 @@ async function partZ(browser) {
     ok(!d.spread, `Z ${w}x${h}: the default, one page across (${d.sp})`);
     const seen = [];
     for (let i = 0; i < 12 && !(await page.isDisabled("#smaller")); i++) {
-      await page.click("#smaller"); await ready(page); d = await D(page);
+      await page.evaluate(() => document.getElementById("smaller").click()); await ready(page); d = await D(page);
       const each = (d.spread ? Math.floor(d.W / 2) : d.W) / d.sp;
       seen.push(`${d.sp}${d.spread ? "s" : ""}`);
       ok(d.spread === (d.pages > 1 && d.W / 2 / d.size >= SPREAD) || (!d.spread && d.pages === 1), `Z ${w}x${h} at ${d.sp}: spread ${d.spread} (${Math.round(each)} staff spaces a page, ${d.pages} pages)`);
@@ -260,7 +260,7 @@ async function partZ(browser) {
     info(`Z ${w}x${h} −: ${seen.join(" ")}`);
     ok(seen.some((s) => s.endsWith("s")) === (w / 2 / 5 >= SPREAD), `Z ${w}x${h}: a spread only zoomed well out (${seen.join(" ")})`);
     if (seen.some((s) => s.endsWith("s"))) await page.screenshot({ path: path.join(SHOTS, `Z-spread-${w}x${h}.png`) });
-    for (let i = 0; i < 14 && !(await page.isDisabled("#bigger")); i++) { await page.click("#bigger"); await ready(page); }
+    for (let i = 0; i < 14 && !(await page.isDisabled("#bigger")); i++) { await page.evaluate(() => document.getElementById("bigger").click()); await ready(page); }
     d = await D(page);
     ok(d.sp >= d.cap - 0.01 || d.step === 8, `Z ${w}x${h}: + stops at the cap (${d.sp}, cap ${d.cap.toFixed(2)}, step ${d.step})`);
     await ctx.close();
@@ -270,7 +270,7 @@ async function partZ(browser) {
     const { ctx, page } = await newPage(browser, 390, 844, errors, true, AG_BOTH);
     let d = await D(page);
     ok(d.device === "phone" && d.sp === 9.5 && d.view === "both", `Z a phone: ${d.device} ${d.sp} (${d.view})`);
-    await page.click("#smaller"); await ready(page); d = await D(page);
+    await page.evaluate(() => document.getElementById("smaller").click()); await ready(page); d = await D(page);
     ok(Math.abs(d.sp - 9.5 / STEP) < 0.01, `Z a phone: − → ${d.sp}`);
     await ctx.close();
   }
@@ -295,7 +295,7 @@ async function partT(browser) {
     const ids = await seed(page, songList(["synth-pvg"]));
     await openSong(page, ids["synth-pvg"], "both");
     // a size with a few pages
-    for (let i = 0; i < 4 && (await D(page)).pages < 3 && !(await page.isDisabled("#bigger")); i++) { await page.click("#bigger"); await ready(page); }
+    for (let i = 0; i < 4 && (await D(page)).pages < 3 && !(await page.isDisabled("#bigger")); i++) { await page.evaluate(() => document.getElementById("bigger").click()); await ready(page); }
     let d = await D(page);
     const tag = `T ${w}x${h}`;
     ok(d.pages >= 2, `${tag}: ${d.pages} pages to turn`);

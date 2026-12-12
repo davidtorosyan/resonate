@@ -59,10 +59,10 @@ async function main() {
     await key(page, 'ArrowLeft', true); await sleep(200);
     ok((await P(page)).from === s2.from, 'H Shift + ← a bar back');
     // − / + keep the start
-    await page.click('#bigger'); await sleep(300);
+    await page.evaluate(() => document.getElementById("bigger").click()); await sleep(300);
     const z = await P(page);
     ok(z.from === s2.from && z.first === s2.from && z.step === 1, `H + keeps the page's start (from ${z.from}, first ${z.first})`);
-    await page.click('#smaller'); await sleep(300);
+    await page.evaluate(() => document.getElementById("smaller").click()); await sleep(300);
     // a tap turns a page of that layout
     const before = await P(page);
     await page.click('#next'); await sleep(250);
@@ -97,7 +97,7 @@ async function main() {
     page.on('pageerror', (e) => errors.push(e.message));
     await SH.openScore(page);
     await sleep(500);
-    for (let i = 0; i < 4 && (await P(page)).pages < 2; i++) { await page.click('#bigger'); await sleep(400); } // (Amazing Grace fits one iPad page: zoomed in)
+    for (let i = 0; i < 4 && (await P(page)).pages < 2; i++) { await page.evaluate(() => document.getElementById("bigger").click()); await sleep(400); } // (Amazing Grace fits one iPad page: zoomed in)
     const a = await P(page);
     ok(a.pages > 1, `S zoomed in to ${a.pages} pages`);
     const b = await page.$('#next'); const r = await b.boundingBox();

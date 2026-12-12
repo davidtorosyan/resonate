@@ -236,12 +236,12 @@ async function layoutChecks(page, tag) {
     d = await dbg(page);
     ok(d.page === 3 && (await onScreen()), `back to portrait: page ${d.page}, m${at} on screen`);
     const sp0 = d.sp;
-    await page.click("#bigger");
+    await page.evaluate(() => document.getElementById("bigger").click());
     await waitReady(page);
     d = await dbg(page);
     ok(d.sp > sp0 && (await onScreen()), `+ raises sp ${sp0} → ${d.sp}, m${at} on screen`);
-    await page.click("#smaller"); await waitReady(page);
-    await page.click("#smaller"); await waitReady(page);
+    await page.evaluate(() => document.getElementById("smaller").click()); await waitReady(page);
+    await page.evaluate(() => document.getElementById("smaller").click()); await waitReady(page);
     d = await dbg(page);
     ok(d.sp < sp0 && (await onScreen()), `− lowers sp → ${d.sp}, m${at} on screen`);
     ok((await page.evaluate(() => localStorage.getItem("resonate.play.zoom"))) === (d.step ? (d.step > 0 ? "+" : "") + d.step : null), `size kept (device): step ${d.step}`);
@@ -259,11 +259,11 @@ async function layoutChecks(page, tag) {
     // size clamp: + stops where the width caps it (390 px wide: pw/40 ≈ 9.75)
     await page.setViewportSize({ width: 390, height: 844 });
     await settle();
-    for (let i = 0; i < 8; i++) { if (await page.isDisabled("#bigger")) break; await page.click("#bigger"); await waitReady(page); }
+    for (let i = 0; i < 8; i++) { if (await page.isDisabled("#bigger")) break; await page.evaluate(() => document.getElementById("bigger").click()); await waitReady(page); }
     d = await dbg(page);
     ok(await page.isDisabled("#bigger"), `+ disabled when capped (size ${d.size}, sp ${d.sp.toFixed(2)})`);
     ok(d.sp <= 390 / 40 + 0.01, `sp capped by the width (${d.sp})`);
-    await page.click("#smaller"); await waitReady(page);
+    await page.evaluate(() => document.getElementById("smaller").click()); await waitReady(page);
     const d2 = await dbg(page);
     ok(d2.sp < d.sp - 0.1, `− from a capped size shows smaller (${d.sp.toFixed(2)} → ${d2.sp})`);
     await page.setViewportSize({ width: 820, height: 1180 });
@@ -331,7 +331,7 @@ async function layoutChecks(page, tag) {
     for (let i = 0; i < 60; i++) await page.keyboard.press("ArrowRight");
     d = await dbg(page);
     ok(d.page % 2 === 1 && d.page >= d.pages - 1, `spread end: left page ${d.page} odd of ${d.pages}`);
-    for (let i = 0; i < 4 && (await dbg(page)).spread; i++) { await page.click("#bigger"); await waitReady(page); }
+    for (let i = 0; i < 4 && (await dbg(page)).spread; i++) { await page.evaluate(() => document.getElementById("bigger").click()); await waitReady(page); }
     d = await dbg(page);
     n = await page.locator("#stage .page").count();
     ok(!d.spread && n === 1 && d.W / 2 / d.sp < 110 && d.step > -8, `no spread once a page would hold < 110 staff spaces (${d.sp}, step ${d.step}, ${n})`);

@@ -336,7 +336,7 @@ async function run(dev, phone) {
   ok((await ed(page)).src.voice.startsWith('Ge D5h'), `${dev}: a key with nothing selected only plays`);
   // (v174) a note dragged straight down onto the next line's staff (a later bar below it): moved there, not a pitch change
   let zoomed = 0;
-  for (; zoomed < 4 && (await page.evaluate(() => document.querySelectorAll('#stage g.system').length)) < 2; zoomed++) { await page.click('#smaller'); await settle(page); }
+  for (; zoomed < 4 && (await page.evaluate(() => document.querySelectorAll('#stage g.system').length)) < 2; zoomed++) { await page.evaluate(() => document.getElementById("smaller").click()); await settle(page); }
   { const tgt = await page.evaluate(() => { const sys = [...document.querySelectorAll('#stage g.system')]; if (sys.length < 2) return null; const st = sys[1].querySelector('g.measure g.staff'); const r = st.getBoundingClientRect(); const ys = [...st.children].filter((c) => c.tagName === 'path').map((c) => c.getBoundingClientRect().top); return { y: (Math.min(...ys) + Math.max(...ys)) / 2, bar: [...document.querySelectorAll('#stage g.measure')].indexOf(sys[1].querySelector('g.measure')) }; });
     if (tgt) {
       const v0 = (await ed(page)).src.voice;
@@ -348,7 +348,7 @@ async function run(dev, phone) {
       ok(/[A-G]/.test(bars[tgt.bar] || '') && !/^G/.test(bars[0].trim()), `${dev}: dragged down onto the next line: moved to bar ${tgt.bar + 1} (${v0.slice(0, 20)} → ${v1.slice(0, 40)})`);
       await page.click('.se button[aria-label="Undo"]'); await settle(page);
     } else ok(true, `${dev}: one line only — no bar below to drag to`);
-    for (let z = 0; z < zoomed; z++) { await page.click('#bigger'); await settle(page); }
+    for (let z = 0; z < zoomed; z++) { await page.evaluate(() => document.getElementById("bigger").click()); await settle(page); }
   }
   // the song's name, and a chord in the right hand
   await page.click('.se button[aria-label^="Song"]');

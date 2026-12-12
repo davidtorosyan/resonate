@@ -8,8 +8,8 @@
 // play.js's own open (resonatePlay.open). play.js lays the music out to its stage's box; the shell
 // tells it when the region changed size (resize — keep: the Piano came or went, what's shown stays),
 // and play.js's own ResizeObserver catches the rest (a rotation).
-import { scopeCss } from "./scopecss.js?v=214";
-import { staleShell } from "./chrome.js?v=214";
+import { scopeCss } from "./scopecss.js?v=215";
+import { staleShell } from "./chrome.js?v=215";
 
 const $ = (id) => document.getElementById(id);
 const sleep = (t) => new Promise((r) => setTimeout(r, t));
@@ -44,13 +44,14 @@ const OVERRIDES = `
   .score-root #bar #chords, .score-root #bar #rhythm { order: 2; }
   .score-root #bar .pager { order: 3; }
   /* (v214: one row on a phone — the key, the view, the tuner, ‹ page › and − + side by side from 360 px;
-     the pager's arrows and the gaps a little narrower. With ✎ or 🔖 it may still break) */
-  .score-root #bar { gap: 4px; padding-left: 8px; padding-right: 8px; }
-  .score-root #bar .pager { gap: 2px; }
+     the pager's arrows and the gaps a little narrower; with ✎ too — v215: the size one 🔍, the bookmarks in the page's panel) */
+  .score-root #bar { gap: 3px; padding-left: 8px; padding-right: 8px; }
+  .score-root #bar .pager { gap: 0; }
   .score-root #bar #keybtn, .score-root #bar #viewbtn { min-width: 44px; width: 44px; padding: 0; }
-  .score-root #bar #prev, .score-root #bar #next { min-width: 34px; width: 34px; padding: 0; }
-  .score-root #bar #pg { padding: 0 6px; min-width: 0; }
-  .score-root #bar .pager .size { margin-left: 2px; }
+  .score-root #bar #prev, .score-root #bar #next { min-width: 30px; width: 30px; padding: 0; }
+  .score-root #bar #pg { padding: 0 4px; min-width: 0; }
+  .score-root #bar #edit { min-width: 44px; width: 44px; padding: 0; }
+  .score-root #bar .pager #zoombtn { margin-left: 4px; min-width: 44px; width: 44px; padding: 0; }
 }
 /* (from 560 px the bar is one row: around 600 and 700 px the view menu, ABC and the gaps a little closer
    so the beat grid's button keeps it one) */
@@ -110,7 +111,7 @@ export function mountScore({ version, hooks, onLoad = () => {} }) {
       await mount();
       window.resonatePlay = Object.assign(window.resonatePlay || {}, hooks, { region: true, playBtn: el.play });
       window.resonatePlay.keysOn = false; // (play.js's own docked keyboard stays off: the Piano's is the one — play.html's own 🎹 setting untouched)
-      await import("../play.js?v=214");
+      await import("../play.js?v=215");
       P = window.resonatePlay;
       playDebug = window.resonateDebug;
       P.debug = playDebug; // (tests: Play's own resonateDebug, as on play.html)

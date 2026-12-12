@@ -228,9 +228,9 @@ function checkScene(tag, sc) {
     d = await D(page);
     ok(d.chords.on && d.chords.pref === "on" && d.chords.drawn.length >= 10, `C on again (${d.chords.drawn.length})`);
     // −/+: drawn again at the new size
-    await page.tap("#bigger"); await until(page, () => window.resonateDebug().play.step === 1); await sleep(300);
+    await page.evaluate(() => document.getElementById("bigger").click()); await until(page, () => window.resonateDebug().play.step === 1); await sleep(300);
     checkScene("C Amazing Grace Both + (bigger)", await scene(page));
-    await page.tap("#smaller"); await sleep(400);
+    await page.evaluate(() => document.getElementById("smaller").click()); await sleep(400);
     await ctx.close();
 
     // the owner's songs

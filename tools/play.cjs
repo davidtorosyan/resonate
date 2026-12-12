@@ -644,7 +644,7 @@ async function runSize(browser, w, h, list) {
         if (d.step === want) break;
         const btn = d.step > want ? "#smaller" : "#bigger";
         if (await page.isDisabled(btn)) break;
-        await page.click(btn);
+        await page.evaluate((b) => document.querySelector(b).click(), btn);
         await page.waitForFunction(() => window.resonateDebug().play.ready);
       }
       d = await D(page);
@@ -697,8 +697,8 @@ async function runSize(browser, w, h, list) {
     await resized(h, w); await onScreen(`rotated ${h}x${w}`);
     await resized(w, h); await onScreen(`rotated back ${w}x${h}`);
     ok((await D(page)).at === at, `${tag0}: rotations don't move the place (${(await D(page)).at} ≠ ${at})`);
-    if (!(await page.isDisabled("#smaller"))) { await page.click("#smaller"); await page.waitForFunction(() => window.resonateDebug().play.ready); await onScreen("−"); }
-    if (!(await page.isDisabled("#bigger"))) { await page.click("#bigger"); await page.waitForFunction(() => window.resonateDebug().play.ready); await onScreen("+"); }
+    if (!(await page.isDisabled("#smaller"))) { await page.evaluate(() => document.getElementById("smaller").click()); await page.waitForFunction(() => window.resonateDebug().play.ready); await onScreen("−"); }
+    if (!(await page.isDisabled("#bigger"))) { await page.evaluate(() => document.getElementById("bigger").click()); await page.waitForFunction(() => window.resonateDebug().play.ready); await onScreen("+"); }
     await openView(page, "lh"); await onScreen("LH", "lh");
     await openView(page, "melody"); await onScreen("Melody", "melody");
     await openView(page, "score"); await onScreen("Full score", "score");
@@ -716,7 +716,7 @@ async function runSize(browser, w, h, list) {
     d = await D(page);
     const sps = [d.sp];
     for (let i = 0; i < 12 && !(await page.isDisabled("#bigger")); i++) {
-      await page.click("#bigger");
+      await page.evaluate(() => document.getElementById("bigger").click());
       await page.waitForFunction(() => window.resonateDebug().play.ready);
       sps.push((await D(page)).sp);
     }
@@ -727,7 +727,7 @@ async function runSize(browser, w, h, list) {
     ok(d.step === 8 || Math.abs(d.sp - cap) < 0.01, `${tag0}: + stops at the cap (sp ${d.sp.toFixed(2)}, cap ${cap.toFixed(2)}, step ${d.step})`);
     ok((await page.evaluate(() => localStorage.getItem("resonate.play.zoom"))) === stepKey(d.step), `${tag0}: size kept (step ${d.step})`);
     const sp1 = d.sp;
-    await page.click("#smaller");
+    await page.evaluate(() => document.getElementById("smaller").click());
     await page.waitForFunction(() => window.resonateDebug().play.ready);
     d = await D(page);
     ok(d.sp < sp1 - 1e-6, `${tag0}: − lowers sp (${sp1.toFixed(2)} → ${d.sp.toFixed(2)})`);

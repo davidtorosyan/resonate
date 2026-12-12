@@ -491,13 +491,13 @@ async function partB(browser) {
     let d = await D(page);
     const sp0 = d.sp, two0 = share2((await pagesOf(page)).rows);
     if (!(await page.isDisabled("#smaller"))) {
-      await page.click("#smaller"); await ready(page, null, "score");
+      await page.evaluate(() => document.getElementById("smaller").click()); await ready(page, null, "score");
       d = await D(page);
       const rows = (await pagesOf(page)).rows;
       ok(d.sp < sp0 && !d.sizeAuto && (await page.evaluate(() => localStorage.getItem("resonate.play.zoom.score"))) === "-1", `B2 ${dev}: − in the score → ${d.sp} (from ${sp0}), kept as its own pref`);
       if (two0 >= 0.75) ok(share2(rows) >= 0.75, `B2 ${dev}: smaller still two systems or more (${Math.round(100 * share2(rows))}%)`);
       ok((await page.evaluate(() => localStorage.getItem("resonate.play.zoom"))) === null, `B2 ${dev}: Both's size pref untouched`);
-      await page.click("#bigger"); await ready(page, null, "score");
+      await page.evaluate(() => document.getElementById("bigger").click()); await ready(page, null, "score");
       d = await D(page);
       ok(d.step === 0 && Math.abs(d.sp - sp0) < 0.01 && (await page.evaluate(() => localStorage.getItem("resonate.play.zoom.score"))) === null, `B2 ${dev}: + → the default again (${d.sp})`);
     }
@@ -512,13 +512,13 @@ async function partB(browser) {
     const s0 = await D(page);
     await setView(page, "both");
     const b0 = await D(page);
-    await page.click("#bigger"); await ready(page, null, "both");
+    await page.evaluate(() => document.getElementById("bigger").click()); await ready(page, null, "both");
     const b1 = await D(page);
     ok(b1.sp > b0.sp && (await page.evaluate(() => localStorage.getItem("resonate.play.zoom"))) === "+1", `B3 + in Both: ${b0.sp} → ${b1.sp}`);
     await setView(page, "score");
     let s1 = await D(page);
     ok(s1.sizeAuto && s1.sp === s0.sp, `B3 the score after + in Both: still its own (auto ${s1.sizeAuto}, sp ${s1.sp} = ${s0.sp})`);
-    await page.click("#smaller"); await ready(page, null, "score");
+    await page.evaluate(() => document.getElementById("smaller").click()); await ready(page, null, "score");
     s1 = await D(page);
     ok(!s1.sizeAuto && s1.sp < s0.sp, `B3 − in the score: ${s0.sp} → ${s1.sp}`);
     await setView(page, "both");
@@ -552,8 +552,8 @@ async function partB(browser) {
     for (const v of ["both", "rh", "lh", "melody", "score"]) if (views.includes(v)) { await setView(page, v); await onScreen("→ " + v); }
     await page.setViewportSize({ width: 1180, height: 820 }); await sleep(600); await ready(page); await onScreen("rotated");
     await page.setViewportSize({ width: 820, height: 1180 }); await sleep(600); await ready(page); await onScreen("rotated back");
-    if (!(await page.isDisabled("#smaller"))) { await page.click("#smaller"); await ready(page, null, "score"); await onScreen("−"); }
-    if (!(await page.isDisabled("#bigger"))) { await page.click("#bigger"); await ready(page, null, "score"); await onScreen("+"); }
+    if (!(await page.isDisabled("#smaller"))) { await page.evaluate(() => document.getElementById("smaller").click()); await ready(page, null, "score"); await onScreen("−"); }
+    if (!(await page.isDisabled("#bigger"))) { await page.evaluate(() => document.getElementById("bigger").click()); await ready(page, null, "score"); await onScreen("+"); }
     ok((await D(page)).at === at, `B4 ${name}: the place ${(await D(page)).at} = ${at}`);
     await sleep(1200);
     await page.reload(); await ready(page, ids[name], "score"); await onScreen("reload");
@@ -958,8 +958,8 @@ async function partF(browser) {
       const { ctx, page } = await newPage(browser, w, h, errors);
       const ids = await seed(page, songList(["pianoman"]));
       await openSong(page, ids.pianoman, "score");
-      if (plus.includes("-") && !(await page.isDisabled("#smaller"))) { await page.click("#smaller"); await ready(page, null, "score"); }
-      if (plus.includes("+")) for (let i = 0; i < 6 && !(await page.isDisabled("#bigger")); i++) { await page.click("#bigger"); await ready(page, null, "score"); }
+      if (plus.includes("-") && !(await page.isDisabled("#smaller"))) { await page.evaluate(() => document.getElementById("smaller").click()); await ready(page, null, "score"); }
+      if (plus.includes("+")) for (let i = 0; i < 6 && !(await page.isDisabled("#bigger")); i++) { await page.evaluate(() => document.getElementById("bigger").click()); await ready(page, null, "score"); }
       const d = await D(page);
       const bad = (await everyPage(page, () => stageInk(page))).map((x, i) => x.length ? `p${i + 1}: ${x.join(" ")}` : "").filter(Boolean);
       ok(!bad.length, `F2 pianoman ${dev} at ${d.sp} px (${d.pages} pages): ink past the stage ${bad.slice(0, 4).join(" | ")}`);

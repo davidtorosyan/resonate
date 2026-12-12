@@ -14,30 +14,30 @@
 //
 // A PDF only (added, not converted yet: docs/LIBRARY.md) opens straight into its PDF (📄's view, no
 // Verovio): ‹ › and the pedals turn its pages, the keyboard stays under it, ⟳ reads Convert.
-import { spaceChanged } from "./nav.js?v=214";
-import { SAMPLES, loadSong, songChoices, songRev } from "./catalog.js?v=214";
-import { prepare, buildView, VIEW_LABELS, keeps } from "./playprep.js?v=214";
-import { decorate, degreeOf, fullName, labelOf } from "./playnames.js?v=214";
-import { loadPiano, pianoNow, holdPiano, primeHold, playPiano, keepAlive, pianoBus } from "./piano.js?v=214";
-import { parseMusicXml, pickMelody, DEFAULT_TEMPO } from "./musicxml.js?v=214";
-import { timeline, track, onsets, nextOnset, barAt } from "./playtime.js?v=214";
-import { listPdfIds, getPdf, persistent, dbGen } from "./library.js?v=214";
-import * as lib from "./library.js?v=214"; // (getSong; getPages where this library has it)
-import { readLayout, matchMeasures, sheetPages, focusRects, musicPages } from "./pdfmap.js?v=214";
-import { mountKeyboard } from "./keyboard.js?v=214";
-import { chordMoments, romanOf } from "./chords.js?v=214";
-import { barsText, sliceMeasures, spanInfo, placeOf, textLegend } from "./scoretext.js?v=214";
-import { remote, hasAssistant, shareFocus, shareFingering } from "./assist.js?v=214";
-import { fingerText } from "./fingertext.js?v=214";
-import { fingeringFor, stats as fingStats } from "./fingering.js?v=214";
-import { sungXml } from "./unfoldxml.js?v=214";
-import { transposeXml, scoreShift, keyFor, fold, sungIds } from "./transposexml.js?v=214";
-import { transposeKey, keyName, keyWords, guessMinor, noteName } from "./music.js?v=214";
-import { fitOptions, fitKey as fitKeyOf } from "./fit.js?v=214";
-import { activeProfile } from "./profiles.js?v=214";
-import { buildScore, readSource } from "./composer.js?v=214";
-import { mountEditor } from "./scoreedit.js?v=214";
-import { corrReport, setCorrHidden, setCorrSkip, undoCorr, corrItems, applyItems } from "./corrections.js?v=214";
+import { spaceChanged } from "./nav.js?v=215";
+import { SAMPLES, loadSong, songChoices, songRev } from "./catalog.js?v=215";
+import { prepare, buildView, VIEW_LABELS, keeps } from "./playprep.js?v=215";
+import { decorate, degreeOf, fullName, labelOf } from "./playnames.js?v=215";
+import { loadPiano, pianoNow, holdPiano, primeHold, playPiano, keepAlive, pianoBus } from "./piano.js?v=215";
+import { parseMusicXml, pickMelody, DEFAULT_TEMPO } from "./musicxml.js?v=215";
+import { timeline, track, onsets, nextOnset, barAt } from "./playtime.js?v=215";
+import { listPdfIds, getPdf, persistent, dbGen } from "./library.js?v=215";
+import * as lib from "./library.js?v=215"; // (getSong; getPages where this library has it)
+import { readLayout, matchMeasures, sheetPages, focusRects, musicPages } from "./pdfmap.js?v=215";
+import { mountKeyboard } from "./keyboard.js?v=215";
+import { chordMoments, romanOf } from "./chords.js?v=215";
+import { barsText, sliceMeasures, spanInfo, placeOf, textLegend } from "./scoretext.js?v=215";
+import { remote, hasAssistant, shareFocus, shareFingering } from "./assist.js?v=215";
+import { fingerText } from "./fingertext.js?v=215";
+import { fingeringFor, stats as fingStats } from "./fingering.js?v=215";
+import { sungXml } from "./unfoldxml.js?v=215";
+import { transposeXml, scoreShift, keyFor, fold, sungIds } from "./transposexml.js?v=215";
+import { transposeKey, keyName, keyWords, guessMinor, noteName } from "./music.js?v=215";
+import { fitOptions, fitKey as fitKeyOf } from "./fit.js?v=215";
+import { activeProfile } from "./profiles.js?v=215";
+import { buildScore, readSource } from "./composer.js?v=215";
+import { mountEditor } from "./scoreedit.js?v=215";
+import { corrReport, setCorrHidden, setCorrSkip, undoCorr, corrItems, applyItems } from "./corrections.js?v=215";
 
 const $ = (id) => document.getElementById(id);
 const stage = $("stage"), msgEl = $("msg"), pgEl = $("pg");
@@ -1836,6 +1836,8 @@ function sizeButtons() {
   keysBtn.disabled = (pdf.on && !S.pdfOnly) || !keysRoom();
   playButtons();
   if (popFor && popFor.id === "viewbtn") renderPop();
+  if (zoomOpen()) { zoomPaint(); zoomPlace(); }
+  if (zoomBtn) zoomBtn.disabled = !S.ready || pdf.on;
 }
 function resize(dir) {
   if (!S.ready || pdf.on) return;
@@ -1850,6 +1852,40 @@ function resize(dir) {
 }
 smallerBtn.addEventListener("click", () => resize(-1));
 biggerBtn.addEventListener("click", () => resize(1));
+// The size's bubble (v215): 🔍 opens − 100% + under it (a browser's zoom); the % is the size against this
+// device's default, a tap on it goes back there. Stays open while − / + are tapped.
+var zoomBtn = $("zoombtn"), zoomEl = smallerBtn.parentElement, zoomLbl = $("zoomlbl"); // (var: sizeButtons may ask first)
+function zoomOpen() { return !!zoomEl?.hasAttribute("data-open"); }
+function zoomShow(on) {
+  if (on === zoomOpen()) return;
+  if (on) { popClose(); closeMarks(); }
+  zoomEl.toggleAttribute("data-open", on);
+  zoomBtn.setAttribute("aria-expanded", String(on));
+  if (on) { zoomPaint(); zoomPlace(); }
+}
+function zoomPaint() {
+  const auto = S.auto || S.sp;
+  zoomLbl.textContent = auto && S.sp ? `${Math.round((100 * S.sp) / auto)}%` : "100%";
+  zoomLbl.disabled = !S.ready || pdf.on || !S.step;
+}
+function zoomPlace() {
+  if (!zoomOpen()) return;
+  const r = zoomBtn.getBoundingClientRect(), w = zoomEl.offsetWidth;
+  zoomEl.style.top = `${Math.round(r.bottom + 6)}px`;
+  zoomEl.style.left = `${Math.round(Math.max(8, Math.min(innerWidth - w - 8, r.left + r.width / 2 - w / 2)))}px`;
+}
+zoomBtn.addEventListener("click", () => zoomShow(!zoomOpen()));
+zoomLbl.addEventListener("click", () => {
+  if (!S.ready || pdf.on || !S.step) return;
+  const z = S.sizes[sizeKind(S.view)];
+  S.step = z.step = 0;
+  keep(z.key, null);
+  S.hold = null;
+  relayout();
+});
+document.addEventListener("pointerdown", (e) => { if (zoomOpen() && !e.target.closest?.("#zoombtn, .size")) zoomShow(false); }, true);
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && zoomOpen()) { e.preventDefault(); e.stopPropagation(); zoomShow(false); zoomBtn.focus(); } }, true);
+addEventListener("resize", () => zoomPlace());
 
 // ---------------------------------------------------------------------------
 // The bar's panels (v200; the owner: as few buttons as possible, icons only, one concept each):
@@ -1864,6 +1900,7 @@ const UNLINK_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" s
 function popOpen(btn) {
   if (popFor === btn) return popClose();
   popFor = btn;
+  zoomShow(false);
   for (const b of [keyBtn, viewBtn, pgEl]) b.setAttribute("aria-expanded", String(b === btn));
   popEl.hidden = false;
   renderPop();
@@ -1962,6 +1999,8 @@ function renderPop() {
     const list = S.v?.measures || [], cur = numberOf(firstMeasureShown() ?? S.at ?? list[0]);
     h += `<form class="bp-go"><input type="text" inputmode="numeric" enterkeyhint="go" aria-label="Bar number" placeholder="Bar" value="${esc(String(cur))}"><button type="submit">Go</button></form>`;
     if (list.length) h += `<div class="bp-go-r">Bars ${esc(numberOf(list[0]))}–${esc(numberOf(list[list.length - 1]))}</div>`;
+    const nm = !pdf.on && !S.pdfOnly ? marksList().length : 0;
+    if (nm) h += `<button type="button" class="bp-marks" data-a="marks">${marksBtn.innerHTML}Bookmarks<span>${nm}</span></button>`;
   } else if (popFor === keyBtn) {
     const linked = S.st.keyLink !== false, cur = singKeys()[S.song] ?? 0, p = S.shift || 0;
     const notes = singNotes(), prof = activeProfile();
@@ -2051,6 +2090,7 @@ popEl.addEventListener("click", (e) => {
     if (to && to !== S.view) { if (ED) ED.viewPicked = true; changeView(to); }
     return;
   }
+  if (a === "marks") { popClose(); listByKey = e.detail === 0; return openMarks(); }
   if (a === "ks") return stepSing(n);
   if (a === "kp") return stepScore(n);
   if (a === "link") return setLink(S.st.keyLink === false);
@@ -4200,7 +4240,7 @@ function placeMarks() {
     markList.style.cssText = `bottom:${Math.round(kb)}px;max-height:${Math.round(0.6 * (vv?.height || H))}px`;
     return;
   }
-  const r = marksBtn.getBoundingClientRect(), w = markList.offsetWidth, top = Math.round(r.bottom + 6);
+  const r = (marksBtn.offsetParent ? marksBtn : pgEl).getBoundingClientRect(), w = markList.offsetWidth, top = Math.round(r.bottom + 6);
   markList.style.cssText = `left:${Math.round(Math.max(8, Math.min(W - w - 8, r.right - w)))}px;top:${top}px;max-height:${Math.max(160, H - top - 12)}px`;
 }
 addEventListener("resize", placeMarks);
@@ -4218,7 +4258,7 @@ document.addEventListener("keydown", (e) => {
   if (e.key !== "Escape" || markList.hidden) return;
   e.preventDefault(); // (the one-page shell's Escape closes its own sheets: not with this one)
   closeMarks();
-  if (listByKey) marksBtn.focus?.({ preventScroll: true });
+  if (listByKey) (marksBtn.offsetParent ? marksBtn : pgEl).focus?.({ preventScroll: true });
 });
 function renderMarks() {
   const cur = markOf();
@@ -4999,7 +5039,7 @@ async function pdfCheck(id, source) {
 }
 // A song's PDF from the cloud (sync.js fetchPdf: signed in, synced) → true when it's here now.
 async function cloudPdf(id) {
-  try { return await (await import("./sync.js?v=214")).fetchPdf(id); } catch (err) { console.warn("pdf from the cloud", err); return false; }
+  try { return await (await import("./sync.js?v=215")).fetchPdf(id); } catch (err) { console.warn("pdf from the cloud", err); return false; }
 }
 
 // (back from the PDF: the sheet is laid out again at once if the stage changed meanwhile — a rotation)
@@ -5616,7 +5656,7 @@ async function songMap(doc) {
     const kept = S.st.pdfMusic;
     if (kept && kept.n === n && Array.isArray(kept.music) && kept.music.length >= last) music = kept.music;
     else {
-      const { findStaves } = await import("./omr/pdfprep.js?v=214");
+      const { findStaves } = await import("./omr/pdfprep.js?v=215");
       const t0 = performance.now();
       music = await musicPages(doc, findStaves, { need: last });
       S.t.pdfMusic = ms(t0);
@@ -6798,7 +6838,7 @@ window.resonateDebug = () => {
         list: marksList().map((m) => JSON.parse(JSON.stringify(m))), sel: markOf()?.id ?? null,
         tabs: [...stage.querySelectorAll(".page .mtab")].map((t) => { const r = t.getBoundingClientRect(), i = t.firstChild.getBoundingClientRect(); return { id: t.dataset.id, page: Number(t.closest(".page").dataset.page), on: t.hasAttribute("data-on"), rect: [r.left, r.top, r.width, r.height], ribbon: [i.left, i.top, i.width, i.height] }; }),
         button: { shown: !selMarkBtn.hidden && !selbar.hidden, pressed: selMarkBtn.getAttribute("aria-pressed") === "true", armed: selMarkBtn.hasAttribute("data-arm"), label: selMarkBtn.getAttribute("aria-label") },
-        listBtn: { shown: !marksBtn.hidden && !!marksBtn.offsetParent, disabled: marksBtn.disabled },
+        listBtn: { shown: !marksBtn.hidden, disabled: marksBtn.disabled },
         open: !markList.hidden, sheet: markList.hasAttribute("data-sheet"),
         rect: markList.hidden ? null : (() => { const r = markList.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; })(),
         rows: [...markList.querySelectorAll(".mrow")].map((r) => ({ id: r.dataset.id, label: r.querySelector("input").value, placeholder: r.querySelector("input").placeholder, age: r.querySelector(".mage").textContent, on: r.hasAttribute("data-on"), del: r.querySelector(".mdel").textContent })),

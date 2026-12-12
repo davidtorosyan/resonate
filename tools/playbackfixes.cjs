@@ -460,16 +460,16 @@ const mean = (a) => a.reduce((x, y) => x + y, 0) / a.length;
     let d = await D(page);
     const auto0 = d.sp;
     ok(d.step === 0 && d.mode === "fit" && Math.abs(auto0 - 820 / 90) < 0.01, `Z1 the default on an iPad Air in portrait: ${auto0} (${d.mode})`);
-    await page.tap("#bigger"); await sleep(600);
+    await page.evaluate(() => document.getElementById("bigger").click()); await sleep(600);
     d = await D(page);
     ok(d.step === 1 && Math.abs(d.sp - auto0 * 1.15) < 0.02 && (await page.evaluate(() => localStorage.getItem("resonate.play.zoom"))) === "+1", `Z2 + : one step (${d.sp}), kept as "+1"`);
-    await page.tap("#smaller"); await sleep(600);
+    await page.evaluate(() => document.getElementById("smaller").click()); await sleep(600);
     d = await D(page);
     ok(d.step === 0 && Math.abs(d.sp - auto0) < 1e-6 && (await page.evaluate(() => localStorage.getItem("resonate.play.zoom"))) === null, `Z3 + then − : the default again (${d.sp}), the pref removed`);
     await page.setViewportSize({ width: 1180, height: 820 }); await sleep(900);
     d = await D(page);
     const autoL = d.sp;
-    await page.tap("#smaller"); await sleep(600);
+    await page.evaluate(() => document.getElementById("smaller").click()); await sleep(600);
     d = await D(page);
     ok(d.step === -1 && d.sp < autoL && Math.abs(d.sp - Math.max(5, autoL / 1.15)) < 0.02, `Z4 − in landscape: ${autoL} → ${d.sp}`);
     await page.setViewportSize({ width: 820, height: 1180 }); await sleep(900);
@@ -478,7 +478,7 @@ const mean = (a) => a.reduce((x, y) => x + y, 0) / a.length;
     await page.reload(); await ready(page);
     d = await D(page);
     ok(d.step === -1 && Math.abs(d.sp - auto0 / 1.15) < 0.02, `Z6 reloaded: still one step under (${d.sp})`);
-    await page.tap("#bigger"); await sleep(600);
+    await page.evaluate(() => document.getElementById("bigger").click()); await sleep(600);
     d = await D(page);
     ok(d.step === 0 && Math.abs(d.sp - auto0) < 1e-6 && (await page.evaluate(() => localStorage.getItem("resonate.play.zoom"))) === null, `Z7 + : back to the default (${d.sp})`);
     // the full score has its own steps; a stale absolute size ("16", v79's first form) is ignored
@@ -487,10 +487,10 @@ const mean = (a) => a.reduce((x, y) => x + y, 0) / a.length;
     d = await D(page);
     ok(d.step === 0 && Math.abs(d.sp - auto0) < 1e-6, `Z8 a stale "16" ignored (${d.sp})`);
     // the most steps: + to the cap disables +, − to 5 px disables −
-    for (let i = 0; i < 12; i++) { if (await page.isDisabled("#bigger")) break; await page.tap("#bigger"); await sleep(350); }
+    for (let i = 0; i < 12; i++) { if (await page.isDisabled("#bigger")) break; await page.evaluate(() => document.getElementById("bigger").click()); await sleep(350); }
     d = await D(page);
     ok(await page.isDisabled("#bigger") && d.sp <= d.cap + 0.01, `Z9 + up to the cap (${d.sp} ≤ ${d.cap.toFixed(2)}), then disabled`);
-    for (let i = 0; i < 20; i++) { if (await page.isDisabled("#smaller")) break; await page.tap("#smaller"); await sleep(350); }
+    for (let i = 0; i < 20; i++) { if (await page.isDisabled("#smaller")) break; await page.evaluate(() => document.getElementById("smaller").click()); await sleep(350); }
     d = await D(page);
     ok(await page.isDisabled("#smaller") && d.sp >= 5 - 1e-6 && d.sp < 5 * 1.16, `Z9 − down to 5 px (${d.sp}), then disabled`);
     await page.evaluate(() => localStorage.removeItem("resonate.play.zoom"));

@@ -80,6 +80,8 @@ Every page shows a `v<N>` badge (`#version`, purple: top right — the shell's i
 
 **v214:** on a phone the Score's bar is one row (the key, the view, the tuner, ‹ page ›, − +) from 360 px: the pager's arrows 34 px, the gaps 4 px (scoreview.js); ✎ or 🔖 may still break it.
 
+**v215:** the Score's bar: ‹ page › one joined control; the size one 🔍 (`#zoombtn`) opening a bubble under it — − / the size against this device's default ("76%", a tap: back to the default, `#zoomlbl`) / + (the old `.size` span, fixed, `data-open`; stays open while tapped; play.js `zoomShow`); the bookmarks no longer in the bar (`#marks` hidden) but a row of the page number's panel ("Bookmarks · N" → the list, placed under `#pg`) — a phone's bar is one row from 360 px with ✎ too. Songs: **Written by you** (songs made in the editor, index `c`) apart from My songs, every section most recently opened first (device-only `resonate.songs.seen` = { id: ms }, the 200 newest, written by songview `open` — songlist `markSeen`; never opened: by when added, samples in their order).
+
 **The app icon (v206):** `public/icons/icon.svg` (the brand mark: the gradient ring glowing, two fainter rings, the white voice wave, on deep navy) → PNGs rendered with Playwright (apple-touch-icon 180, icon-192 / -512, maskable-512 with 10% padding, favicon-32); every page links the SVG + PNG favicons and the apple-touch-icon, index.html also `manifest.webmanifest`. iOS keeps a Home Screen icon from when it was added: remove and add again to see a new one.
 
 ## Stack

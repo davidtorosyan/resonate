@@ -20,14 +20,14 @@
 // alone, on its PDF — on every device, unsaved, whatever opened it (Next-up, the Reader's links, an
 // assistant): no Sing toggle, the Score's ▶ stays in its bar (hidden: nothing to play), the Piano as
 // saved (its keyboard under the PDF, the Score's). Converted (reload), the saved modules come back.
-import { openPage, closePage, openOverlay, closeOverlay, overlayOpen, device } from "./chrome.js?v=214";
-import { mountSing } from "./singview.js?v=214";
-import { mountScore } from "./scoreview.js?v=214";
-import { mountPiano, rangeOf } from "./pianoview.js?v=214";
-import { settle, slideIn, slideOut, fadeIn, fadeOut, ghost, morph, glide, drop, running } from "./motion.js?v=214";
-import { loadSong, songInfo } from "../catalog.js?v=214";
-import { parseMusicXml } from "../musicxml.js?v=214";
-import { titleOf } from "./songlist.js?v=214";
+import { openPage, closePage, openOverlay, closeOverlay, overlayOpen, device } from "./chrome.js?v=215";
+import { mountSing } from "./singview.js?v=215";
+import { mountScore } from "./scoreview.js?v=215";
+import { mountPiano, rangeOf } from "./pianoview.js?v=215";
+import { settle, slideIn, slideOut, fadeIn, fadeOut, ghost, morph, glide, drop, running } from "./motion.js?v=215";
+import { loadSong, songInfo } from "../catalog.js?v=215";
+import { parseMusicXml } from "../musicxml.js?v=215";
+import { markSeen, titleOf } from "./songlist.js?v=215";
 
 const $ = (id) => document.getElementById(id);
 const PREF = "resonate.shell.modules"; // { phone | tablet | desktop: ["sing", "score", "piano"] } — this device's
@@ -287,6 +287,7 @@ export function mountSongView({ tuner, version, onLoad = () => {}, onLeave = () 
   const differ = (a, b) => KEYS.some((k) => !!a[k] !== !!b[k]);
   const isPdf = async (id) => (await songInfo(id).catch(() => null))?.k === "pdf";
   async function open(id, { sing: withSing = false, score: withScore = false, mods: exact = null } = {}) {
+    markSeen(id);
     const pdf = await isPdf(id);
     if (closing) await closing;
     if (switching) await switching;

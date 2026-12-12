@@ -95,10 +95,10 @@ try {
   ok(lim && lim.raw > 1 && lim.bus < 1, `WebKit: a thick moment peaks ${lim?.raw?.toFixed(3)} straight out, ${lim?.bus?.toFixed(3)} through the bus ${lim?.err || ""}`);
   // − / + are steps from the default: + then − is the default again, its pref removed
   const sz0 = await ex("const d = window.resonateDebug().play; return { sp: d.sp, step: d.step };");
-  await click("#bigger");
+  await ex("document.getElementById('bigger').click()");
   await waitFor("return window.resonateDebug().play.step === 1 && window.resonateDebug().play.ready", 15000);
   const sz1 = await ex("const d = window.resonateDebug().play; return { sp: d.sp, step: d.step, key: localStorage.getItem('resonate.play.zoom') };");
-  await click("#smaller");
+  await ex("document.getElementById('smaller').click()");
   await waitFor("return window.resonateDebug().play.step === 0 && window.resonateDebug().play.ready", 15000);
   const sz2 = await ex("const d = window.resonateDebug().play; return { sp: d.sp, step: d.step, key: localStorage.getItem('resonate.play.zoom') };");
   ok(sz1.step === 1 && sz1.key === "+1" && sz1.sp > sz0.sp && sz2.step === 0 && sz2.key === null && Math.abs(sz2.sp - sz0.sp) < 1e-6, `− / + steps: ${JSON.stringify([sz0, sz1, sz2])}`);

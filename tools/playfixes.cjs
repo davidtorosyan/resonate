@@ -790,16 +790,16 @@ async function boot(page) {
     await page.screenshot({ path: path.join(SHOTS, "fixes-landscape-1180x746.png") });
     ok(!(await page.isDisabled("#bigger")), "+ enabled in landscape");
     const sp0 = d.sp, next = Math.min(d.cap, sp0 * 1.15);
-    await page.click("#bigger");
+    await page.evaluate(() => document.getElementById("bigger").click());
     await page.waitForFunction(() => window.resonateDebug().play.ready);
     d = await D(page);
     ok(Math.abs(d.sp - next) < 0.02 && (await page.evaluate(() => localStorage.getItem("resonate.play.zoom"))) === "+1", `+ from ${sp0} → ${d.sp} (want ${next.toFixed(2)}), kept as a step`);
     await page.reload();
     await ready(page);
     ok(Math.abs((await D(page)).sp - next) < 0.02, `after a reload: ${(await D(page)).sp}`);
-    await page.click("#bigger");
+    await page.evaluate(() => document.getElementById("bigger").click());
     await page.waitForFunction(() => window.resonateDebug().play.ready);
-    await page.click("#smaller");
+    await page.evaluate(() => document.getElementById("smaller").click());
     await page.waitForFunction(() => window.resonateDebug().play.ready);
     ok(Math.abs((await D(page)).sp - next) < 0.02, `+ then − → ${(await D(page)).sp}`);
     await page.evaluate(() => localStorage.removeItem("resonate.play.zoom"));
@@ -824,9 +824,9 @@ async function boot(page) {
     const pw = await page.evaluate(() => [...document.querySelectorAll("#stage .page")].map((p) => Math.round(p.getBoundingClientRect().width)));
     ok(d.pages === 1 && !d.spread && pw.length === 1 && pw[0] >= d.W - 2, `1366×1024 at ${d.sp}: ${d.pages} page, spread ${d.spread}, page ${pw} of ${d.W}`);
     await page.screenshot({ path: path.join(SHOTS, "fixes-onepage-1366.png") });
-    await page.click("#bigger");
+    await page.evaluate(() => document.getElementById("bigger").click());
     await page.waitForFunction(() => window.resonateDebug().play.ready);
-    for (let i = 0; i < 4 && (await D(page)).pages < 2; i++) { await page.click("#bigger"); await page.waitForFunction(() => window.resonateDebug().play.ready); }
+    for (let i = 0; i < 4 && (await D(page)).pages < 2; i++) { await page.evaluate(() => document.getElementById("bigger").click()); await page.waitForFunction(() => window.resonateDebug().play.ready); }
     d = await D(page);
     ok(d.pages < 2 || d.spread === (d.W / 2 / d.size >= 110), `bigger: a real spread again once 2 pages (${d.pages} pages, spread ${d.spread}, size ${d.size})`);
     ok(!errors.length, `P3: no errors ${errors}`);

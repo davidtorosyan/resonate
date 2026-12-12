@@ -106,10 +106,10 @@ async function a3(sz) {
   ok(v.page === v0.page + 1 && v.pages === v0.pages && v.hold && v.first > v0.last, `${sz.n}: a turn under the hold — the held layout's next page (${v.page}/${v.pages}, bars ${v.first}–${v.last})`);
   await p.click('#prev'); await sleep(300);
   if (await p.isEnabled('#smaller')) {
-    await p.click('#smaller'); await sleep(700);
+    await p.evaluate(() => document.getElementById("smaller").click()); await sleep(700);
     v = await view(p);
     ok(!v.hold && v.mode !== 'held' && v.first <= v.at && v.at <= v.last, `${sz.n}: − lays out for the stage (${v.mode}, ${v.sp} px), the place still shown (${v.at} in ${v.first}–${v.last})`);
-    await p.click('#bigger'); await sleep(700);
+    await p.evaluate(() => document.getElementById("bigger").click()); await sleep(700);
   }
 
   // --- the Piano on at the start (a fresh layout for the shorter stage): off and on keep what's shown too
