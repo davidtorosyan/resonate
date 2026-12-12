@@ -2,11 +2,11 @@
 // out; read from the saved session, the sign-in library is never loaded here) and its menu: a sheet
 // on a phone, a popover under the avatar on a tablet. Sign in, password and sign out stay on
 // account.html (its Sign out order: sync, warn, stop the sync, leave, sign out).
-import { savedUser } from "../auth.js?v=215";
-import { activeSpace } from "../space.js?v=215";
-import { activeProfile } from "../profiles.js?v=215";
-import { SHARPS } from "../music.js?v=215";
-import { ic, esc, openOverlay, closeOverlay, overlayOpen, go } from "./chrome.js?v=215";
+import { savedUser } from "../auth.js?v=216";
+import { activeSpace } from "../space.js?v=216";
+import { activeProfile } from "../profiles.js?v=216";
+import { SHARPS } from "../music.js?v=216";
+import { ic, esc, openOverlay, closeOverlay, overlayOpen, go } from "./chrome.js?v=216";
 
 const SYNC_OFF = "resonate.sync.off"; // (sync.js OFF_KEY, as account.js: this device doesn't sync)
 const $ = (id) => document.getElementById(id);
@@ -58,7 +58,7 @@ export function mountAccount() {
       const on = sw.getAttribute("aria-checked") !== "true";
       try { on ? localStorage.removeItem(SYNC_OFF) : localStorage.setItem(SYNC_OFF, "1"); } catch {}
       sw.setAttribute("aria-checked", String(on));
-      if (on) import("../sync.js?v=215").then((m) => { if (!m.syncOff()) { m.start(); m.syncNow(); } }).catch((err) => console.warn("sync", err));
+      if (on) import("../sync.js?v=216").then((m) => { if (!m.syncOff()) { m.start(); m.syncNow(); } }).catch((err) => console.warn("sync", err));
     }
   });
 

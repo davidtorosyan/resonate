@@ -7,16 +7,16 @@
 // them all. The conversions run one after another in the tray (tray.js: its queue), each row says
 // what its song is and where it is: "PDF only · 2d", "PDF · 2d" (converted), "queued", "converting
 // 3/7" — and, only when a newer engine would read it again, a quiet "v9 → v10" beside that.
-import { listSongs, addSong, addPdfSong, listPdfIds } from "../library.js?v=215";
-import { SAMPLES, songInfo } from "../catalog.js?v=215";
-import { readScoreFile, parseMusicXml } from "../musicxml.js?v=215";
-import { spaceChanged } from "../nav.js?v=215";
-import { forgetSong } from "../forget.js?v=215";
-import { titleFromFileName } from "../omr/importer.js?v=215";
-import { staleness, engineLabel, ENGINE_LABEL } from "../omr/engine.js?v=215";
-import { ic, fic, esc, openOverlay, closeOverlay, overlayOpen } from "./chrome.js?v=215";
-import { offers, takeOffer, listLinks, createLink, removeLink, copyShared } from "../shared.js?v=215";
-import { savedUser } from "../auth.js?v=215";
+import { listSongs, addSong, addPdfSong, listPdfIds } from "../library.js?v=216";
+import { SAMPLES, songInfo } from "../catalog.js?v=216";
+import { readScoreFile, parseMusicXml } from "../musicxml.js?v=216";
+import { spaceChanged } from "../nav.js?v=216";
+import { forgetSong } from "../forget.js?v=216";
+import { titleFromFileName } from "../omr/importer.js?v=216";
+import { staleness, engineLabel, ENGINE_LABEL } from "../omr/engine.js?v=216";
+import { ic, fic, esc, openOverlay, closeOverlay, overlayOpen } from "./chrome.js?v=216";
+import { offers, takeOffer, listLinks, createLink, removeLink, copyShared } from "../shared.js?v=216";
+import { savedUser } from "../auth.js?v=216";
 
 const SONG_KEY = "resonate.sing.song";
 const $ = (id) => document.getElementById(id);
@@ -105,7 +105,16 @@ export function mountSongs({ tray, view = () => null, onDeleted = () => {} }) {
   let stale = false;
   const syncText = () => syncProg.of ? `Getting your songs · ${Math.min(syncProg.done + 1, syncProg.of)}/${syncProg.of}` : "Getting your songs…";
   const syncLine = () => syncProg.active ? `<div class="syncline mono" role="status"><span class="spin" aria-hidden="true"></span>${syncText()}</div>` : "";
-  const samplesHtml = () => `<div class="sec"><span class="sh">Samples</span></div><div class="rows">${Object.entries(SAMPLES).map(([id, s]) => `<div class="songrow" data-id="${esc(id)}"><button class="song" type="button" data-id="${esc(id)}"><span class="tile" data-src="sample">${ic("score")}</span><span class="mid"><span class="t">${esc(s.title)}</span></span></button></div>`).join("")}</div>`;
+  // Each section folds (v216, the owner): a tap on its name; which are folded is this device's
+  // (`resonate.songs.fold` = [written | mine | shared | samples]).
+  const FOLD_KEY = "resonate.songs.fold";
+  const folded = () => { try { return new Set(JSON.parse(localStorage.getItem(FOLD_KEY) || "[]")); } catch { return new Set(); } };
+  const CHEV = '<svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  const section = (key, label, count, rows, acts = "") => {
+    const shut = folded().has(key);
+    return `<div class="sec" data-sec="${key}"${shut ? " data-folded" : ""}><button class="sh" type="button" data-act="fold" data-sec="${key}" aria-expanded="${!shut}">${CHEV}${label}${count ? ` <span class="mono">${count}</span>` : ""}</button>${acts && !shut ? `<span class="sacts">${acts}</span>` : ""}</div><div class="rows" data-sec="${key}"${shut ? " hidden" : ""}>${rows}</div>`;
+  };
+  const samplesHtml = () => section("samples", "Samples", 0, Object.entries(SAMPLES).map(([id, s]) => `<div class="songrow" data-id="${esc(id)}"><button class="song" type="button" data-id="${esc(id)}"><span class="tile" data-src="sample">${ic("score")}</span><span class="mid"><span class="t">${esc(s.title)}</span></span></button></div>`).join(""));
   async function render() {
     const gen = ++rendering;
     // (v207: an empty sheet is drawn at once — the sync's writes can hold the library's read back
@@ -149,13 +158,13 @@ export function mountSongs({ tray, view = () => null, onDeleted = () => {} }) {
     const sp = syncLine();
     const samples = Object.entries(SAMPLES).map(([id, s], i) => ({ id, title: s.title, i }));
     body.innerHTML = sp +
-      (written.length ? `<div class="sec"><span class="sh">Written by you <span class="mono">${written.length}</span></span></div><div class="rows">${writtenHtml}</div>` : "") +
-      (reading || mine.length ? `<div class="sec"><span class="sh">My songs <span class="mono">${mine.length || ""}</span></span>${acts ? `<span class="sacts">${acts}</span>` : ""}</div><div class="rows">${reading}${mineHtml}</div>` : "") +
-      (shared.length ? `<div class="sec"><span class="sh">Shared with you</span></div><div class="rows">${shared.map((s) => row(s.id, s.title, {
+      (written.length ? section("written", "Written by you", written.length, writtenHtml) : "") +
+      (reading || mine.length ? section("mine", "My songs", mine.length, reading + mineHtml, acts) : "") +
+      (shared.length ? section("shared", "Shared with you", shared.length, shared.map((s) => row(s.id, s.title, {
         src: s.k === "pdf" ? "pdf" : s.k === "conv" ? "conv" : "xml",
         fact: `Shared · ${s.exp ? `until ${new Date(s.exp).toLocaleDateString(undefined, { month: "short", day: "numeric" })}` : "no end"}`,
-      })).join("")}</div>` : "") +
-      `<div class="sec"><span class="sh">Samples</span></div><div class="rows">${byRecent(samples, seen, (s) => -s.i).map((s) => row(s.id, s.title, { src: "sample", menu: false })).join("")}</div>`;
+      })).join("")) : "") +
+      section("samples", "Samples", samples.length, byRecent(samples, seen, (s) => -s.i).map((s) => row(s.id, s.title, { src: "sample", menu: false })).join(""));
     if (refocus) body.querySelector(`.songrow[data-id="${CSS.escape(refocus)}"] .more`)?.focus({ preventScroll: true });
   }
   // The song being converted: its row's words and ring every second (not the whole list).
@@ -178,6 +187,17 @@ export function mountSongs({ tray, view = () => null, onDeleted = () => {} }) {
     if (b) openSong(b.dataset.id);
   });
   function onAct(act, el) {
+    if (act === "fold") {
+      const key = el.dataset.sec, f = folded();
+      if (f.has(key)) f.delete(key); else f.add(key);
+      try { localStorage.setItem(FOLD_KEY, JSON.stringify([...f])); } catch {}
+      const shut = f.has(key);
+      body.querySelector(`.rows[data-sec="${key}"]`)?.toggleAttribute("hidden", shut);
+      el.closest(".sec").toggleAttribute("data-folded", shut);
+      el.setAttribute("aria-expanded", String(!shut));
+      if (key === "mine") render(); // (its Convert all / Stop go with it)
+      return;
+    }
     if (act === "menu") {
       const id = el.closest(".songrow")?.dataset.id;
       if (rowMenu.dataset.id === id && !rowMenu.hidden) closeMenu();
@@ -267,7 +287,7 @@ export function mountSongs({ tray, view = () => null, onDeleted = () => {} }) {
         return;
       }
       say("Getting its PDF…");
-      import("../sync.js?v=215").then((m) => m.fetchPdf(id)).catch(() => false).then((ok) => {
+      import("../sync.js?v=216").then((m) => m.fetchPdf(id)).catch(() => false).then((ok) => {
         if (!ok) return say("Its PDF isn't on this device — sign in with sync on to get it.", "error");
         say("");
         tray.convert([id], { force: true });
@@ -497,7 +517,7 @@ export function mountSongs({ tray, view = () => null, onDeleted = () => {} }) {
     closeAdd();
     if (spaceChanged()) return;
     try {
-      const { buildScore } = await import("../composer.js?v=215");
+      const { buildScore } = await import("../composer.js?v=216");
       const n = (await listSongs()).filter((x) => /^New song( \d+)?$/.test(x.title)).length;
       const title = n ? `New song ${n + 1}` : "New song";
       const id = await addSong(title, buildScore({ title }).xml, { source: "compose" });
