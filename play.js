@@ -14,30 +14,30 @@
 //
 // A PDF only (added, not converted yet: docs/LIBRARY.md) opens straight into its PDF (📄's view, no
 // Verovio): ‹ › and the pedals turn its pages, the keyboard stays under it, ⟳ reads Convert.
-import { spaceChanged } from "./nav.js?v=212";
-import { SAMPLES, loadSong, songChoices, songRev } from "./catalog.js?v=212";
-import { prepare, buildView, VIEW_LABELS, keeps } from "./playprep.js?v=212";
-import { decorate, fullName, labelOf } from "./playnames.js?v=212";
-import { loadPiano, pianoNow, holdPiano, primeHold, playPiano, keepAlive, pianoBus } from "./piano.js?v=212";
-import { parseMusicXml, pickMelody, DEFAULT_TEMPO } from "./musicxml.js?v=212";
-import { timeline, track, onsets, nextOnset, barAt } from "./playtime.js?v=212";
-import { listPdfIds, getPdf, persistent, dbGen } from "./library.js?v=212";
-import * as lib from "./library.js?v=212"; // (getSong; getPages where this library has it)
-import { readLayout, matchMeasures, sheetPages, focusRects, musicPages } from "./pdfmap.js?v=212";
-import { mountKeyboard } from "./keyboard.js?v=212";
-import { chordMoments, romanOf } from "./chords.js?v=212";
-import { barsText, sliceMeasures, spanInfo, placeOf, textLegend } from "./scoretext.js?v=212";
-import { remote, hasAssistant, shareFocus, shareFingering } from "./assist.js?v=212";
-import { fingerText } from "./fingertext.js?v=212";
-import { fingeringFor, stats as fingStats } from "./fingering.js?v=212";
-import { sungXml } from "./unfoldxml.js?v=212";
-import { transposeXml, scoreShift, keyFor, fold, sungIds } from "./transposexml.js?v=212";
-import { transposeKey, keyName, keyWords, guessMinor, noteName } from "./music.js?v=212";
-import { fitOptions, fitKey as fitKeyOf } from "./fit.js?v=212";
-import { activeProfile } from "./profiles.js?v=212";
-import { buildScore, readSource } from "./composer.js?v=212";
-import { mountEditor } from "./scoreedit.js?v=212";
-import { corrReport, setCorrHidden, setCorrSkip, undoCorr, corrItems, applyItems } from "./corrections.js?v=212";
+import { spaceChanged } from "./nav.js?v=213";
+import { SAMPLES, loadSong, songChoices, songRev } from "./catalog.js?v=213";
+import { prepare, buildView, VIEW_LABELS, keeps } from "./playprep.js?v=213";
+import { decorate, degreeOf, fullName, labelOf } from "./playnames.js?v=213";
+import { loadPiano, pianoNow, holdPiano, primeHold, playPiano, keepAlive, pianoBus } from "./piano.js?v=213";
+import { parseMusicXml, pickMelody, DEFAULT_TEMPO } from "./musicxml.js?v=213";
+import { timeline, track, onsets, nextOnset, barAt } from "./playtime.js?v=213";
+import { listPdfIds, getPdf, persistent, dbGen } from "./library.js?v=213";
+import * as lib from "./library.js?v=213"; // (getSong; getPages where this library has it)
+import { readLayout, matchMeasures, sheetPages, focusRects, musicPages } from "./pdfmap.js?v=213";
+import { mountKeyboard } from "./keyboard.js?v=213";
+import { chordMoments, romanOf } from "./chords.js?v=213";
+import { barsText, sliceMeasures, spanInfo, placeOf, textLegend } from "./scoretext.js?v=213";
+import { remote, hasAssistant, shareFocus, shareFingering } from "./assist.js?v=213";
+import { fingerText } from "./fingertext.js?v=213";
+import { fingeringFor, stats as fingStats } from "./fingering.js?v=213";
+import { sungXml } from "./unfoldxml.js?v=213";
+import { transposeXml, scoreShift, keyFor, fold, sungIds } from "./transposexml.js?v=213";
+import { transposeKey, keyName, keyWords, guessMinor, noteName } from "./music.js?v=213";
+import { fitOptions, fitKey as fitKeyOf } from "./fit.js?v=213";
+import { activeProfile } from "./profiles.js?v=213";
+import { buildScore, readSource } from "./composer.js?v=213";
+import { mountEditor } from "./scoreedit.js?v=213";
+import { corrReport, setCorrHidden, setCorrSkip, undoCorr, corrItems, applyItems } from "./corrections.js?v=213";
 
 const $ = (id) => document.getElementById(id);
 const stage = $("stage"), msgEl = $("msg"), pgEl = $("pg");
@@ -99,7 +99,7 @@ const MIN_LETTER = 8;
 const FIT_STEP = 0.93, FIT_FLOOR = { tablet: 0.9, desktop: 0.75 };
 // The largest step ≤ x (the smallest step when none is), of a step list.
 const stepDown = (x, list) => [...list].reverse().find((s) => s <= x + 0.01) ?? list[0];
-const LEVELS = ["all", "some", "off"];
+const LEVELS = ["all", "deg", "some", "off"]; // (v213: deg = names + each note's degree in the key)
 const FIRST = Object.keys(SAMPLES)[0];
 // (header "none": "auto" prints every OCR'd credit, "Authorized for use by: …" included.
 // spacingStaff / spacingBraceGroup 8 instead of 12: three grand staves on an iPad page in portrait
@@ -1269,7 +1269,7 @@ function show() {
   S.t.show = ms(t0);
   const t1 = performance.now();
   for (const d of els) {
-    const r = decorate(d, S.P.facts, { low: S.P.views[S.view]?.low, minPx: MIN_LETTER });
+    const r = decorate(d, S.P.facts, { low: S.P.views[S.view]?.low, minPx: MIN_LETTER, degree: degreeFn() });
     for (const it of r.items) S.items.push(it);
     S.counted.set(Number(d.dataset.page), r.items.length);
   }
@@ -1416,6 +1416,31 @@ function chordList() {
 }
 // The key in effect in each written bar ({ fifths, mode | null }): the first part that writes keys, a
 // <key> with no staff number (or staff 1's).
+// (v213) fact → its degree in the key of its part's bar (<key number> for its staff, else the
+// part's; its <mode>, else the song's major / minor as Sing reads it) — "♯7", "3"
+function degreeFn() {
+  if (S.degP?.P === S.P) return S.degP.fn;
+  const minor = keyMinor(), byPart = new Map();
+  for (const part of [...S.P.doc.documentElement.children].filter((c) => c.nodeName === "part")) {
+    const cur = {}, bars = [];
+    [...part.children].filter((m) => m.nodeName === "measure").forEach((m) => {
+      for (const k of m.querySelectorAll("attributes > key")) {
+        const f = k.querySelector("fifths");
+        if (!f) continue;
+        const v = { fifths: Number(f.textContent) || 0, minor: k.querySelector("mode") ? k.querySelector("mode").textContent.trim() === "minor" : minor };
+        if (k.getAttribute("number")) cur[k.getAttribute("number")] = v; else { for (const x in cur) delete cur[x]; cur.all = v; }
+      }
+      bars.push({ ...cur });
+    });
+    byPart.set(part.getAttribute("id"), bars);
+  }
+  const fn = (f) => {
+    const b = byPart.get(f.part)?.[f.mi];
+    return b ? degreeOf(f, b[f.staff] || b.all || { fifths: 0, minor }) : "";
+  };
+  S.degP = { P: S.P, fn };
+  return fn;
+}
 function keysByBar(T) {
   const out = [], parts = [...S.P.doc.documentElement.children].filter((c) => c.nodeName === "part");
   const part = parts.find((p) => p.querySelector("key")) || parts[0];
@@ -1770,11 +1795,12 @@ function drawRhythm() {
 // ---------------------------------------------------------------------------
 // Controls
 
+const NAME_GLYPH = { all: "ABC", deg: "A1", some: "A·C", off: "ABC" };
 function setNames(level, byHand = false) {
   S.names = level;
   stage.dataset.names = level;
   namesBtn.dataset.level = level;
-  namesBtn.textContent = level === "some" ? "A·C" : "ABC";
+  namesBtn.textContent = NAME_GLYPH[level];
   const label = "Note names: " + level;
   namesBtn.setAttribute("aria-label", label);
   namesBtn.title = label;
@@ -1960,7 +1986,7 @@ function renderPop() {
       h += "</div>";
     }
     h += '<div class="bp-tiles">';
-    h += tile("names", `<b class="abc">${S.names === "some" ? "A·C" : "ABC"}</b>`, { all: "Names", some: "Some", off: "No names" }[S.names], { on: S.names !== "off", dis: off, tip: `Note names: ${S.names}` });
+    h += tile("names", `<b class="abc">${NAME_GLYPH[S.names]}</b>`, { all: "Names", deg: "+ degrees", some: "Some", off: "No names" }[S.names], { on: S.names !== "off", dis: off, tip: `Note names: ${S.names}` });
     h += tile("chords", chordsBtn.innerHTML, !S.chords ? "Chords" : S.roman ? "+ IV" : "Chords", { on: !!S.chords, level: !S.chords ? "off" : S.roman ? "roman" : "on", dis: off, tip: chordsBtn.title });
     h += tile("bars", '<b class="abc">12</b>', S.barNums ? "Bar no." : "No bar no.", { on: S.barNums, dis: off, tip: S.barNums ? "Bar numbers: every bar" : "Bar numbers: off" });
     h += tile("rhythm", rhythmBtn.innerHTML, S.rhythm === "lengths" ? "Lengths" : "Beats", { on: S.rhythm !== "off", level: S.rhythm, dis: off, tip: rhythmBtn.title });
@@ -1968,8 +1994,6 @@ function renderPop() {
     const cr = corrReport(S.song);
     if (cr) h += tile("corr", ICON.corr, `Fixes · ${cr.n}`, { on: !cr.hidden, tip: "AI corrections" });
     if (!pdfBtn.hidden) h += tile("pdf", ICON.pdf, "PDF", { on: pdf.on, tip: "Original PDF" });
-    h += tile("size:-1", ICON.minus, "Smaller", { dis: smallerBtn.disabled });
-    h += tile("size:1", ICON.plus, "Larger", { dis: biggerBtn.disabled });
     h += "</div>";
   }
   popEl.innerHTML = h;
@@ -4883,7 +4907,7 @@ function showOffer() {
   const x = S.st.days;
   const due = S.names !== "off" && x && typeof x === "object" && count(x.n, 0) >= count(x.ask, ASK);
   if (!due) return hideOffer();
-  offerTo = S.names === "all" ? "some" : "off";
+  offerTo = S.names === "some" ? "off" : "some";
   const yes = document.createElement("button");
   yes.type = "button";
   yes.id = "offer-yes";
@@ -4975,7 +4999,7 @@ async function pdfCheck(id, source) {
 }
 // A song's PDF from the cloud (sync.js fetchPdf: signed in, synced) → true when it's here now.
 async function cloudPdf(id) {
-  try { return await (await import("./sync.js?v=212")).fetchPdf(id); } catch (err) { console.warn("pdf from the cloud", err); return false; }
+  try { return await (await import("./sync.js?v=213")).fetchPdf(id); } catch (err) { console.warn("pdf from the cloud", err); return false; }
 }
 
 // (back from the PDF: the sheet is laid out again at once if the stage changed meanwhile — a rotation)
@@ -5592,7 +5616,7 @@ async function songMap(doc) {
     const kept = S.st.pdfMusic;
     if (kept && kept.n === n && Array.isArray(kept.music) && kept.music.length >= last) music = kept.music;
     else {
-      const { findStaves } = await import("./omr/pdfprep.js?v=212");
+      const { findStaves } = await import("./omr/pdfprep.js?v=213");
       const t0 = performance.now();
       music = await musicPages(doc, findStaves, { need: last });
       S.t.pdfMusic = ms(t0);
