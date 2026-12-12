@@ -90,6 +90,8 @@ Every page shows a `v<N>` badge (`#version`, purple: top right — the shell's i
 
 **v219:** the drawn hand goes between a loop's rounds at every speed (the owner liked it at 25%, where the round's silence passed `GAP`): ▶'s notes carry their `round` (play.js `handFeed`), a new round is a position of its own and a `gone` move (handplan.js), the hand fading out `RAWAY` 0.35 s after the round's last note and in `RBACK` 0.45 s before the next (split at the middle when closer).
 
+**v220 — the drawn hand, friendlier** (the owner: "less terrifying … I could see the bones … the fingers seem to change in length"): a cartoon hand (hand.js `shapeOf` / `drawHand`): each fingertip where the pose puts it, the finger a rounded capsule of its own fixed length (`FLEN`, × a white key; a press curls it 10%) pointing back toward the wrist (2–5 nearly parallel), the palm a smooth blob joining their roots to the wrist (a finger reaching a black key reaches out of it — the palm stays near the others' roots), a short forearm under the band's fade; solid skin with a soft top light and an outline — no tendons, knuckle marks, creases or see-through (12% over the keys). The pose model (handplan.js) is unchanged.
+
 **The app icon (v206):** `public/icons/icon.svg` (the brand mark: the gradient ring glowing, two fainter rings, the white voice wave, on deep navy) → PNGs rendered with Playwright (apple-touch-icon 180, icon-192 / -512, maskable-512 with 10% padding, favicon-32); every page links the SVG + PNG favicons and the apple-touch-icon, index.html also `manifest.webmanifest`. iOS keeps a Home Screen icon from when it was added: remove and add again to see a new one.
 
 ## Stack
