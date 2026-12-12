@@ -88,6 +88,8 @@ Every page shows a `v<N>` badge (`#version`, purple: top right — the shell's i
 
 **v218:** the Score's highlight (a stretch or a chord) survives a reload — the version badge's update too: kept in sessionStorage `resonate.play.sel` as the page is hidden or goes, put back once the same song shows (play.js `keepSel` / `restoreSel`, within 10 minutes).
 
+**v219:** the drawn hand goes between a loop's rounds at every speed (the owner liked it at 25%, where the round's silence passed `GAP`): ▶'s notes carry their `round` (play.js `handFeed`), a new round is a position of its own and a `gone` move (handplan.js), the hand fading out `RAWAY` 0.35 s after the round's last note and in `RBACK` 0.45 s before the next (split at the middle when closer).
+
 **The app icon (v206):** `public/icons/icon.svg` (the brand mark: the gradient ring glowing, two fainter rings, the white voice wave, on deep navy) → PNGs rendered with Playwright (apple-touch-icon 180, icon-192 / -512, maskable-512 with 10% padding, favicon-32); every page links the SVG + PNG favicons and the apple-touch-icon, index.html also `manifest.webmanifest`. iOS keeps a Home Screen icon from when it was added: remove and add again to see a new one.
 
 ## Stack
