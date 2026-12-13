@@ -8,9 +8,9 @@
 // when the page is hidden on its own (record.js / voice.js visibilitychange, as on their pages).
 // Their scripts look their elements up in the sheet first (window.resonateRecord / resonateVoice /
 // resonateAssistants .root — sing.html has a #play and a #status, play.html a #strip).
-import { scopeCss } from "./scopecss.js?v=221";
-import { ic, openOverlay, closeOverlay, overlayOpen, staleShell, pageOpen } from "./chrome.js?v=221";
-import { reduced } from "./motion.js?v=221";
+import { scopeCss } from "./scopecss.js?v=222";
+import { ic, openOverlay, closeOverlay, overlayOpen, staleShell, pageOpen } from "./chrome.js?v=222";
+import { reduced } from "./motion.js?v=222";
 
 const $ = (id) => document.getElementById(id);
 const PROFILES = "resonate.profiles";
@@ -21,18 +21,24 @@ const readProfiles = () => { try { return localStorage.getItem(PROFILES); } catc
 // around it — Record lays its page out to the height, the others scroll)
 const PLACES = {
   record: { page: "record.html", title: "Record", hook: "resonateRecord", scope: "rec", mic: true, body: false, extra: ["footer"],
-    load: () => import("../record.js?v=221") },
+    load: () => import("../record.js?v=222") },
   voice: { page: "voice.html", title: "Voice", hook: "resonateVoice", scope: "voice", mic: true, body: true, extra: ["#test"],
-    load: () => import("../voice.js?v=221") },
+    load: () => import("../voice.js?v=222") },
   assistants: { page: "assistants.html", title: "Assistants", hook: "resonateAssistants", scope: "asst", mic: false, body: true, extra: [],
-    load: () => import("../assistants.js?v=221") },
+    load: () => import("../assistants.js?v=222") },
+  // (v222) Account and Tools: sheets too. account.html stays a page of its own for Passport's
+  // returns (?signedin, ?then, ?signin), which aren't caught here.
+  account: { page: "account.html", title: "Account", hook: "resonateAccount", scope: "acnt", mic: false, body: true, extra: [],
+    load: () => import("../account.js?v=222") },
+  tools: { page: "tools.html", title: "Tools", hook: "resonateTools", scope: "tools", mic: false, body: true, extra: [],
+    load: () => import("../tools.js?v=222") },
 };
 // A link's place: the shell's own address for it (./?open=voice), or — for one more release — its
 // old page (voice.html).
 export function placeOf(href) {
   const h = String(href || "").replace(/^\.\//, "");
   const m = /^(?:index\.html)?\?(?:[^#]*&)?open=([a-z]+)(?:[&#]|$)/.exec(h);
-  const name = m ? m[1] : Object.keys(PLACES).find((k) => PLACES[k].page === h.split(/[?#]/)[0]);
+  const name = m ? m[1] : Object.keys(PLACES).find((k) => PLACES[k].page === h.split("#")[0]); // (an old page's address with a query — account.html?signin=1 — is a page)
   return name && Object.hasOwn(PLACES, name) ? name : null;
 }
 
@@ -52,6 +58,7 @@ const CSS = `
 .voice-scope .primary, .asst-scope .primary { display: inline-block; height: auto; font: inherit; font-weight: 600; }
 .voice-scope button, .voice-scope select, .voice-scope input { min-height: 40px; }
 .asst-scope button, .asst-scope select { min-height: 40px; }
+.acnt-scope .acnt-main, .tools-scope .tools-main { padding-top: 4px; }
 `;
 
 // onBefore(): the tuner parks and every other sound stops (Record and Voice: the mic is theirs now);
@@ -163,6 +170,8 @@ export function mountPlaces({ onBefore = () => {}, onLoad = () => {}, onClose = 
       await loading[name].catch(() => {});
       if (name === "voice") window.resonateVoice?.render?.();
       if (name === "assistants") window.resonateAssistants?.refresh?.();
+      if (name === "account") window.resonateAccount?.refresh?.();
+      if (name === "tools") window.resonateTools?.refresh?.();
       return;
     }
     try { await load(name); } catch (err) { console.error(err); }
@@ -187,7 +196,7 @@ export function mountPlaces({ onBefore = () => {}, onLoad = () => {}, onClose = 
     if (e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     const a = e.target.closest?.("a[href]");
     const name = a && !a.target && placeOf(a.getAttribute("href"));
-    if (!name || a.closest(".sheet.place")) return;
+    if (!name || a.closest(`#place-${name}`)) return; // (another place's link from a sheet — Account's Assistants — opens it)
     e.preventDefault();
     e.stopPropagation();
     // (v205) the Score in edit mode: Record records a melody into the song instead

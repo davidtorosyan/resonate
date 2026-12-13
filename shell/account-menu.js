@@ -3,11 +3,11 @@
 // on a phone, a popover under the avatar on a tablet. Sign in goes to Passport through
 // account.html (v221); sign out stays on account.html (its order: sync, warn, stop the sync,
 // leave, sign out); the password is Passport's.
-import { savedUser } from "../auth.js?v=221";
-import { activeSpace } from "../space.js?v=221";
-import { activeProfile } from "../profiles.js?v=221";
-import { SHARPS } from "../music.js?v=221";
-import { ic, esc, openOverlay, closeOverlay, overlayOpen, go } from "./chrome.js?v=221";
+import { savedUser } from "../auth.js?v=222";
+import { activeSpace } from "../space.js?v=222";
+import { activeProfile } from "../profiles.js?v=222";
+import { SHARPS } from "../music.js?v=222";
+import { ic, esc, openOverlay, closeOverlay, overlayOpen, go } from "./chrome.js?v=222";
 
 const SYNC_OFF = "resonate.sync.off"; // (sync.js OFF_KEY, as account.js: this device doesn't sync)
 const $ = (id) => document.getElementById(id);
@@ -23,8 +23,6 @@ export function mountAccount() {
   btn.toggleAttribute("data-out", !user);
   btn.setAttribute("aria-label", user ? `Account: ${user.email}` : "Not signed in — account menu");
 
-  // (v194: an admin's menu links the Admin page — sync.js / account.js note it from the accounts row)
-  const isAdmin = () => { try { return !!user && localStorage.getItem("resonate.admin") === user.id; } catch { return false; } };
   const syncOff = () => { try { return localStorage.getItem(SYNC_OFF) === "1"; } catch { return false; } };
   function render() {
     const prof = activeProfile();
@@ -44,11 +42,10 @@ export function mountAccount() {
       ${user ? `<div class="group">
         ${synced ? `<button class="prow" type="button" id="sync-row" role="switch" aria-checked="${!syncOff()}">${lead("cloud", "l-cloud")}<span class="pl">Sync this device</span><span class="switch"></span></button>` : ""}
         ${row("./?open=assistants", lead("spark", "l-spark"), `<span class="pl">Assistants</span>`)}
-        ${isAdmin() ? row("admin.html", lead("person", "l-plain"), `<span class="pl">Admin<small>accounts · approvals · songs</small></span>`) : ""}
       </div>` : ""}
       <div class="group">
-        ${row("tools.html", lead("tools", "l-plain"), `<span class="pl">Tools</span>`)}
-        ${user ? row("account.html", lead("lock", "l-plain"), `<span class="pl">Account<small>cloud · sign out</small></span>`, ic("out", "chev")) : ""}
+        ${row("./?open=tools", lead("tools", "l-plain"), `<span class="pl">Tools</span>`)}
+        ${user ? row("./?open=account", lead("lock", "l-plain"), `<span class="pl">Account</span>`) : ""}
       </div>`;
   }
   menu.addEventListener("click", (e) => {
@@ -59,7 +56,7 @@ export function mountAccount() {
       const on = sw.getAttribute("aria-checked") !== "true";
       try { on ? localStorage.removeItem(SYNC_OFF) : localStorage.setItem(SYNC_OFF, "1"); } catch {}
       sw.setAttribute("aria-checked", String(on));
-      if (on) import("../sync.js?v=221").then((m) => { if (!m.syncOff()) { m.start(); m.syncNow(); } }).catch((err) => console.warn("sync", err));
+      if (on) import("../sync.js?v=222").then((m) => { if (!m.syncOff()) { m.start(); m.syncNow(); } }).catch((err) => console.warn("sync", err));
     }
   });
 

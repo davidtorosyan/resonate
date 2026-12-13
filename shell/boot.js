@@ -4,20 +4,20 @@
 // as soon as it's added, converted in the background (one song after another: the Reader tray); the
 // avatar (top right) opens the account menu. nav.js ran first, so whose data the device shows is
 // settled before anything here reads it.
-import { spaceChanged, handing } from "../nav.js?v=221";
-import { mountTuner, tunerHtml } from "./tuner.js?v=221";
-import { mountSongs, mountNextUp, openSong, setOpener } from "./songlist.js?v=221";
-import { mountSongView } from "./songview.js?v=221";
-import { mountTray } from "./tray.js?v=221";
-import { mountAccount } from "./account-menu.js?v=221";
-import { ic, fic, device, overlayOpen, setUnderWay } from "./chrome.js?v=221";
-import { fadeIn } from "./motion.js?v=221";
-import { mountPlaces } from "./places.js?v=221";
-import { mountRemote } from "./remote.js?v=221";
-import { songInfo } from "../catalog.js?v=221";
-import { readFlag } from "../omr/jobs.js?v=221";
-import { activeSpace, activeDb } from "../space.js?v=221";
-import "./vercheck.js?v=221";
+import { spaceChanged, handing } from "../nav.js?v=222";
+import { mountTuner, tunerHtml } from "./tuner.js?v=222";
+import { mountSongs, mountNextUp, openSong, setOpener } from "./songlist.js?v=222";
+import { mountSongView } from "./songview.js?v=222";
+import { mountTray } from "./tray.js?v=222";
+import { mountAccount } from "./account-menu.js?v=222";
+import { ic, fic, device, overlayOpen, setUnderWay } from "./chrome.js?v=222";
+import { fadeIn } from "./motion.js?v=222";
+import { mountPlaces } from "./places.js?v=222";
+import { mountRemote } from "./remote.js?v=222";
+import { songInfo } from "../catalog.js?v=222";
+import { readFlag } from "../omr/jobs.js?v=222";
+import { activeSpace, activeDb } from "../space.js?v=222";
+import "./vercheck.js?v=222";
 
 // An email link at the root, handed to account.html (nav.js): nothing here starts. (nav.js waits
 // forever then, which holds this module back in Chromium — not in WebKit, which runs a module whose
@@ -103,14 +103,14 @@ places = mountPlaces({
 });
 remoteHome = mountRemote({ sing: song.sing, song, places });
 // (each converted song's PDF cut into its systems for assistants auditing it — barshare.js; only with one connected)
-import("../barshare.js?v=221").then((m) => m.startBars()).catch((err) => console.info("bars:", err?.message || err));
+import("../barshare.js?v=222").then((m) => m.startBars()).catch((err) => console.info("bars:", err?.message || err));
 hooks();
 
 // --- Sharing (v198: shared.js) ----------------------------------------------------------------------
 // A share link (?s=…): the song read from its owner's account — signed out too — and opened with the
 // Score; a link that has ended says so. Shared copies are read again now and then (the owner's changes
 // come, an ended link's copy goes); this account's conversions offered to others holding the same PDF.
-const sharedMod = import("../shared.js?v=221");
+const sharedMod = import("../shared.js?v=222");
 sharedMod.then((m) => m.startShared()).catch((err) => console.info("shared:", err?.message || err));
 if (shareToken) {
   sharedMod.then(async (m) => {
@@ -136,7 +136,7 @@ addEventListener("resonate:shared-gone", (e) => {
   const paint = async () => {
     const id = song.current;
     let s = null;
-    if (id && id[0] === "v") s = (await import("../library.js?v=221").then((l) => l.listSongs()).catch(() => [])).find((x) => x.id === id && x.sh);
+    if (id && id[0] === "v") s = (await import("../library.js?v=222").then((l) => l.listSongs()).catch(() => [])).find((x) => x.id === id && x.sh);
     if (!s) { chip.hidden = true; shownFor = null; return; }
     const key = `${id}|${s.exp}`;
     if (shownFor === key && !chip.hidden) return;
@@ -182,7 +182,7 @@ if (want === "sing" || want === "score") {
     if (info) openSong(id, { [want]: true });
     else songs.open();
   });
-} else if (want === "record" || want === "voice" || want === "assistants") places.open(want);
+} else if (["record", "voice", "assistants", "account", "tools"].includes(want)) places.open(want);
 // A reload with a song open opens it again, with the modules that showed (v164). Written whenever the
 // tab is put away, not only at pagehide: iOS often discards a background tab without one, and Safari
 // reloads it when it's shown again. This tab's (sessionStorage) first, else the device's last (12 h).
