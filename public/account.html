@@ -35,6 +35,8 @@
       button { font: inherit; font-size: 0.95rem; font-weight: 600; border-radius: 0.7rem; padding: 0.65rem 1rem; border: 1px solid rgba(255,255,255,0.22); background: none; color: #e8e8f0; cursor: pointer; }
       button.primary { background: #a64fff; border-color: #a64fff; color: #fff; }
       button:disabled { opacity: 0.5; }
+      a.button { display: block; text-align: center; text-decoration: none; font-weight: 600; border-radius: 0.7rem; padding: 0.65rem 1rem; color: #fff; }
+      a.button.primary { background: #a64fff; border: 1px solid #a64fff; }
       .link { border: 0; padding: 0; font-weight: 400; font-size: 0.85rem; color: rgba(255,255,255,0.65); text-decoration: underline; align-self: flex-start; }
       a.link[hidden] { display: none; }
       #who { font-size: 1rem; overflow-wrap: anywhere; }
@@ -48,6 +50,7 @@
       #msg[data-kind="error"] { color: #ffb38a; }
       #msg[data-kind="ok"] { color: #8ee6a8; }
       .hint { margin: 0; font-size: 0.8rem; opacity: 0.55; text-align: center; }
+      section[hidden] { display: none; }
     </style>
   </head>
   <body>
@@ -57,51 +60,28 @@
         <a class="nav-link" href="./">Resonate</a>
         <a class="nav-link" href="tools.html">Tools</a>
       </div>
-      <span id="version" class="mono">v220</span>
+      <span id="version" class="mono">v221</span>
     </header>
     <main>
-      <form id="v-out" class="card" hidden>
-        <label>Email <input id="email" type="email" autocomplete="username" inputmode="email" required /></label>
-        <label>Password <input id="password" type="password" autocomplete="current-password" required /></label>
-        <div class="row">
-          <button id="signin" class="primary" type="submit">Sign in</button>
-          <button id="signup" type="button">Create account</button>
-        </div>
-        <button id="forgot" class="link" type="button">Forgot password?</button>
-      </form>
-
-      <section id="v-sent" class="card" hidden>
-        <h2>Check your email</h2>
-        <div><span id="sent-to" class="mono"></span> — open the link, then sign in here.</div>
-        <div class="row">
-          <button id="resend" type="button">Send again</button>
-          <button id="back" type="button">Back</button>
-        </div>
+      <section id="v-out" class="card" hidden>
+        <a id="signin" class="button primary" href="https://www.jimbo84.com/passport/?app=resonate">Sign in</a>
+        <p class="hint">Or create an account. Both happen on Passport.</p>
       </section>
-
-      <form id="v-newpw" class="card" hidden>
-        <h2>New password</h2>
-        <label id="curpw-row">Current password <input id="curpw" type="password" autocomplete="current-password" /></label>
-        <label>Password <input id="newpw" type="password" autocomplete="new-password" minlength="8" required /></label>
-        <div class="row">
-          <button class="primary" type="submit">Save</button>
-          <button id="newpw-cancel" type="button">Cancel</button>
-        </div>
-      </form>
 
       <section id="v-in" class="card" hidden>
         <div id="who" class="mono"></div>
         <div id="cloud" hidden></div>
         <label id="sync-row" class="check" hidden><input id="sync-on" type="checkbox" checked /> Sync this device</label>
+        <a id="ask" class="link" href="https://www.jimbo84.com/passport/?app=resonate" hidden>Ask for access ›</a>
         <a id="assistants-link" class="link" href="./?open=assistants" hidden>Assistants ›</a>
+        <a id="manage" class="link" href="https://www.jimbo84.com/passport/">Manage account ›</a>
         <div class="row">
-          <button id="change" type="button">Change password</button>
           <button id="signout" type="button">Sign out</button>
         </div>
       </section>
 
       <div id="msg" role="status"></div>
     </main>
-    <script type="module" src="account.js?v=220"></script>
+    <script type="module" src="account.js?v=221"></script>
   </body>
 </html>
