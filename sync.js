@@ -22,11 +22,11 @@
 // pages' "resonate:data" events (debounced), when the page becomes visible, and every 2 minutes
 // while it's open — one at a time across tabs (Web Locks).
 
-import { supabase, savedUser } from "./auth.js?v=220";
-import { activeSpace, SYNC_META } from "./space.js?v=220";
-import { listSongs, getSong, putSong, replaceSong, removeSong, getPdf, putPdf, listPdfIds, countVoices, countClips, listTakes, getTake, putTake, removeTake, persistent, dbGen, isMusicXml } from "./library.js?v=220";
-import { dropFromQueue } from "./omr/queue.js?v=220";
-import { deleteJobsFor } from "./omr/jobs.js?v=220";
+import { supabase, savedUser } from "./auth.js?v=221";
+import { activeSpace, SYNC_META } from "./space.js?v=221";
+import { listSongs, getSong, putSong, replaceSong, removeSong, getPdf, putPdf, listPdfIds, countVoices, countClips, listTakes, getTake, putTake, removeTake, persistent, dbGen, isMusicXml } from "./library.js?v=221";
+import { dropFromQueue } from "./omr/queue.js?v=221";
+import { deleteJobsFor } from "./omr/jobs.js?v=221";
 
 export const SONG_LIMIT = 20; // (the server's: 20261120010000_sync_limits_20.sql — applied before this ships)
 const FILE_LIMIT = 10 * 1024 * 1024;

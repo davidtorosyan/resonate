@@ -1,41 +1,39 @@
-// Account page: sign in / create an account with email + password, reset a forgotten
-// password, change it, sign out. Email links (confirm the address, reset the password) come
-// back here with the session in the URL fragment; supabase-js reads it (auth.js).
+// Account page (v221: signing in, making an account and the password are Passport's —
+// www.jimbo84.com/passport/, auth.js). Here: who's signed in, Resonate's cloud for this account
+// (approved in Passport), this device's sync, and Sign out.
 //
-// What's on the device (space.js): creating an account takes the signed-out data with it
-// (adopt); signing in to an existing account shelves it and brings the account's from the cloud
-// (enter, then sync.js); signing out removes the account's data from the device and brings the
-// shelved data back (leave).
-import { supabase, accountUrl, savedUser, STORAGE_KEY } from "./auth.js?v=220";
-import { ensureSpace, activeSpace, adopt, enter, leave, park } from "./space.js?v=220";
+// What's on the device (space.js): a new account takes the signed-out data with it (adopt);
+// signing in to an existing account shelves it and brings the account's from the cloud (enter,
+// then sync.js); signing out removes the account's data from the device and brings the shelved
+// data back (leave). Passport sends people back here (?signedin=1, or ?then=<page> when another
+// page found a session this device hadn't taken up yet — nav.js) so that happens before the app.
+import { supabase, savedUser, STORAGE_KEY, PASSPORT, passportSignIn, accountUrl } from "./auth.js?v=221";
+import { ensureSpace, activeSpace, adopt, enter, leave, park } from "./space.js?v=221";
 
-const ADOPT = "resonate.adopt"; // { email, at }: an account being made on this device (sign up)
+const ADOPT = "resonate.adopt"; // { email: null, at }: this device left for Passport to sign in or make an account
 const SYNC_OFF = "resonate.sync.off"; // (sync.js OFF_KEY: this device doesn't sync)
 
 const $ = (id) => document.getElementById(id);
 const msg = $("msg");
-const views = ["out", "sent", "newpw", "in"];
+const views = ["out", "in"];
 let view = null;
 const show = (v) => { view = v; for (const x of views) $(`v-${x}`).hidden = x !== v; };
 const say = (text = "", kind = "") => { msg.textContent = text; msg.dataset.kind = kind; };
-const MIN_PW = 8;
-
-// What an email link came back with, read before the library takes the fragment away. An
-// error is shown as a fixed message by its code — never the link's own text (anyone can make
-// a link to this page that says anything).
-const hash = new URLSearchParams(location.hash.slice(1));
-let linkType = hash.get("type"); // signup | recovery | …
 const saved = savedUser();
-// A link signed in as someone else than the account signed in here (another account's reset
-// link, or a link made to sign this device in to a stranger's account): not taken — the
-// library would quietly switch accounts.
-const linkSub = (() => {
-  try { return JSON.parse(atob(hash.get("access_token").split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).sub || null; } catch { return null; }
+
+// Where to go once a session from Passport has settled: the app, or the page that sent us here
+// (only a page of this app, next to this one).
+const params = new URLSearchParams(location.search);
+const after = (() => {
+  if (params.get("signedin") === "1") return "./";
+  const t = params.get("then");
+  if (!t) return null;
+  try {
+    const here = new URL("./", location.href), to = new URL(t, here);
+    return to.origin === here.origin && to.pathname.startsWith(here.pathname) && !/account\.html$/.test(to.pathname) ? to.href : null;
+  } catch { return null; }
 })();
-const foreignLink = !!hash.get("access_token") && !!saved && linkSub !== saved.id;
-if (foreignLink) { history.replaceState(null, "", location.pathname + location.search); linkType = null; }
-// Sign-in tokens are only ever taken from the fragment (auth.js); any in the query string go.
-if (/(^|[?&])(access_token|refresh_token)=/.test(location.search)) history.replaceState(null, "", location.pathname + location.hash);
+if (params.has("signedin") || params.has("then") || params.has("signin")) history.replaceState(null, "", location.pathname);
 
 // Switching whose data the device shows waits for a sync pass under way in any tab (they hold
 // this lock), so none writes into the space that comes next (at most 20 s).
@@ -46,10 +44,6 @@ function withSyncLock(fn) {
   return navigator.locks.request("resonate-sync", signal ? { signal } : {}, fn)
     .catch((err) => (err?.name === "TimeoutError" || err?.name === "AbortError" ? fn() : Promise.reject(err)));
 }
-const linkError = hash.get("error_code") || hash.get("error") || (hash.get("error_description") ? "error" : null);
-if (linkError) history.replaceState(null, "", location.pathname + location.search);
-const LINK_ERRORS = { otp_expired: "That link has expired — ask for a new one." };
-
 // A request that couldn't reach the server (offline, flaky signal): say so plainly instead of
 // the browser's own message ("Load failed").
 const offline = (e) => !!e && (e.status === 0 || e.name === "AuthRetryableFetchError" || !navigator.onLine
@@ -58,54 +52,47 @@ const sayError = (e) => say(offline(e) ? "No connection." : e?.message || "Somet
 
 let session = null;
 let sb = null;       // the client, once the library has loaded
-let recovering = linkType === "recovery"; // a reset link: set a new password before anything else
-let changing = false;                     // "Change password" while signed in
 function render() {
-  if (session && (recovering || changing)) {
-    show("newpw");
-    $("newpw-cancel").hidden = recovering;
-    // (A reset link proves who you are; changing it while signed in needs the current one.)
-    $("curpw-row").hidden = recovering;
-    $("curpw").required = !recovering;
-    $("newpw").focus();
-  } else if (session) {
+  if (session) {
     show("in");
     $("who").textContent = session.user?.email || "";
     showCloud();
-  } else if (view !== "sent") {
-    show("out");
-  }
+  } else show("out");
 }
 
-// Invite-only: an account's cloud features stay off until the owner approves it (public.accounts,
-// supabase/migrations). Shown under the email; nothing when it can't be read (offline). An
-// approved account can turn the sync off on this device.
+// Invite-only: an account's cloud features stay off until Passport's admin approves it for
+// Resonate (passport.me(): this account's status for each app). Shown under the email; nothing
+// when it can't be read (offline). An approved account can turn the sync off on this device.
+const CLOUD = { approved: "Cloud: on", pending: "Cloud: waiting for approval", denied: "Cloud: not approved", revoked: "Cloud: access removed" };
 async function showCloud() {
   const el = $("cloud"), id = session?.user?.id;
-  if (el.dataset.uid !== id) { el.hidden = true; $("sync-row").hidden = true; $("assistants-link").hidden = true; } // (another account's, until read)
+  if (el.dataset.uid !== id) { el.hidden = true; $("sync-row").hidden = true; $("assistants-link").hidden = true; $("ask").hidden = true; } // (another account's, until read)
   if (!id || !sb) return;
-  let { data, error } = await sb.from("accounts").select("approved,admin").maybeSingle();
-  if (error) ({ data, error } = await sb.from("accounts").select("approved").maybeSingle()); // (before the admin column)
+  const { data: me, error } = await sb.schema("passport").rpc("me");
   if (session?.user?.id !== id) return;
-  try { if (data?.admin) localStorage.setItem("resonate.admin", id); else if (!error) localStorage.removeItem("resonate.admin"); } catch {}
+  try { if (me?.admin) localStorage.setItem("resonate.admin", id); else if (!error) localStorage.removeItem("resonate.admin"); } catch {}
+  const status = me?.apps?.find((a) => a.id === "resonate")?.status || null;
+  const on = status === "approved" && !me?.suspended;
   el.dataset.uid = id;
-  el.hidden = !!error || !data;
-  $("sync-row").hidden = el.hidden || !data?.approved;
-  $("assistants-link").hidden = el.hidden || !data?.approved;
+  el.hidden = !!error || !me;
+  $("sync-row").hidden = el.hidden || !on;
+  $("assistants-link").hidden = el.hidden || !on;
+  $("ask").hidden = el.hidden || !!status;
   if (el.hidden) return;
-  el.dataset.on = String(data.approved);
-  el.textContent = data.approved ? "Cloud: on" : "Cloud: waiting for approval";
+  el.dataset.on = String(on);
+  el.textContent = CLOUD[status] || "Cloud: off";
   $("sync-on").checked = localStorage.getItem(SYNC_OFF) !== "1";
 }
 
-// A session arrived (signed in, an account made, an email link): make the device's data the
+// A session arrived (signed in on Passport, here or in another tab): make the device's data the
 // account's, then sync. What's here signed out goes with the account only when that account was
-// made here (signed up on this device, then signed in — now, or after confirming the email).
+// made here: made after this device left for Passport (ADOPT, set by the Sign in button; before
+// v221 also by email, from the sign-up form that was here).
 function adopting(s) {
   let p = null;
   try { p = JSON.parse(localStorage.getItem(ADOPT)); } catch {}
   const made = Date.parse(s.user.created_at || "");
-  return !!p && typeof p.at === "number" && p.email === (s.user.email || "").toLowerCase() && made >= p.at - 60000;
+  return !!p && typeof p.at === "number" && (p.email == null || p.email === (s.user.email || "").toLowerCase()) && made >= p.at - 60000;
 }
 async function settle(s) {
   const uid = s?.user?.id;
@@ -122,7 +109,7 @@ async function settle(s) {
 }
 async function startSync() {
   try {
-    const m = await import("./sync.js?v=220");
+    const m = await import("./sync.js?v=221");
     if (!m.syncOff()) m.start();
     return m;
   } catch (err) { console.warn("sync", err); return null; }
@@ -130,16 +117,12 @@ async function startSync() {
 
 // Shown at once from the saved session (a page left for a while first refreshes its token,
 // which can take a moment — or fail offline); the library's answer follows. A session that
-// ended without Sign out (expired, signed out in another tab) puts the account's data away.
+// ended without Sign out (expired, signed out in another tab or in Passport) puts the account's
+// data away.
 if (!saved && activeSpace() !== "anon") park();
 ensureSpace(saved?.id);
-// (Another tab signing in or out reaches this page as the library's own events — SIGNED_IN,
-// SIGNED_OUT — not by reloading: a reload in the middle of that tab's Sign out would take the
-// session it's about to remove.)
-session = saved && !recovering ? { user: saved } : null;
+session = saved ? { user: saved } : null;
 render();
-if (linkError) say(LINK_ERRORS[linkError] || "That link didn't work — try again.", "error");
-else if (foreignLink) say("Sign out first to use this link.", "error");
 
 const ready = supabase(); // (the buttons work while it loads: each request waits for it)
 
@@ -154,82 +137,16 @@ async function busy(fn) {
   catch (err) { console.error(err); sayError(err); }
   finally { buttons.forEach((b) => { b.disabled = false; }); }
 }
-const email = () => $("email").value.trim();
-let homeAfter = false; // (v207: a sign-in made on this page lands in the app, not here)
-const notConfirmed = (e) => e?.code === "email_not_confirmed" || /not confirmed/i.test(e?.message || "");
 
-$("v-out").addEventListener("submit", (e) => {
-  e.preventDefault();
-  busy(async () => {
-    say();
-    homeAfter = true; // (v207: signed in → the app, once settled; set first: SIGNED_IN may come before the answer)
-    const { error } = await sb.auth.signInWithPassword({ email: email(), password: $("password").value }).catch((e) => { homeAfter = false; throw e; });
-    if (!error) return;
-    homeAfter = false;
-    if (notConfirmed(error)) {
-      $("sent-to").textContent = email();
-      show("sent");
-      say("Confirm your email first.", "error");
-    } else sayError(error);
-  });
-});
-
-$("signup").addEventListener("click", () => {
-  if (!$("v-out").reportValidity()) return;
-  if ($("password").value.length < MIN_PW) return say(`Password: ${MIN_PW}+ characters.`, "error");
-  busy(async () => {
-    say();
-    // A new account takes what's on this device (settle, once its session arrives — now, or
-    // after the email is confirmed and the account signs in here).
-    localStorage.setItem(ADOPT, JSON.stringify({ email: email().toLowerCase(), at: Date.now() }));
-    let res;
-    homeAfter = true;
-    try { res = await sb.auth.signUp({ email: email(), password: $("password").value, options: { emailRedirectTo: accountUrl() } }); }
-    catch (err) { localStorage.removeItem(ADOPT); homeAfter = false; throw err; }
-    const { data, error } = res;
-    if (!data?.session) homeAfter = false;
-    if (error) {
-      localStorage.removeItem(ADOPT);
-      return error.code === "user_already_exists" ? say("That email has an account — sign in.", "error") : sayError(error);
-    }
-    if (data.session) return; // no confirmation needed: signed in → the app
-    // An address that already has an account comes back with no identities (and no email is sent).
-    if (data.user && data.user.identities?.length === 0) { localStorage.removeItem(ADOPT); return say("That email has an account — sign in.", "error"); }
-    $("sent-to").textContent = email();
-    show("sent");
-  });
-});
-
-$("forgot").addEventListener("click", () => {
-  if (!$("email").reportValidity()) return;
-  busy(async () => {
-    const { error } = await sb.auth.resetPasswordForEmail(email(), { redirectTo: accountUrl() });
-    if (error) sayError(error);
-    else say(`Reset link sent to ${email()}.`, "ok");
-  });
-});
-
-$("resend").addEventListener("click", () => busy(async () => {
-  const to = $("sent-to").textContent;
-  const { error } = await sb.auth.resend({ type: "signup", email: to, options: { emailRedirectTo: accountUrl() } });
-  if (error) sayError(error);
-  else say(`Sent again to ${to}.`, "ok");
-}));
-$("back").addEventListener("click", () => { say(); show("out"); });
-
-$("v-newpw").addEventListener("submit", (e) => {
-  e.preventDefault();
-  busy(async () => {
-    const { error } = await sb.auth.updateUser(recovering ? { password: $("newpw").value } : { password: $("newpw").value, current_password: $("curpw").value });
-    if (error) return sayError(error);
-    $("newpw").value = $("curpw").value = "";
-    recovering = changing = false;
-    say("Password saved.", "ok");
-    render();
-  });
-});
-$("newpw-cancel").addEventListener("click", () => { changing = false; say(); render(); });
-$("change").addEventListener("click", () => { changing = true; say(); render(); });
+// Sign in (or make an account) on Passport, back here, then into the app. Leaving for it marks
+// this device: an account made meanwhile takes what's here signed out (adopting).
+$("signin").href = passportSignIn(accountUrl("?signedin=1"));
+const leaving = () => { try { localStorage.setItem(ADOPT, JSON.stringify({ email: null, at: Date.now() })); } catch {} };
+$("signin").addEventListener("click", leaving);
+$("ask").href = passportSignIn(accountUrl());
+// The menu's Sign in (?signin=1): straight on to Passport.
+if (params.get("signin") === "1" && !saved) { leaving(); location.replace($("signin").href); }
+$("manage").href = PASSPORT;
 
 $("signout").addEventListener("click", () => busy(async () => {
   // The account's data leaves this device: the last changes go up first, and what can't (songs
@@ -247,7 +164,7 @@ $("signout").addEventListener("click", () => busy(async () => {
     if (text && !confirm(text)) return;
   }
   // No sync from here on (a pass under way could otherwise write into the data coming back).
-  if (m || window.resonateSync) { try { await (m || await import("./sync.js?v=220")).stop(); } catch {} }
+  if (m || window.resonateSync) { try { await (m || await import("./sync.js?v=221")).stop(); } catch {} }
   // The account's data goes before the session does: other tabs, told of the sign-out, then
   // find nothing to put away (space.js park). (Another account found active is parked.)
   // This device only — other devices stay signed in. (Offline, or when the server fails, the
@@ -281,10 +198,9 @@ $("sync-on").addEventListener("change", () => {
   else localStorage.setItem(SYNC_OFF, "1");
 });
 
-window.resonateDebug = () => ({ view, email: session?.user?.email || null, recovering, changing, ready: !!sb, cloud: $("cloud").hidden ? null : $("cloud").textContent });
+window.resonateDebug = () => ({ view, email: session?.user?.email || null, ready: !!sb, cloud: $("cloud").hidden ? null : $("cloud").textContent });
 
-// Then the library: it reads an email link's fragment, refreshes a saved session, and tells
-// every tab about changes.
+// Then the library: it refreshes a saved session, and tells every tab about changes.
 try {
   sb = await ready;
 } catch (err) {
@@ -297,17 +213,10 @@ sb.auth.onAuthStateChange((event, s) => {
   // (The starting state comes from getSession below: offline, INITIAL_SESSION carries no session
   // although one is saved and kept.)
   if (event === "INITIAL_SESSION") return;
-  // Only the tab the reset link opened asks for a new password (the event reaches every tab).
-  if (event === "PASSWORD_RECOVERY" && linkType === "recovery") recovering = true;
-  if (event === "USER_UPDATED") recovering = false;
-  if (event === "SIGNED_OUT") {
-    recovering = changing = false;
-    withSyncLock(() => park()); // (signed out in another tab, or the session ended: the account's data is put away)
-  }
+  if (event === "SIGNED_OUT") withSyncLock(() => park()); // (signed out in another tab or in Passport, or the session ended: the account's data is put away)
   setTimeout(async () => {
     if (event === "SIGNED_IN" && s && (await settle(s)) === false) s = null;
     session = s;
-    if (event === "SIGNED_IN" && s && homeAfter) { location.replace("./"); return; }
     render();
   }, 0);
 });
@@ -317,6 +226,7 @@ if (data.session || !(initError && offline(initError) && saved)) {
   if (s0 && (await settle(s0)) === false) s0 = null;
   if (!s0) await withSyncLock(() => park()); // (the saved session couldn't be refreshed: it has ended)
   session = s0;
-  render();
+  // Back from Passport (or sent by another page) and settled: on to the app.
+  if (s0 && after) location.replace(after);
+  else render();
 } else say("No connection.", "error"); // (keeps the saved account shown; the library retries)
-if (!linkError && linkType === "signup" && session) say("Email confirmed.", "ok");
