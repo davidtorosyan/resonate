@@ -1,18 +1,16 @@
-// Admin (v194; the owner: "a view … to see other accounts, their approval status, their songs … approve
+// Admin (v194; a section of the Account page since v222 — account.js mounts it for an admin; the owner: "a view … to see other accounts, their approval status, their songs … approve
 // accounts from there … copy their song to my account, its pdf as well as current conversion").
 // Everything goes through the admin-only functions of supabase/migrations/…_admin.sql (an admin's app
 // session; no table's row rules widen). A song copied lands in this device's songs — its MusicXML as it
 // is in the cloud now, its PDF, its engine and its corrections — and the sync takes it up to this account.
-import { handing } from "./nav.js?v=221";
-import { supabase, savedUser } from "./auth.js?v=221";
-import { activeSpace } from "./space.js?v=221";
-import * as lib from "./library.js?v=221";
+import { activeSpace } from "./space.js?v=222";
+import * as lib from "./library.js?v=222";
 
-const $ = (id) => document.getElementById(id);
+let $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const BUCKET = "songs";
 const ADMIN_KEY = "resonate.admin"; // (device: the account menu's Admin row — the uid of an admin signed in)
-const msg = (t) => { $("msg").textContent = t; };
+const msg = (t) => { $("adm-msg").textContent = t; };
 const day = (ts) => {
   if (!ts) return "never";
   const d = new Date(ts), s = (Date.now() - d) / 1000;
@@ -29,15 +27,6 @@ async function gunzip(buf) {
   return await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream("gzip"))).text();
 }
 
-async function start() {
-  if (handing) return;
-  me = savedUser();
-  if (!me) { msg("Sign in first."); return; }
-  sb = await supabase();
-  const { data: { session } } = await sb.auth.getSession();
-  if (!session || session.user.id !== me.id) { msg("Sign in first."); return; }
-  await load();
-}
 
 async function load() {
   const { data, error } = await sb.rpc("admin_accounts");
@@ -60,11 +49,11 @@ function render() {
   $("list").innerHTML = list.map((a) => {
     const self = a.user_id === me.id;
     const facts = [`joined ${day(a.created_at)}`, `signed in ${day(a.last_sign_in_at)}`, `${a.songs} song${a.songs === 1 ? "" : "s"}`, a.last_sync ? `synced ${day(a.last_sync)}` : ""].filter(Boolean).join(" · ");
-    return `<section class="acct" data-id="${a.user_id}">
+    return `<section class="acc" data-id="${a.user_id}">
       <div class="head" role="button" tabindex="0" aria-expanded="${open.has(a.user_id)}">
         <div class="who"><div class="email">${esc(a.email || a.user_id)}${self ? " <span class=\"chip adm\">YOU</span>" : a.admin ? " <span class=\"chip adm\">ADMIN</span>" : ""}</div><div class="facts">${esc(facts)}</div></div>
         <span class="chip ${a.approved ? "on" : "wait"}">${a.approved ? "APPROVED" : "WAITING"}</span>
-        ${self ? "" : `<button type="button" class="${a.approved ? "" : "primary"}" data-approve="${a.approved ? "0" : "1"}">${a.approved ? "Revoke" : "Approve"}</button>`}
+        ${self ? "" : `<button type="button" class="${a.approved ? "" : "go"}" data-approve="${a.approved ? "0" : "1"}">${a.approved ? "Revoke" : "Approve"}</button>`}
       </div>
       <div class="songs" ${open.has(a.user_id) ? "" : "hidden"}>${songsHtml(a)}</div>
     </section>`;
@@ -152,25 +141,28 @@ async function copy(uid, songId) {
   render();
 }
 
-$("list").addEventListener("click", (e) => {
-  const sec = e.target.closest(".acct");
-  if (!sec) return;
-  const ap = e.target.closest("[data-approve]");
-  if (ap) { e.stopPropagation(); ap.disabled = true; approve(sec.dataset.id, ap.dataset.approve === "1"); return; }
-  const cp = e.target.closest("[data-copy]");
-  if (cp) { copy(sec.dataset.id, cp.dataset.copy); return; }
-  if (e.target.closest(".head")) toggle(sec.dataset.id);
-});
-$("list").addEventListener("keydown", (e) => {
-  const h = e.target.closest?.(".head");
-  if (h && (e.key === "Enter" || e.key === " ") && e.target === h) { e.preventDefault(); toggle(h.closest(".acct").dataset.id); }
-});
-$("filters").addEventListener("click", (e) => {
-  const b = e.target.closest("[data-f]");
-  if (!b) return;
-  filter = b.dataset.f;
-  for (const x of $("filters").children) x.setAttribute("aria-pressed", String(x === b));
-  render();
-});
-
-start().catch((err) => { console.warn("admin", err); msg("No connection."); });
+// Mounted by the Account page once Passport says this account is an admin.
+export function mountAdmin({ $: find, sb: client, me: user }) {
+  $ = find; sb = client; me = user;
+  $("list").addEventListener("click", (e) => {
+    const sec = e.target.closest(".acc");
+    if (!sec) return;
+    const ap = e.target.closest("[data-approve]");
+    if (ap) { e.stopPropagation(); ap.disabled = true; approve(sec.dataset.id, ap.dataset.approve === "1"); return; }
+    const cp = e.target.closest("[data-copy]");
+    if (cp) { copy(sec.dataset.id, cp.dataset.copy); return; }
+    if (e.target.closest(".head")) toggle(sec.dataset.id);
+  });
+  $("list").addEventListener("keydown", (e) => {
+    const h = e.target.closest?.(".head");
+    if (h && (e.key === "Enter" || e.key === " ") && e.target === h) { e.preventDefault(); toggle(h.closest(".acc").dataset.id); }
+  });
+  $("filters").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-f]");
+    if (!b) return;
+    filter = b.dataset.f;
+    for (const x of $("filters").children) x.setAttribute("aria-pressed", String(x === b));
+    render();
+  });
+  load().catch((err) => { console.warn("admin", err); msg("No connection."); });
+}

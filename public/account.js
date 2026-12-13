@@ -7,13 +7,16 @@
 // then sync.js); signing out removes the account's data from the device and brings the shelved
 // data back (leave). Passport sends people back here (?signedin=1, or ?then=<page> when another
 // page found a session this device hadn't taken up yet — nav.js) so that happens before the app.
-import { supabase, savedUser, STORAGE_KEY, PASSPORT, passportSignIn, accountUrl } from "./auth.js?v=221";
-import { ensureSpace, activeSpace, adopt, enter, leave, park } from "./space.js?v=221";
+import { supabase, savedUser, STORAGE_KEY, PASSPORT, passportSignIn, accountUrl } from "./auth.js?v=222";
+import { ensureSpace, activeSpace, adopt, enter, leave, park } from "./space.js?v=222";
 
 const ADOPT = "resonate.adopt"; // { email: null, at }: this device left for Passport to sign in or make an account
 const SYNC_OFF = "resonate.sync.off"; // (sync.js OFF_KEY: this device doesn't sync)
 
-const $ = (id) => document.getElementById(id);
+// (in the shell the page is a sheet — shell/places.js — and its ids are looked up there first)
+const root = () => window.resonateAccount?.root || document;
+const $ = (id) => window.resonateAccount?.root?.querySelector(`#${id}`) || document.getElementById(id);
+const inShell = !!window.resonateAccount?.root;
 const msg = $("msg");
 const views = ["out", "in"];
 let view = null;
@@ -55,7 +58,9 @@ let sb = null;       // the client, once the library has loaded
 function render() {
   if (session) {
     show("in");
-    $("who").textContent = session.user?.email || "";
+    const email = session.user?.email || "";
+    $("who").textContent = email;
+    $("face").textContent = (email[0] || "?").toUpperCase();
     showCloud();
   } else show("out");
 }
@@ -63,14 +68,15 @@ function render() {
 // Invite-only: an account's cloud features stay off until Passport's admin approves it for
 // Resonate (passport.me(): this account's status for each app). Shown under the email; nothing
 // when it can't be read (offline). An approved account can turn the sync off on this device.
-const CLOUD = { approved: "Cloud: on", pending: "Cloud: waiting for approval", denied: "Cloud: not approved", revoked: "Cloud: access removed" };
+const CLOUD = { approved: "Cloud on", pending: "Waiting for approval", denied: "Not approved", revoked: "Access removed" };
 async function showCloud() {
   const el = $("cloud"), id = session?.user?.id;
-  if (el.dataset.uid !== id) { el.hidden = true; $("sync-row").hidden = true; $("assistants-link").hidden = true; $("ask").hidden = true; } // (another account's, until read)
+  if (el.dataset.uid !== id) { el.hidden = true; $("sync-row").hidden = true; $("assistants-link").hidden = true; $("ask").hidden = true; $("admin").hidden = true; } // (another account's, until read)
   if (!id || !sb) return;
   const { data: me, error } = await sb.schema("passport").rpc("me");
   if (session?.user?.id !== id) return;
   try { if (me?.admin) localStorage.setItem("resonate.admin", id); else if (!error) localStorage.removeItem("resonate.admin"); } catch {}
+  showAdmin(!!me?.admin);
   const status = me?.apps?.find((a) => a.id === "resonate")?.status || null;
   const on = status === "approved" && !me?.suspended;
   el.dataset.uid = id;
@@ -79,9 +85,19 @@ async function showCloud() {
   $("assistants-link").hidden = el.hidden || !on;
   $("ask").hidden = el.hidden || !!status;
   if (el.hidden) return;
-  el.dataset.on = String(on);
-  el.textContent = CLOUD[status] || "Cloud: off";
-  $("sync-on").checked = localStorage.getItem(SYNC_OFF) !== "1";
+  el.dataset.on = on ? "true" : status === "pending" ? "wait" : "false";
+  el.textContent = CLOUD[status] || "Cloud off";
+  $("sync-row").setAttribute("aria-checked", String(localStorage.getItem(SYNC_OFF) !== "1"));
+}
+
+// An admin's section (v222: the Admin page, folded in here): every account, approvals, their songs.
+let adminOn = false;
+function showAdmin(on) {
+  $("admin").hidden = !on;
+  if (!on || adminOn) return;
+  adminOn = true;
+  import("./admin.js?v=222").then((m) => m.mountAdmin({ $, sb, me: session.user }))
+    .catch((err) => { console.warn("admin", err); adminOn = false; });
 }
 
 // A session arrived (signed in on Passport, here or in another tab): make the device's data the
@@ -109,7 +125,7 @@ async function settle(s) {
 }
 async function startSync() {
   try {
-    const m = await import("./sync.js?v=221");
+    const m = await import("./sync.js?v=222");
     if (!m.syncOff()) m.start();
     return m;
   } catch (err) { console.warn("sync", err); return null; }
@@ -128,7 +144,7 @@ const ready = supabase(); // (the buttons work while it loads: each request wait
 
 // Each request disables the buttons until it answers.
 async function busy(fn) {
-  const buttons = [...document.querySelectorAll("button")];
+  const buttons = [...root().querySelectorAll("button")];
   buttons.forEach((b) => { b.disabled = true; });
   try {
     sb = sb || await ready; // (the page shows before the library has loaded)
@@ -164,7 +180,7 @@ $("signout").addEventListener("click", () => busy(async () => {
     if (text && !confirm(text)) return;
   }
   // No sync from here on (a pass under way could otherwise write into the data coming back).
-  if (m || window.resonateSync) { try { await (m || await import("./sync.js?v=221")).stop(); } catch {} }
+  if (m || window.resonateSync) { try { await (m || await import("./sync.js?v=222")).stop(); } catch {} }
   // The account's data goes before the session does: other tabs, told of the sign-out, then
   // find nothing to put away (space.js park). (Another account found active is parked.)
   // This device only — other devices stay signed in. (Offline, or when the server fails, the
@@ -175,7 +191,9 @@ $("signout").addEventListener("click", () => busy(async () => {
     const { error } = await sb.auth.signOut({ scope: "local" });
     if (error) localStorage.removeItem(STORAGE_KEY);
   });
-  session = null; say(); render();
+  session = null; say();
+  if (inShell) { location.replace("./"); return; } // (the shell's data was the account's: start it again)
+  render();
 }));
 
 // What Sign out would remove that isn't in the cloud — null: nothing.
@@ -193,11 +211,14 @@ function signOutWarning(u) {
   return `${list[0].toUpperCase()}${list.slice(1)} ${plural ? "aren't" : "isn't"} in the cloud and will be removed from this device. Sign out?`;
 }
 
-$("sync-on").addEventListener("change", () => {
-  if ($("sync-on").checked) { localStorage.removeItem(SYNC_OFF); startSync().then((m) => m?.syncNow()); }
+$("sync-row").addEventListener("click", () => {
+  const on = $("sync-row").getAttribute("aria-checked") !== "true";
+  $("sync-row").setAttribute("aria-checked", String(on));
+  if (on) { localStorage.removeItem(SYNC_OFF); startSync().then((m) => m?.syncNow()); }
   else localStorage.setItem(SYNC_OFF, "1");
 });
 
+window.resonateAccount = Object.assign(window.resonateAccount || {}, { refresh: () => { if (sb) showCloud(); } });
 window.resonateDebug = () => ({ view, email: session?.user?.email || null, ready: !!sb, cloud: $("cloud").hidden ? null : $("cloud").textContent });
 
 // Then the library: it refreshes a saved session, and tells every tab about changes.

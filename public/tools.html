@@ -8,139 +8,72 @@
     <link rel="icon" type="image/svg+xml" href="icons/icon.svg" />
     <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png" />
     <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
+    <script src="away.js?v=222" data-open="tools"></script>
     <style>
       :root { color-scheme: dark; }
       * { box-sizing: border-box; }
       html, body { margin: 0; min-height: 100%; -webkit-tap-highlight-color: transparent; }
       body {
-        font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
-        background: radial-gradient(ellipse at top, #1a1a3e, #0f0f1e 70%) fixed;
-        color: #e8e8f0;
+        font-family: var(--font, -apple-system, system-ui, "Segoe UI", sans-serif);
+        background: radial-gradient(ellipse at top, #1c1a44, #0d0d1c 70%) fixed;
+        color: var(--text, #ecebf4);
         padding-top: env(safe-area-inset-top);
       }
-      .mono { font-family: ui-monospace, "Cascadia Code", "SF Mono", monospace; }
-      header { padding: 0.9rem 1.25rem 0.5rem; display: flex; justify-content: space-between; align-items: baseline; gap: 0.75rem; }
-      .header-left { display: flex; align-items: baseline; gap: 0.5rem; flex-wrap: wrap; }
-      h1 { font-size: 1.25rem; margin: 0 0.25rem 0 0; font-weight: 600; letter-spacing: 0.02em; opacity: 0.95; }
-      .nav-link { font-size: 0.8rem; color: rgba(255,255,255,0.6); text-decoration: none; padding: 0.2rem 0.6rem; border: 1px solid rgba(255,255,255,0.18); border-radius: 999px; }
-      #version { font-size: 0.7rem; font-weight: 600; letter-spacing: 0.05em; color: #a64fff; opacity: 0.9; }
-      main { max-width: 640px; margin: 0 auto; padding: 0.5rem 1rem calc(2rem + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 0.8rem; }
-      .tool {
-        display: block;
-        text-decoration: none;
-        color: inherit;
-        background: rgba(255,255,255,0.04);
-        border: 1px solid rgba(255,255,255,0.1);
-        border-radius: 1rem;
-        padding: 1rem 1.1rem;
-      }
-      a.tool:active { transform: scale(0.99); }
-      .tool h2 { margin: 0 0 0.3rem; font-size: 1.02rem; display: flex; align-items: center; gap: 0.5rem; }
-      .tool p { margin: 0; font-size: 0.88rem; line-height: 1.45; opacity: 0.75; }
-      .tag { font-size: 0.62rem; font-weight: 700; letter-spacing: 0.08em; padding: 0.12rem 0.45rem; border-radius: 999px; background: rgba(255,200,90,0.18); color: #ffd58a; }
-      .note { font-size: 0.78rem; opacity: 0.5; text-align: center; }
-      #checks { margin: 0.6rem 0 0; padding: 0; list-style: none; font-size: 0.8rem; line-height: 1.7; }
-      .credit { font-size: 0.72rem; opacity: 0.5; line-height: 1.5; text-align: center; margin: 0.5rem 0 0; }
+      .mono { font-family: var(--mono, ui-monospace, "SF Mono", Menlo, monospace); }
+      header { padding: 0.6rem 1rem 0.25rem; display: flex; align-items: center; gap: 0.75rem; }
+      .brand { display: flex; align-items: center; gap: 8px; min-height: 44px; color: inherit; text-decoration: none; font: 700 17px/1 var(--display, system-ui); letter-spacing: -0.01em; }
+      .brand svg { width: 22px; height: 22px; }
+      header h1 { margin: 0; font: 600 15px/1 var(--font, system-ui); color: var(--text-3, rgba(236,235,244,.58)); }
+      #version { margin-left: auto; font-size: 0.7rem; font-weight: 600; letter-spacing: 0.05em; color: #a64fff; }
+      main { max-width: 560px; margin: 0 auto; padding: 0.75rem 1rem calc(2rem + env(safe-area-inset-bottom)); }
+      .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px; }
+      .tile { aspect-ratio: 1.15; display: flex; flex-direction: column; justify-content: space-between; padding: 14px;
+        border-radius: 18px; border: 1px solid var(--line, rgba(255,255,255,.08)); background: var(--card-2, rgba(255,255,255,.055));
+        color: inherit; text-decoration: none; font: 600 15px/1.2 var(--font, system-ui); text-align: left; cursor: pointer;
+        transition: transform .12s ease, background .12s ease; }
+      .tile:active { transform: scale(.97); background: rgba(255,255,255,.08); }
+      .tile .ic { width: 44px; height: 44px; border-radius: 13px; display: grid; place-items: center; }
+      .tile .ic svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+      .c1 { background: rgba(166,79,255,.2); color: #cfa6ff; }
+      .c2 { background: rgba(111,141,255,.18); color: #9fb4ff; }
+      .c3 { background: rgba(74,222,128,.15); color: #86efac; }
+      .c4 { background: rgba(255,138,154,.14); color: #ff9aa8; }
+      .tile.danger[data-arm] { background: rgba(255,95,122,.22); border-color: rgba(255,95,122,.6); }
+      .tile .sub { display: block; margin-top: 3px; font-size: 12px; font-weight: 500; color: var(--text-3, rgba(236,235,244,.58)); }
+      .tile:disabled { opacity: .6; }
+      .credit { font-size: 11.5px; color: var(--text-3, rgba(236,235,244,.58)); opacity: .8; line-height: 1.5; text-align: center; margin: 22px 0 0; }
       .credit a { color: inherit; }
-      .danger { margin-top: 0.6rem; font: inherit; font-weight: 700; padding: 0.5rem 1.1rem; border-radius: 999px; border: 1px solid rgba(255,138,154,0.5); background: rgba(255,138,154,0.12); color: #ff8a9a; cursor: pointer; }
-      .danger[data-arm] { background: #ff5f7a; color: #fff; }
-      #checks b { display: inline-block; width: 1.3em; }
-      /* Headers wrap rather than overflow (a phone, with the Play pill and Sing's 📡). */
-      header { flex-wrap: wrap; row-gap: 0.4rem; }
-      .header-left, .header-right { flex-wrap: wrap; row-gap: 0.3rem; }
-      @media (max-width: 420px) { header { column-gap: 0.5rem; } .nav-link, .page-link { padding: 0.2rem 0.42rem; } .header-left { gap: 0.3rem; } .header-right { gap: 0.4rem; } }
     </style>
   </head>
   <body>
     <header>
-      <div class="header-left">
-        <h1>Tools</h1>
-        <a class="nav-link" href="./">Resonate</a>
-        <a class="nav-link" href="account.html" data-account-link>Sign in</a>
-      </div>
-      <span id="version" class="mono">v221</span>
+      <a class="brand" href="./" aria-label="Resonate — home"><svg viewBox="0 0 24 24" aria-hidden="true"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6f8dff"/><stop offset=".55" stop-color="#a64fff"/><stop offset="1" stop-color="#ff5fa8"/></linearGradient></defs><circle cx="12" cy="12" r="9.5" fill="none" stroke="url(#lg)" stroke-width="2.4"/><path d="M6.5 12.5c1.2 0 1.4-4 2.8-4s1.4 7 2.8 7 1.4-5 2.7-5 1 2 2.7 2" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round"/></svg>Resonate</a>
+      <h1>Tools</h1>
+      <span id="version" class="mono">v222</span>
     </header>
     <main>
-      <a class="tool" href="pdf-import.html?page">
-        <h2>PDF → Song <span class="tag">HEAVY</span></h2>
-        <p>The old page, with the engine log · ~60 MB once · ~½–1 min per page.</p>
-      </a>
-      <a class="tool" href="harp.html">
-        <h2>Harp</h2>
-        <p>Tune strings by ear from their lengths — octaves, fifths, the pentatonic.</p>
-      </a>
-      <a class="tool" href="audiotest.html">
-        <h2>Audio test</h2>
-        <p>One note, seven ways to play it — for outputs that crackle (CarPlay, Bluetooth).</p>
-      </a>
-      <section class="tool">
-        <h2>Device check</h2>
-        <ul id="checks" class="mono"></ul>
-      </section>
-      <section class="tool">
-        <h2>Clear song storage</h2>
-        <p id="clear-what">This device's songs, their PDFs and takes.</p>
-        <button id="clear" type="button" class="danger">Clear</button>
-      </section>
+      <div class="tiles">
+        <a class="tile" href="harp.html">
+          <span class="ic c1"><svg viewBox="0 0 24 24"><path d="M5 20V5c5 0 9 4 14 13"/><path d="M5 20h14"/><path d="M9 8v12M13 11v9M17 15v5"/></svg></span>
+          <span>Harp</span>
+        </a>
+        <a class="tile" href="audiotest.html">
+          <span class="ic c2"><svg viewBox="0 0 24 24"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/></svg></span>
+          <span>Audio test</span>
+        </a>
+        <a class="tile" href="device.html">
+          <span class="ic c3"><svg viewBox="0 0 24 24"><rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M9.5 12l2 2 3.5-4"/></svg></span>
+          <span>Device check</span>
+        </a>
+        <button class="tile danger" id="clear" type="button">
+          <span class="ic c4"><svg viewBox="0 0 24 24"><path d="M4.5 7h15M10 11v6M14 11v6"/><path d="M6.5 7l1 12.5a1.5 1.5 0 0 0 1.5 1.5h6a1.5 1.5 0 0 0 1.5-1.5l1-12.5M9.5 7V4.5h5V7"/></svg></span>
+          <span><span id="clear-label">Clear songs</span><span class="sub" id="clear-what">This device</span></span>
+        </button>
+      </div>
       <p class="credit">PDF → Song: <a href="https://github.com/Audiveris/audiveris">Audiveris</a> (AGPL-3.0,
-        <a href="https://github.com/davidtorosyan/resonate/tree/main/omr-build">this build's source</a>) ·
-        Tesseract OCR · pdf.js · <a href="https://cheerpj.com">CheerpJ</a> (Community Edition, personal use)</p>
+        <a href="https://github.com/davidtorosyan/resonate/tree/main/omr-build">source</a>) ·
+        Tesseract OCR · pdf.js · <a href="https://cheerpj.com">CheerpJ</a> (Community Edition)</p>
     </main>
-    <script type="module" src="nav.js?v=221"></script>
-    <script type="module">
-      const checks = document.getElementById("checks");
-      const row = (ok, label, extra = "") => {
-        const li = document.createElement("li");
-        li.innerHTML = `<b>${ok ? "✓" : "✗"}</b>`;
-        li.append(label + (extra ? ` — ${extra}` : ""));
-        li.style.color = ok ? "" : "#ff8a9a";
-        checks.appendChild(li);
-      };
-      const simd = (() => { try { return WebAssembly.validate(new Uint8Array([0,97,115,109,1,0,0,0,1,5,1,96,0,1,123,3,2,1,0,10,10,1,8,0,65,0,253,15,253,98,11])); } catch { return false; } })();
-      row(typeof WebAssembly === "object", "WebAssembly");
-      row(simd, "WebAssembly SIMD", simd ? "fast OCR" : "slower OCR");
-      row(typeof OffscreenCanvas === "function", "OffscreenCanvas", "PDF pages");
-      row(typeof DecompressionStream === "function", "DecompressionStream", "gzip/zip support");
-      row(!!window.indexedDB, "IndexedDB", "My songs + engine cache");
-      row(!!navigator.mediaDevices?.getUserMedia, "Microphone API", window.isSecureContext ? "" : "needs HTTPS");
-      row("wakeLock" in navigator, "Screen wake lock", "long jobs");
-      row(true, `${navigator.hardwareConcurrency || "?"} CPU threads`);
-      if (navigator.storage?.estimate) {
-        navigator.storage.estimate().then(({ usage, quota }) => row(true, "Storage", `${(usage / 1e6).toFixed(0)} MB / ${(quota / 1e9).toFixed(1)} GB`));
-      }
-      // Clear song storage (v207): this space's song databases go; signed in with sync on, the next
-      // pass downloads every song again (a new database generation: the sync starts over from the
-      // cloud — nothing reads as deleted). Two taps.
-      {
-        const { savedUser } = await import("./auth.js?v=221");
-        const { dbName, activeSpace, SYNC_META } = await import("./space.js?v=221");
-        const user = savedUser();
-        const cloud = user && activeSpace() === user.id && localStorage.getItem("resonate.sync.off") !== "1";
-        document.getElementById("clear-what").textContent = cloud
-          ? "This device's songs, PDFs and takes. They download again from the cloud."
-          : "This device's songs, PDFs and takes. Not in the cloud: gone for good.";
-        const btn = document.getElementById("clear");
-        let armT = 0;
-        btn.addEventListener("click", async () => {
-          if (!btn.hasAttribute("data-arm")) {
-            btn.setAttribute("data-arm", ""); btn.textContent = "Clear?";
-            clearTimeout(armT); armT = setTimeout(() => { btn.removeAttribute("data-arm"); btn.textContent = "Clear"; }, 3000);
-            return;
-          }
-          clearTimeout(armT);
-          btn.disabled = true; btn.textContent = "Clearing…";
-          const db = dbName();
-          for (const name of [db, `${db}-files`]) {
-            await new Promise((done) => {
-              try { const r = indexedDB.deleteDatabase(name); r.onsuccess = r.onerror = r.onblocked = () => done(); }
-              catch { done(); }
-            });
-          }
-          for (const k of [`resonate.dbgen.${db}`, "resonate.songs.index", SYNC_META, "resonate.convert"]) { try { localStorage.removeItem(k); } catch {} }
-          location.href = "./";
-        });
-      }
-      if (performance.memory) row(true, "JS heap limit", `${Math.round(performance.memory.jsHeapSizeLimit / 1e6)} MB`);
-    </script>
+    <script type="module" src="tools.js?v=222"></script>
   </body>
 </html>
