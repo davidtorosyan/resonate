@@ -7,8 +7,8 @@
 // then sync.js); signing out removes the account's data from the device and brings the shelved
 // data back (leave). Passport sends people back here (?signedin=1, or ?then=<page> when another
 // page found a session this device hadn't taken up yet — nav.js) so that happens before the app.
-import { supabase, savedUser, STORAGE_KEY, PASSPORT, passportSignIn, accountUrl } from "./auth.js?v=224";
-import { ensureSpace, activeSpace, adopt, enter, leave, park } from "./space.js?v=224";
+import { supabase, savedUser, STORAGE_KEY, PASSPORT, passportSignIn, accountUrl } from "./auth.js?v=225";
+import { ensureSpace, activeSpace, adopt, enter, leave, park } from "./space.js?v=225";
 
 const ADOPT = "resonate.adopt"; // { email: null, at }: this device left for Passport to sign in or make an account
 const SYNC_OFF = "resonate.sync.off"; // (sync.js OFF_KEY: this device doesn't sync)
@@ -71,7 +71,7 @@ function render() {
 const CLOUD = { approved: "Cloud on", pending: "Waiting for approval", denied: "Not approved", revoked: "Access removed" };
 async function showCloud() {
   const el = $("cloud"), id = session?.user?.id;
-  if (el.dataset.uid !== id) { el.hidden = true; $("sync-row").hidden = true; $("assistants-link").hidden = true; $("ask").hidden = true; $("admin").hidden = true; } // (another account's, until read)
+  if (el.dataset.uid !== id) { el.hidden = true; $("sync-row").hidden = true; $("assist").hidden = true; $("ask").hidden = true; $("admin").hidden = true; } // (another account's, until read)
   if (!id || !sb) return;
   const { data: me, error } = await sb.schema("passport").rpc("me");
   if (session?.user?.id !== id) return;
@@ -82,7 +82,8 @@ async function showCloud() {
   el.dataset.uid = id;
   el.hidden = !!error || !me;
   $("sync-row").hidden = el.hidden || !on;
-  $("assistants-link").hidden = el.hidden || !on;
+  $("assist").hidden = el.hidden || !on;
+  if (!$("assist").hidden) showAssist();
   $("ask").hidden = el.hidden || !!status;
   if (el.hidden) return;
   el.dataset.on = on ? "true" : status === "pending" ? "wait" : "false";
@@ -90,13 +91,92 @@ async function showCloud() {
   $("sync-row").setAttribute("aria-checked", String(localStorage.getItem(SYNC_OFF) !== "1"));
 }
 
+// Assistants (v225: the Assistants page, folded in here; connecting them is Passport's — Manage
+// account): how a take an assistant starts goes (the get-ready countdown, Resonate's review after
+// it), saved as soon as changed; and the account's devices, folded — which one has its AI button on
+// (on only from that device; off from here too), this one renamed.
+let A = null; // assist.js, once loaded
+async function showAssist() {
+  try { A = A || await import("./assist.js?v=225"); } catch (err) { console.warn("assist", err); return; }
+  const { data } = await sb.from("assistant_settings").select("start_delay_s,review_after_remote").maybeSingle();
+  $("delay").value = String(data?.start_delay_s ?? 4);
+  if (!$("delay").value) $("delay").value = "4";
+  $("review-row").setAttribute("aria-checked", String(!!data?.review_after_remote));
+  showDevices();
+}
+async function saveAssist() {
+  const { error } = await sb.from("assistant_settings").upsert({ start_delay_s: Number($("delay").value) || 0,
+    review_after_remote: $("review-row").getAttribute("aria-checked") === "true", updated_at: new Date().toISOString() }, { onConflict: "user_id" });
+  if (error) say(offline(error) ? "No connection." : "Couldn't save.", "error");
+}
+$("delay").addEventListener("change", saveAssist);
+$("review-row").addEventListener("click", () => {
+  const b = $("review-row");
+  b.setAttribute("aria-checked", String(b.getAttribute("aria-checked") !== "true"));
+  saveAssist();
+});
+$("dev-row").addEventListener("click", () => {
+  const open = $("dev-row").getAttribute("aria-expanded") !== "true";
+  $("dev-row").setAttribute("aria-expanded", String(open));
+  $("devices").hidden = !open;
+  if (open) showDevices();
+});
+function ago(ts) {
+  const s = Math.max(0, Math.round((Date.now() - new Date(ts).getTime()) / 1000));
+  return s < 90 ? "now" : s < 3600 ? `${Math.round(s / 60)} min ago` : s < 172800 ? `${Math.round(s / 3600)} h ago` : `${Math.round(s / 86400)} d ago`;
+}
+async function showDevices() {
+  if (!A || !sb) return;
+  const { data, error } = await sb.from("devices").select("id,name,remote,seen_at,state").order("seen_at", { ascending: false });
+  const box = $("devices"), me = A.device().id;
+  const lit = (data || []).find((d) => d.remote);
+  $("dev-sub").textContent = error ? "Couldn't read them" : !data?.length ? "None yet" : lit ? `AI button on: ${lit.name || "Device"}` : `${data.length} · AI button off`;
+  box.textContent = "";
+  if (error || !data?.length) { box.append(Object.assign(document.createElement("div"), { className: "none", textContent: error ? "Couldn't read them." : "Open Resonate on a device to add it." })); return; }
+  for (const d of data) {
+    const row = document.createElement("div");
+    row.className = "dev";
+    const t = document.createElement("div");
+    t.className = "t";
+    const n = document.createElement("div");
+    n.className = "n";
+    n.textContent = d.name || "Device";
+    if (d.remote) { // (the AI button's mark, lit: this device answers the assistant)
+      const on = Object.assign(document.createElement("span"), { className: "ai-on", title: "An assistant can control this device" });
+      on.innerHTML = `${A.AI_MARK}<span class="vh">AI button </span><span>on</span>`;
+      n.append(on);
+    }
+    const f = document.createElement("div");
+    f.className = "f";
+    f.textContent = `${d.id === me ? "this device · " : ""}${ago(d.seen_at)}${d.state?.song?.title ? ` · ${d.state.song.title}` : ""}`;
+    t.append(n, f);
+    row.append(t);
+    const btn = (text, fn) => { const b = document.createElement("button"); b.type = "button"; b.textContent = text; b.addEventListener("click", fn); return b; };
+    if (d.remote) row.append(btn("Turn off", async (e) => {
+      e.target.disabled = true;
+      const { error: err } = await sb.from("devices").update({ remote: false }).eq("id", d.id);
+      if (err) sayError(err);
+      showDevices();
+    }));
+    else if (d.id === me) row.append(btn("Rename", async () => {
+      const name = prompt("Name this device:", d.name || "");
+      if (name === null) return;
+      const nd = A.renameDevice(name);
+      await sb.from("devices").update({ name: nd.name }).eq("id", d.id);
+      showDevices();
+    }));
+    box.append(row);
+  }
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden && !$("assist").hidden) showDevices(); });
+
 // An admin's section (v222: the Admin page, folded in here): every account, approvals, their songs.
 let adminOn = false;
 function showAdmin(on) {
   $("admin").hidden = !on;
   if (!on || adminOn) return;
   adminOn = true;
-  import("./admin.js?v=224").then((m) => m.mountAdmin({ $, sb, me: session.user }))
+  import("./admin.js?v=225").then((m) => m.mountAdmin({ $, sb, me: session.user }))
     .catch((err) => { console.warn("admin", err); adminOn = false; });
 }
 
@@ -125,7 +205,7 @@ async function settle(s) {
 }
 async function startSync() {
   try {
-    const m = await import("./sync.js?v=224");
+    const m = await import("./sync.js?v=225");
     if (!m.syncOff()) m.start();
     return m;
   } catch (err) { console.warn("sync", err); return null; }
@@ -180,7 +260,7 @@ $("signout").addEventListener("click", () => busy(async () => {
     if (text && !confirm(text)) return;
   }
   // No sync from here on (a pass under way could otherwise write into the data coming back).
-  if (m || window.resonateSync) { try { await (m || await import("./sync.js?v=224")).stop(); } catch {} }
+  if (m || window.resonateSync) { try { await (m || await import("./sync.js?v=225")).stop(); } catch {} }
   // The account's data goes before the session does: other tabs, told of the sign-out, then
   // find nothing to put away (space.js park). (Another account found active is parked.)
   // This device only — other devices stay signed in. (Offline, or when the server fails, the

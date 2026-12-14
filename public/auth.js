@@ -39,7 +39,7 @@ export function passportSignIn(back = accountUrl()) {
 let client = null;
 export async function supabase() {
   if (!client) {
-    const { createClient } = await import("./vendor/supabase-2.118.0.js?v=224");
+    const { createClient } = await import("./vendor/supabase-2.118.0.js?v=225");
     client = createClient(SUPABASE_URL, SUPABASE_KEY, {
       auth: { storageKey: STORAGE_KEY, persistSession: true, autoRefreshToken: true, detectSessionInUrl: false },
     });

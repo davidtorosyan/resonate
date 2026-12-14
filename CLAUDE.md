@@ -98,6 +98,8 @@ Every page shows a `v<N>` badge (`#version`, purple: top right — the shell's i
 
 **v224 — assistants on Passport:** Passport now connects assistants (the connector address and steps per app), lists and disconnects them (OAuth grants belong to the account) and hosts the approval page. Resonate's Assistants sheet keeps only its own: a row to Passport (new tab), Takes an assistant starts, Devices; `oauth/consent.html` forwards to Passport's with its query (`consent.js` gone).
 
+**v225 — no Assistants page:** its settings are in Account (shown with the cloud on): **Get ready** (the countdown before a take an assistant starts, a select) and **Review after** (an assistant's take, a switch) — `assistant_settings`, saved on change — and **Devices**, a row folded by default ("AI button on: iPhone" / "N · AI button off") that opens the list (Turn off, Rename this one); account.js loads assist.js for them. Manage account's subtitle reads "Login & Assistants" (connecting is Passport's). The account menu has no Assistants row; `./?open=assistants` and assistants.html (an away.js stub) open Account (places.js); assistants.js is gone.
+
 **The app icon (v206):** `public/icons/icon.svg` (the brand mark: the gradient ring glowing, two fainter rings, the white voice wave, on deep navy) → PNGs rendered with Playwright (apple-touch-icon 180, icon-192 / -512, maskable-512 with 10% padding, favicon-32); every page links the SVG + PNG favicons and the apple-touch-icon, index.html also `manifest.webmanifest`. iOS keeps a Home Screen icon from when it was added: remove and add again to see a new one.
 
 ## Stack

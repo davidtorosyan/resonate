@@ -101,6 +101,7 @@ async function context(sz, seed = {}, { cloud = false } = {}) {
         if (m === 'POST' && body && 'remote' in body) ctx.net.remote = !!body.remote;
         return json([{ id: 'dtest', name: 'Desk', remote: ctx.net.remote, seen_at: new Date().toISOString(), state: null }], m === 'POST' ? 201 : 200);
       }
+      if (path.endsWith('/rest/v1/rpc/me')) return json({ admin: false, apps: [{ id: 'resonate', status: 'approved' }] });
       if (path.endsWith('/rest/v1/assistant_settings')) return json([{ start_delay_s: 0, review_after_remote: false }]);
       if (path.endsWith('/rest/v1/device_commands') && m === 'PATCH') {
         if (body?.status) ctx.net.answers.push({ id: u.searchParams.get('id'), status: body.status, result: body.result });
@@ -323,18 +324,19 @@ async function remote(sz) {
   ok(d?.remote?.available && b?.shown && marked(b) && !b.on && !b.pressed, `${sz.n}: signed in and approved, an assistant connected — the AI button at home, off (${JSON.stringify(d?.remote && { available: d.remote.available, on: d.remote.on })} ${JSON.stringify(b)})`);
   ok(d?.remote?.state.page === 'home' && d.remote.state.song === null && !d.song.loaded, `${sz.n}: the device says home, no song; Sing not loaded`);
   ok(ctx.net.log.some((l) => /POST devices/.test(l)), `${sz.n}: the device's heartbeat went (devices)`);
-  // Assistants from the account menu: in place.
+  // Assistants (v225: in Account) from the account menu: in place.
   await tap(p, sz, '#avatar');
-  await p.waitForSelector('#acct a[href="./?open=assistants"]', { state: 'visible' });
-  await tap(p, sz, '#acct a[href="./?open=assistants"]');
-  await settled(p, 'assistants');
-  await p.waitForFunction(() => !document.querySelector('#place-assistants #v-connect')?.hidden, null, { timeout: 8000 }).catch(() => {});
-  const s = await sheet(p, 'assistants');
-  const url = await p.getAttribute('#place-assistants #passport-link', 'href').catch(() => '');
-  ok(!!s?.cover && !p.navs.length && /jimbo84\.com\/passport\//.test(url), `${sz.n}: Assistants in place — the link to Passport, no navigation (${url}; ${p.navs.join(' ')})`);
-  ok(await vis(p, '#place-assistants #v-devices'), `${sz.n}: … its Devices card`);
+  ok(!(await p.$('#acct a[href="./?open=assistants"]')), `${sz.n}: no Assistants row in the menu (v225)`);
+  await p.waitForSelector('#acct a[href="./?open=account"]', { state: 'visible' });
+  await tap(p, sz, '#acct a[href="./?open=account"]');
+  await settled(p, 'account');
+  await p.waitForFunction(() => !document.querySelector('#place-account #assist')?.hidden, null, { timeout: 8000 }).catch(() => {});
+  const s = await sheet(p, 'account');
+  const sub = await p.textContent('#place-account #manage small').catch(() => '');
+  ok(!!s?.cover && !p.navs.length && sub === 'Login & Assistants', `${sz.n}: Account in place — Manage account "Login & Assistants", no navigation (${sub}; ${p.navs.join(' ')})`);
+  ok(await vis(p, '#place-account #delay') && await vis(p, '#place-account #dev-row') && !(await vis(p, '#place-account #devices')), `${sz.n}: … the get-ready setting, Devices folded`);
   await p.goBack();
-  ok(await gone(p, 'assistants'), `${sz.n}: Back closes it`);
+  ok(await gone(p, 'account'), `${sz.n}: Back closes it`);
   // On from home: Sing mounted, hidden.
   await tap(p, sz, '#home-remote');
   d = await until(p, (x) => x.remote?.on && x.song.loaded, 15000);
@@ -492,22 +494,24 @@ async function remoteGate(sz) {
   ctx.net.activityStatus = 200;
   // The Assistants list: this device marked with the same mark, on (the devices read answers this one).
   await tap(p, sz, '#avatar');
-  await p.waitForSelector('#acct a[href="./?open=assistants"]', { state: 'visible' });
-  await tap(p, sz, '#acct a[href="./?open=assistants"]');
-  await settled(p, 'assistants');
-  await p.waitForFunction(() => document.querySelector('#place-assistants #devices .item'), null, { timeout: 8000 }).catch(() => {});
+  await p.waitForSelector('#acct a[href="./?open=account"]', { state: 'visible' });
+  await tap(p, sz, '#acct a[href="./?open=account"]');
+  await settled(p, 'account');
+  await p.waitForFunction(() => !document.querySelector('#place-account #assist')?.hidden, null, { timeout: 8000 }).catch(() => {});
+  await tap(p, sz, '#place-account #dev-row');
+  await p.waitForFunction(() => document.querySelector('#place-account #devices .dev'), null, { timeout: 8000 }).catch(() => {});
   const list = await p.evaluate(async () => {
-    const box = document.querySelector('#place-assistants #devices');
+    const box = document.querySelector('#place-account #devices');
     const m = await import(`/resonate/assist.js?v=${document.getElementById('version').textContent.trim().replace(/^v/, '')}`);
     const t = document.createElement('template');
     t.innerHTML = m.AI_MARK || '';
-    const svg = box?.querySelector('.on svg');
-    const vh = box?.querySelector('.on .vh')?.getBoundingClientRect();
-    return { text: box?.textContent || '', on: box?.querySelector('.on')?.textContent.trim(), hidden: !!vh && vh.width <= 1 && vh.height <= 1, mark: !!m.AI_MARK && !!svg && t.content.firstElementChild.isEqualNode(svg), note: document.querySelector('#place-assistants #v-devices .note')?.textContent || '' };
+    const svg = box?.querySelector('.ai-on svg');
+    const vh = box?.querySelector('.ai-on .vh')?.getBoundingClientRect();
+    return { text: box?.textContent || '', on: box?.querySelector('.ai-on')?.textContent.trim(), hidden: !!vh && vh.width <= 1 && vh.height <= 1, mark: !!m.AI_MARK && !!svg && t.content.firstElementChild.isEqualNode(svg), note: document.querySelector('#place-account #dev-sub')?.textContent || '' };
   });
-  ok(list.mark && list.on === 'AI button on' && list.hidden && !/📡/.test(list.text + list.note) && /AI button/.test(list.note), `${sz.n} gate: Assistants — the device on, marked with the AI mark, read as "AI button on" (the name visually hidden); its note names the AI button (${JSON.stringify(list)})`);
+  ok(list.mark && list.on === 'AI button on' && list.hidden && !/📡/.test(list.text + list.note) && /AI button on/.test(list.note), `${sz.n} gate: Account's Devices — the device on, marked with the AI mark, read as "AI button on" (the name visually hidden); the row names it (${JSON.stringify(list)})`);
   await p.goBack();
-  await gone(p, 'assistants');
+  await gone(p, 'account');
   // Turned off: no assistant, so the button goes (and nothing is remembered).
   await tap(p, sz, '#home-remote');
   d = await until(p, (x) => !x.remote.on, 5000);
