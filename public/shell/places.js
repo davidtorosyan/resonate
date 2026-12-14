@@ -8,9 +8,9 @@
 // when the page is hidden on its own (record.js / voice.js visibilitychange, as on their pages).
 // Their scripts look their elements up in the sheet first (window.resonateRecord / resonateVoice /
 // resonateAssistants .root — sing.html has a #play and a #status, play.html a #strip).
-import { scopeCss } from "./scopecss.js?v=222";
-import { ic, openOverlay, closeOverlay, overlayOpen, staleShell, pageOpen } from "./chrome.js?v=222";
-import { reduced } from "./motion.js?v=222";
+import { scopeCss } from "./scopecss.js?v=223";
+import { ic, openOverlay, closeOverlay, overlayOpen, staleShell, pageOpen } from "./chrome.js?v=223";
+import { reduced } from "./motion.js?v=223";
 
 const $ = (id) => document.getElementById(id);
 const PROFILES = "resonate.profiles";
@@ -21,17 +21,17 @@ const readProfiles = () => { try { return localStorage.getItem(PROFILES); } catc
 // around it — Record lays its page out to the height, the others scroll)
 const PLACES = {
   record: { page: "record.html", title: "Record", hook: "resonateRecord", scope: "rec", mic: true, body: false, extra: ["footer"],
-    load: () => import("../record.js?v=222") },
+    load: () => import("../record.js?v=223") },
   voice: { page: "voice.html", title: "Voice", hook: "resonateVoice", scope: "voice", mic: true, body: true, extra: ["#test"],
-    load: () => import("../voice.js?v=222") },
+    load: () => import("../voice.js?v=223") },
   assistants: { page: "assistants.html", title: "Assistants", hook: "resonateAssistants", scope: "asst", mic: false, body: true, extra: [],
-    load: () => import("../assistants.js?v=222") },
+    load: () => import("../assistants.js?v=223") },
   // (v222) Account and Tools: sheets too. account.html stays a page of its own for Passport's
   // returns (?signedin, ?then, ?signin), which aren't caught here.
   account: { page: "account.html", title: "Account", hook: "resonateAccount", scope: "acnt", mic: false, body: true, extra: [],
-    load: () => import("../account.js?v=222") },
+    load: () => import("../account.js?v=223") },
   tools: { page: "tools.html", title: "Tools", hook: "resonateTools", scope: "tools", mic: false, body: true, extra: [],
-    load: () => import("../tools.js?v=222") },
+    load: () => import("../tools.js?v=223") },
 };
 // A link's place: the shell's own address for it (./?open=voice), or — for one more release — its
 // old page (voice.html).
