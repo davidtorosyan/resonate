@@ -96,6 +96,8 @@ Every page shows a `v<N>` badge (`#version`, purple: top right — the shell's i
 
 **v223:** Account's Manage account and Passport admin open in a new tab.
 
+**v224 — assistants on Passport:** Passport now connects assistants (the connector address and steps per app), lists and disconnects them (OAuth grants belong to the account) and hosts the approval page. Resonate's Assistants sheet keeps only its own: a row to Passport (new tab), Takes an assistant starts, Devices; `oauth/consent.html` forwards to Passport's with its query (`consent.js` gone).
+
 **The app icon (v206):** `public/icons/icon.svg` (the brand mark: the gradient ring glowing, two fainter rings, the white voice wave, on deep navy) → PNGs rendered with Playwright (apple-touch-icon 180, icon-192 / -512, maskable-512 with 10% padding, favicon-32); every page links the SVG + PNG favicons and the apple-touch-icon, index.html also `manifest.webmanifest`. iOS keeps a Home Screen icon from when it was added: remove and add again to see a new one.
 
 ## Stack

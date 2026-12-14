@@ -330,8 +330,8 @@ async function remote(sz) {
   await settled(p, 'assistants');
   await p.waitForFunction(() => !document.querySelector('#place-assistants #v-connect')?.hidden, null, { timeout: 8000 }).catch(() => {});
   const s = await sheet(p, 'assistants');
-  const url = await p.inputValue('#place-assistants #url').catch(() => '');
-  ok(!!s?.cover && !p.navs.length && /functions\/v1\/mcp$/.test(url), `${sz.n}: Assistants in place — the server URL, no navigation (${url}; ${p.navs.join(' ')})`);
+  const url = await p.getAttribute('#place-assistants #passport-link', 'href').catch(() => '');
+  ok(!!s?.cover && !p.navs.length && /jimbo84\.com\/passport\//.test(url), `${sz.n}: Assistants in place — the link to Passport, no navigation (${url}; ${p.navs.join(' ')})`);
   ok(await vis(p, '#place-assistants #v-devices'), `${sz.n}: … its Devices card`);
   await p.goBack();
   ok(await gone(p, 'assistants'), `${sz.n}: Back closes it`);

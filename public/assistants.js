@@ -1,9 +1,9 @@
-// Assistants (v73): connect ChatGPT / Claude to the account (the MCP server's URL), see and
-// remove connected assistants (Supabase Auth OAuth grants), and the account's devices — which
+// Assistants (v73; v224: connecting and the connected list moved to Passport, whose consent page
+// the project's OAuth server uses): how takes an assistant starts go, and the account's devices — which
 // one has its AI button on (switched on only on that device, at the top of Resonate; off from here
 // too).
-import { SUPABASE_URL } from "./auth.js?v=223";
-import { ready, device, renameDevice, AI_MARK } from "./assist.js?v=223";
+import { SUPABASE_URL } from "./auth.js?v=224";
+import { ready, device, renameDevice, AI_MARK } from "./assist.js?v=224";
 
 // (In the one-page shell this page is mounted in a sheet: its own elements first — the Voice sheet has
 // a #msg too. On assistants.html resonateAssistants isn't set: the document.)
@@ -34,12 +34,6 @@ function item(name, sub, button) {
 }
 const btn = (text, fn) => { const b = document.createElement("button"); b.type = "button"; b.className = "small"; b.textContent = text; b.addEventListener("click", fn); return b; };
 
-$("url").value = MCP_URL;
-$("copy").addEventListener("click", async () => {
-  try { await navigator.clipboard.writeText(MCP_URL); say("Copied.", "ok"); }
-  catch { $("url").select(); say("Select and copy it.", ""); }
-});
-
 let c = null;
 
 // How a take an assistant starts goes: the "Get ready" countdown and whether
@@ -58,27 +52,6 @@ async function saveRules() {
 }
 $("delay").addEventListener("change", saveRules);
 $("review-after").addEventListener("change", saveRules);
-async function showGrants() {
-  const { data, error } = await c.sb.auth.oauth.listGrants();
-  const box = $("grants");
-  box.textContent = "";
-  if (error) { box.append(Object.assign(document.createElement("div"), { className: "none", textContent: "Couldn't read them." })); return; }
-  const list = Array.isArray(data) ? data : data?.grants || [];
-  if (!list.length) { box.append(Object.assign(document.createElement("div"), { className: "none", textContent: "None yet." })); return; }
-  for (const g of list) {
-    const client = g.client || {};
-    const id = client.id || client.client_id || g.client_id;
-    const when = g.granted_at || g.created_at;
-    box.append(item(client.name || client.client_name || "Assistant", when ? `since ${new Date(when).toLocaleDateString()}` : "", btn("Remove", async (e) => {
-      e.target.disabled = true;
-      const { error: err } = await c.sb.auth.oauth.revokeGrant({ clientId: id });
-      if (err) { say(err.message || "Couldn't remove it.", "error"); e.target.disabled = false; return; }
-      say("Removed.", "ok");
-      showGrants();
-    })));
-  }
-}
-
 async function showDevices() {
   const { data, error } = await c.sb.from("devices").select("id,name,remote,seen_at,state").order("seen_at", { ascending: false });
   const box = $("devices");
@@ -115,13 +88,12 @@ if (!c) {
   $("v-off").hidden = false;
   $("off-text").innerHTML = 'Sign in (with the cloud on) to connect an assistant — <a href="account.html" style="color:#c48bff">Account</a>.';
 } else {
-  $("v-connect").hidden = $("v-rules").hidden = $("v-grants").hidden = $("v-devices").hidden = false;
+  $("v-connect").hidden = $("v-rules").hidden = $("v-devices").hidden = false;
   showRules();
-  showGrants();
   showDevices();
-  document.addEventListener("visibilitychange", () => { if (!document.hidden) { showGrants(); showDevices(); } });
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) { showDevices(); } });
 }
 // The one-page shell (shell.html) mounts this page in a sheet: opening it again reads the lists again.
 // (On assistants.html nothing calls this.)
-window.resonateAssistants = Object.assign(window.resonateAssistants || {}, { refresh: () => { if (c) { showGrants(); showDevices(); } } });
-window.resonateDebug = () => ({ ready: !!c, url: MCP_URL, grants: $("grants").textContent, devices: $("devices").textContent });
+window.resonateAssistants = Object.assign(window.resonateAssistants || {}, { refresh: () => { if (c) { showDevices(); } } });
+window.resonateDebug = () => ({ ready: !!c, url: MCP_URL, devices: $("devices").textContent });
