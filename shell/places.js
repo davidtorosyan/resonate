@@ -8,9 +8,9 @@
 // when the page is hidden on its own (record.js / voice.js visibilitychange, as on their pages).
 // Their scripts look their elements up in the sheet first (window.resonateRecord / resonateVoice /
 // resonateAssistants .root — sing.html has a #play and a #status, play.html a #strip).
-import { scopeCss } from "./scopecss.js?v=224";
-import { ic, openOverlay, closeOverlay, overlayOpen, staleShell, pageOpen } from "./chrome.js?v=224";
-import { reduced } from "./motion.js?v=224";
+import { scopeCss } from "./scopecss.js?v=225";
+import { ic, openOverlay, closeOverlay, overlayOpen, staleShell, pageOpen } from "./chrome.js?v=225";
+import { reduced } from "./motion.js?v=225";
 
 const $ = (id) => document.getElementById(id);
 const PROFILES = "resonate.profiles";
@@ -21,24 +21,23 @@ const readProfiles = () => { try { return localStorage.getItem(PROFILES); } catc
 // around it — Record lays its page out to the height, the others scroll)
 const PLACES = {
   record: { page: "record.html", title: "Record", hook: "resonateRecord", scope: "rec", mic: true, body: false, extra: ["footer"],
-    load: () => import("../record.js?v=224") },
+    load: () => import("../record.js?v=225") },
   voice: { page: "voice.html", title: "Voice", hook: "resonateVoice", scope: "voice", mic: true, body: true, extra: ["#test"],
-    load: () => import("../voice.js?v=224") },
-  assistants: { page: "assistants.html", title: "Assistants", hook: "resonateAssistants", scope: "asst", mic: false, body: true, extra: [],
-    load: () => import("../assistants.js?v=224") },
+    load: () => import("../voice.js?v=225") },
   // (v222) Account and Tools: sheets too. account.html stays a page of its own for Passport's
   // returns (?signedin, ?then, ?signin), which aren't caught here.
   account: { page: "account.html", title: "Account", hook: "resonateAccount", scope: "acnt", mic: false, body: true, extra: [],
-    load: () => import("../account.js?v=224") },
+    load: () => import("../account.js?v=225") },
   tools: { page: "tools.html", title: "Tools", hook: "resonateTools", scope: "tools", mic: false, body: true, extra: [],
-    load: () => import("../tools.js?v=224") },
+    load: () => import("../tools.js?v=225") },
 };
 // A link's place: the shell's own address for it (./?open=voice), or — for one more release — its
 // old page (voice.html).
 export function placeOf(href) {
   const h = String(href || "").replace(/^\.\//, "");
   const m = /^(?:index\.html)?\?(?:[^#]*&)?open=([a-z]+)(?:[&#]|$)/.exec(h);
-  const name = m ? m[1] : Object.keys(PLACES).find((k) => PLACES[k].page === h.split("#")[0]); // (an old page's address with a query — account.html?signin=1 — is a page)
+  let name = m ? m[1] : Object.keys(PLACES).find((k) => PLACES[k].page === h.split("#")[0]); // (an old page's address with a query — account.html?signin=1 — is a page)
+  if (name === "assistants" || h.split("#")[0] === "assistants.html") name = "account"; // (v225: Assistants folded into Account)
   return name && Object.hasOwn(PLACES, name) ? name : null;
 }
 
@@ -153,6 +152,7 @@ export function mountPlaces({ onBefore = () => {}, onLoad = () => {}, onClose = 
 
   // Open a place (from the dock, the account menu, a link to its page).
   async function open(name) {
+    if (name === "assistants") name = "account"; // (v225: folded into Account)
     const P = PLACES[name];
     if (!P) return;
     if (current === name && overlayOpen(name)) return;
@@ -169,7 +169,6 @@ export function mountPlaces({ onBefore = () => {}, onLoad = () => {}, onClose = 
     if (loading[name]) { // (opened before: shown as it is now)
       await loading[name].catch(() => {});
       if (name === "voice") window.resonateVoice?.render?.();
-      if (name === "assistants") window.resonateAssistants?.refresh?.();
       if (name === "account") window.resonateAccount?.refresh?.();
       if (name === "tools") window.resonateTools?.refresh?.();
       return;
@@ -208,7 +207,6 @@ export function mountPlaces({ onBefore = () => {}, onLoad = () => {}, onClose = 
     open, close,
     get current() { return current; },
     debug: () => ({ open: current, shown: Object.keys(els).filter((k) => !els[k].hidden), loaded: Object.keys(loading).filter((k) => debugs[k]),
-      record: debugs.record && window.resonateRecord?.state?.(), voice: debugs.voice && { ...window.resonateVoice?.state?.(), ...debugs.voice() },
-      assistants: debugs.assistants && debugs.assistants() }),
+      record: debugs.record && window.resonateRecord?.state?.(), voice: debugs.voice && { ...window.resonateVoice?.state?.(), ...debugs.voice() } }),
   };
 }
