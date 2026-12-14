@@ -7,8 +7,8 @@
 // then sync.js); signing out removes the account's data from the device and brings the shelved
 // data back (leave). Passport sends people back here (?signedin=1, or ?then=<page> when another
 // page found a session this device hadn't taken up yet — nav.js) so that happens before the app.
-import { supabase, savedUser, STORAGE_KEY, PASSPORT, passportSignIn, accountUrl } from "./auth.js?v=222";
-import { ensureSpace, activeSpace, adopt, enter, leave, park } from "./space.js?v=222";
+import { supabase, savedUser, STORAGE_KEY, PASSPORT, passportSignIn, accountUrl } from "./auth.js?v=223";
+import { ensureSpace, activeSpace, adopt, enter, leave, park } from "./space.js?v=223";
 
 const ADOPT = "resonate.adopt"; // { email: null, at }: this device left for Passport to sign in or make an account
 const SYNC_OFF = "resonate.sync.off"; // (sync.js OFF_KEY: this device doesn't sync)
@@ -96,7 +96,7 @@ function showAdmin(on) {
   $("admin").hidden = !on;
   if (!on || adminOn) return;
   adminOn = true;
-  import("./admin.js?v=222").then((m) => m.mountAdmin({ $, sb, me: session.user }))
+  import("./admin.js?v=223").then((m) => m.mountAdmin({ $, sb, me: session.user }))
     .catch((err) => { console.warn("admin", err); adminOn = false; });
 }
 
@@ -125,7 +125,7 @@ async function settle(s) {
 }
 async function startSync() {
   try {
-    const m = await import("./sync.js?v=222");
+    const m = await import("./sync.js?v=223");
     if (!m.syncOff()) m.start();
     return m;
   } catch (err) { console.warn("sync", err); return null; }
@@ -180,7 +180,7 @@ $("signout").addEventListener("click", () => busy(async () => {
     if (text && !confirm(text)) return;
   }
   // No sync from here on (a pass under way could otherwise write into the data coming back).
-  if (m || window.resonateSync) { try { await (m || await import("./sync.js?v=222")).stop(); } catch {} }
+  if (m || window.resonateSync) { try { await (m || await import("./sync.js?v=223")).stop(); } catch {} }
   // The account's data goes before the session does: other tabs, told of the sign-out, then
   // find nothing to put away (space.js park). (Another account found active is parked.)
   // This device only — other devices stay signed in. (Offline, or when the server fails, the

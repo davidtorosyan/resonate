@@ -1,7 +1,7 @@
 // Tools (v222: a sheet over the shell — shell/places.js — and its own page): tiles to Harp, the
 // Audio test and Device check (pages of their own, each with a Resonate header home), and Clear songs.
-import { savedUser } from "./auth.js?v=222";
-import { dbName, activeSpace, SYNC_META } from "./space.js?v=222";
+import { savedUser } from "./auth.js?v=223";
+import { dbName, activeSpace, SYNC_META } from "./space.js?v=223";
 
 const $ = (id) => window.resonateTools?.root?.querySelector(`#${id}`) || document.getElementById(id);
 
