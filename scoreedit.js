@@ -25,10 +25,11 @@ import {
   parseLyrics, lyricsText, partEvents, partText, totalOf, setLength, padParts, dropBar, syllableIndex, timeOf,
   spell, stepTo, posOf, pitchOfStep, durLetter, START_OCTAVE, placeEvent, eventAt, onsetOf,
   insertAt, removeRange, resize, isFill, fillersOf,
-} from "./composer.js?v=226";
-import { openMic, ANALYSIS_LAG, INPUT_LAG } from "./pitch.js?v=226";
-import { playClick } from "./piano.js?v=226";
-import { transcribe } from "./hummelody.js?v=226";
+} from "./composer.js?v=227";
+import { openMic, ANALYSIS_LAG, INPUT_LAG } from "./pitch.js?v=227";
+import { playClick } from "./piano.js?v=227";
+import { transcribe } from "./hummelody.js?v=227";
+import { readInk } from "./inkread.js?v=227";
 const PN = ["voice", "rh", "lh"];
 const CLIP = "resonate.compose.clip";
 const HOLD_MS = 500;
@@ -82,6 +83,7 @@ const IC = {
   up: ico('<path d="M12 20V6M6 12l6-6 6 6"/><text x="19" y="22" font-size="9" stroke="none" fill="currentColor" font-weight="700">8</text>'),
   down: ico('<path d="M12 4v14M6 12l6 6 6-6"/><text x="19" y="9" font-size="9" stroke="none" fill="currentColor" font-weight="700">8</text>'),
   tie: ico('<ellipse cx="6" cy="9" rx="3" ry="2.2" fill="currentColor" stroke="none"/><ellipse cx="18" cy="9" rx="3" ry="2.2" fill="currentColor" stroke="none"/><path d="M5 14c3 4 11 4 14 0"/>'),
+  pen: ico('<path d="M4 20l4-1L19 8l-3-3L5 16z"/><path d="M14 7l3 3"/>'),
   gear: ico('<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/>'),
 };
 const KEYS = [];
@@ -269,6 +271,11 @@ select.chip { touch-action: manipulation; text-align: center; padding: 0 6px; }
 #stage .se-sel > .nn.nb-f rect { fill: #e2600a; stroke: none; }
 #stage .se-sel > .nn.nb-h rect { stroke: #e2600a; fill: #ffe3c7; }
 #stage .se-sel > .nn.nb-h text { fill: #e2600a; }
+.se-ink { position: fixed; left: 0; top: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 70; overflow: visible; }
+.se-ink path { fill: none; stroke: #3b2a8f; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; transition: opacity 0.35s, stroke 0.2s; }
+.se-ink .miss { stroke: #b9b2cf; }
+.se-ink .gone { opacity: 0; }
+.se-ink text { fill: #3b2a8f; font: 600 13px system-ui, sans-serif; text-anchor: middle; paint-order: stroke; stroke: #fff; stroke-width: 3px; transition: opacity 0.35s; }
 `;
 
 const el = (tag, props = {}, kids = []) => { const e = document.createElement(tag); Object.assign(e, props); for (const k of kids) e.append(k); return e; };
@@ -425,7 +432,11 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview, onR
   const recB = btn("", "Record a melody: hum or whistle it", () => record());
   recB.className = "icb recb";
   recB.innerHTML = '<span class="dot" aria-hidden="true"></span><span class="rl"></span>';
-  const row = el("div", { className: "row" }, [...selBits, el("span", { className: "sp" }), recB, selB, bankB, chordB, toolsB, undoB, redoB, moreB, done]);
+  // (v227) Draw: a note drawn on the music with the Pencil is read and put in (the "Draw" section)
+  const drawB = btn("", "Draw notes with the Pencil", () => setDraw(!E.draw));
+  drawB.className = "icb";
+  drawB.innerHTML = IC.pen;
+  const row = el("div", { className: "row" }, [...selBits, el("span", { className: "sp" }), drawB, recB, selB, bankB, chordB, toolsB, undoB, redoB, moreB, done]);
   root.append(row);
 
   // --- panels -----------------------------------------------------------------------------------
@@ -1262,7 +1273,7 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview, onR
     // (on a note's head: before it; anywhere past it — a quarter of the way to the next — after it, so a
     // drop in the gap between two notes goes between them: v171. v169 took the nearest point, which
     // asked for past halfway; before that, the point left of the finger: before both)
-    const t = slotAt(part, B.bar, raw, g, 0, 0.25);
+    const t = slotAt(part, B.bar, raw, g, 0, D.th ?? 0.25);
     const [lo, hi] = RANGE[part] || RANGE_ALL;
     const pos = Math.max(posOf(spell(lo)), Math.min(posOf(spell(hi)), posAt(S, py)));
     if (D.chord && part === "voice") return { px, py }; // (a chord goes in a hand)
@@ -1518,7 +1529,7 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview, onR
   // the paddle: under the selected note's staff
   function placePaddle() {
     const n = painted.find((x) => x.isConnected);
-    if (!n || D || !E.sel) { paddle.hidden = true; return; }
+    if (!n || D || !E.sel || E.draw) { paddle.hidden = true; return; }
     const st = n.closest("g.staff");
     const r = (n.querySelector(".notehead") || n).getBoundingClientRect();
     const lines = st ? [...st.children].filter((c) => c.tagName === "path").map((c) => c.getBoundingClientRect()) : [];
@@ -1623,6 +1634,139 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview, onR
   addEventListener("resize", repaddle);
   addEventListener("resize", () => placeFloats());
   addEventListener("scroll", repaddle, true);
+  // --- Draw (v227): a note drawn on the music --------------------------------------------------
+  // With Draw on, the Pencil writes on the music (a finger still picks and drags; with no Pencil ever
+  // seen on this device, a mouse or a finger draws). A pause, or a stroke begun away from the
+  // others, and the strokes are read (inkread.js): the note goes in where its head is — the line or
+  // space, the nearest beat point — as a note from the bank would (planAt); drawn on a hand's note,
+  // it joins it as a chord. Not read: the ink greys and fades.
+  const DRAWK = "resonate.compose.draw", PENK = "resonate.compose.pen";
+  try { E.draw = localStorage.getItem(DRAWK) === "on"; } catch {}
+  let penSeen = false;
+  try { penSeen = localStorage.getItem(PENK) === "1"; } catch {}
+  const inkSvg = document.createElementNS(SVGNS, "svg");
+  inkSvg.setAttribute("class", "se-ink");
+  inkSvg.setAttribute("aria-hidden", "true");
+  document.body.append(inkSvg);
+  const INK = { strokes: [], els: [], cur: null, id: null, timer: 0, box: null, last: null };
+  function setDraw(on) {
+    E.draw = on;
+    try { if (on) localStorage.setItem(DRAWK, "on"); else localStorage.removeItem(DRAWK); } catch {}
+    if (!on) inkFlush();
+    show();
+  }
+  const stageEl = () => document.getElementById("stage");
+  const drawsWith = (e) => e.pointerType === "pen" || !penSeen;
+  const pathD = (pts) => pts.length === 1 ? `M${pts[0].x} ${pts[0].y}h0.1` : "M" + pts.map((p) => `${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join("L");
+  const grow = (b, p) => (b ? { x0: Math.min(b.x0, p.x), y0: Math.min(b.y0, p.y), x1: Math.max(b.x1, p.x), y1: Math.max(b.y1, p.y) } : { x0: p.x, y0: p.y, x1: p.x, y1: p.y });
+  function inkDown(e) {
+    if (!E.draw || !E.built || D) return;
+    const st = stageEl();
+    if (!st || !st.contains(e.target) || e.target.closest?.("#selbar, #corrcard, .corrtag, .mtab, .se-word")) return;
+    if (e.pointerType === "pen" && !penSeen) { penSeen = true; try { localStorage.setItem(PENK, "1"); } catch {} }
+    if (!drawsWith(e)) {
+      // (the palm resting while the Pencil writes: nothing)
+      if (INK.cur || INK.strokes.length) { e.preventDefault(); e.stopImmediatePropagation(); }
+      return;
+    }
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (INK.cur) return;
+    const p = { x: e.clientX, y: e.clientY };
+    clearTimeout(INK.timer);
+    // (begun away from what's drawn — another note: the last one is read first)
+    if (INK.box && INK.sp && (p.x > INK.box.x1 + 2.5 * INK.sp || p.x < INK.box.x0 - 2.5 * INK.sp || p.y > INK.box.y1 + 5 * INK.sp || p.y < INK.box.y0 - 5 * INK.sp)) inkFlush();
+    if (!INK.sp) { const S = staffAt(geoOf(st), p.x, p.y, null); INK.sp = S ? S.sp : 10; }
+    INK.id = e.pointerId;
+    INK.cur = [p];
+    INK.box = grow(INK.box, p);
+    const path = document.createElementNS(SVGNS, "path");
+    path.setAttribute("d", pathD(INK.cur));
+    inkSvg.append(path);
+    INK.els.push(path);
+    INK.path = path;
+  }
+  function inkMove(e) {
+    if (e.pointerId !== INK.id || !INK.cur) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    const cs = e.getCoalescedEvents?.(); for (const c of cs?.length ? cs : [e]) { const p = { x: c.clientX, y: c.clientY }; INK.cur.push(p); INK.box = grow(INK.box, p); }
+    INK.path.setAttribute("d", pathD(INK.cur));
+  }
+  function inkUp(e) {
+    if (e.pointerId !== INK.id || !INK.cur) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    INK.strokes.push(INK.cur);
+    INK.cur = null;
+    INK.id = null;
+    clearTimeout(INK.timer);
+    INK.timer = setTimeout(inkFlush, 650);
+  }
+  function inkFade(els, miss) {
+    for (const n of els) if (miss) n.classList.add("miss");
+    setTimeout(() => { for (const n of els) n.classList.add("gone"); }, miss ? 350 : 60);
+    setTimeout(() => { for (const n of els) n.remove(); }, miss ? 800 : 500);
+  }
+  function inkFlush() {
+    clearTimeout(INK.timer);
+    if (INK.cur) { INK.strokes.push(INK.cur); INK.cur = null; INK.id = null; }
+    const strokes = INK.strokes, els = INK.els;
+    INK.strokes = []; INK.els = []; INK.box = null; INK.sp = null;
+    if (!strokes.length) return;
+    const ok = inkPlace(strokes);
+    INK.last = ok;
+    inkFade(els, !ok);
+  }
+  function inkPlace(strokes) {
+    const st = stageEl();
+    if (!st || !E.built || D) return null;
+    const geo = geoOf(st);
+    if (!geo.all.length) return null;
+    const all = strokes.flat(), cx = all.reduce((a, p) => a + p.x, 0) / all.length, cy = all.reduce((a, p) => a + p.y, 0) / all.length;
+    const S0 = staffAt(geo, cx, cy, null);
+    if (!S0) return null;
+    const res = readInk(strokes, S0.sp);
+    if (res.fail) return null;
+    const h = res.heads[0];
+    D = { kind: "bank", d: res.d, rest: false, off: { x: 0, y: 0 }, geo, touch: false, th: 0.5 };
+    const plan = planAt(h.x, h.y);
+    if (!plan.op || !plan.S) { D = null; return null; }
+    // a chord drawn (heads stacked on the stem): its other notes on the same staff, in a hand
+    if (res.heads.length > 1 && plan.part !== "voice") {
+      const [lo, hi] = RANGE[plan.part] || RANGE_ALL, S = plan.S;
+      const more = res.heads.slice(1).map((x) => stepTo(Math.max(posOf(spell(lo)), Math.min(posOf(spell(hi)), posAt(S, x.y))), src.fifths));
+      const op0 = plan.op;
+      plan.op = (P) => {
+        const r = op0(P);
+        const e = r && r.k >= 0 ? P[r.part][r.k] : null;
+        if (e && e.kind === "note") {
+          const have = new Set(e.notes.map((n) => n.midi));
+          for (const m of more) if (!have.has(m.midi)) { e.notes.push({ ...m }); have.add(m.midi); }
+          e.notes.sort((a, b) => posOf(a) - posOf(b));
+        }
+        return r;
+      };
+    }
+    D.plan = plan;
+    const out = { part: plan.part, d: res.d, notes: (plan.notes || []).map(nameOf), heads: res.heads.length };
+    endDrag(true);
+    // the note's name, a moment, where it was drawn
+    const lab = document.createElementNS(SVGNS, "text");
+    lab.setAttribute("x", h.x);
+    lab.setAttribute("y", h.y - S0.sp * 2.2);
+    lab.textContent = out.notes[0] || "";
+    inkSvg.append(lab);
+    setTimeout(() => lab.classList.add("gone"), 700);
+    setTimeout(() => lab.remove(), 1100);
+    return out;
+  }
+  addEventListener("pointerdown", inkDown, true);
+  addEventListener("pointermove", inkMove, true);
+  addEventListener("pointerup", inkUp, true);
+  addEventListener("pointercancel", inkUp, true);
+
   // --- showing ----------------------------------------------------------------------------------
   function toggle(name) { E.panel = E.panel === name ? null : name; show(); }
   function setTab(p) { E.tab = p; showText(); }
@@ -1685,6 +1829,7 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview, onR
     moreB.setAttribute("aria-expanded", String(E.panel === "more"));
     const obj = on && evsOf(E.sel.part).slice(E.sel.i, E.sel.j + 1).some((x) => !isFill(x));
     if (!D) { bin.hidden = !obj; if (obj) { bin.dataset.idle = ""; placeBin(); } else delete bin.dataset.idle; }
+    drawB.setAttribute("aria-pressed", String(!!E.draw));
     undoB.disabled = !E.undo.length;
     redoB.disabled = !E.redo.length;
     showText();
@@ -1874,6 +2019,9 @@ export function mountEditor(after, { src: src0, onChange, onDone, onPreview, onR
     lastDrag: () => lastDrag,
     record: () => record(),
     recording: () => !!E.rec,
-    destroy() { recStop(false); endDrag(false); ov.remove(); paddle.remove(); floats.remove(); word.remove(); menu.remove(); bin.remove(); for (const n of greyed) n.classList.remove("se-fill"); removeEventListener("resize", repaddle); removeEventListener("scroll", repaddle, true); document.removeEventListener("pointerdown", outside, true); for (const n of painted) n.classList.remove("se-sel"); for (const n of heated) n.classList.remove("se-hot"); band.remove(); root.remove(); },
+    draw: (on) => (on === undefined ? !!E.draw : setDraw(!!on)),
+    ink: () => ({ draw: !!E.draw, penSeen, pending: INK.strokes.length, last: INK.last }),
+    inkRead: (strokes) => { INK.strokes = strokes; INK.els = []; inkFlush(); return INK.last; },
+    destroy() { clearTimeout(INK.timer); inkSvg.remove(); removeEventListener("pointerdown", inkDown, true); removeEventListener("pointermove", inkMove, true); removeEventListener("pointerup", inkUp, true); removeEventListener("pointercancel", inkUp, true); recStop(false); endDrag(false); ov.remove(); paddle.remove(); floats.remove(); word.remove(); menu.remove(); bin.remove(); for (const n of greyed) n.classList.remove("se-fill"); removeEventListener("resize", repaddle); removeEventListener("scroll", repaddle, true); document.removeEventListener("pointerdown", outside, true); for (const n of painted) n.classList.remove("se-sel"); for (const n of heated) n.classList.remove("se-hot"); band.remove(); root.remove(); },
   };
 }
