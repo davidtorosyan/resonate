@@ -143,6 +143,7 @@ if [ "$TIER" = main ]; then
   run scorekey 300 node scorekey.cjs           # the Score's key: Sing's key applied to the whole score (transposexml.js), the shell both ways
   run compose 300 node compose.cjs             # the Score's edit mode: New, typed parts, a tapped note, a key, saved, Done / ✎, a phone
   run inkdraw 120 node inkdraw.cjs             # Draw (v227): notes drawn on the music — quarter, half, eighth, dotted, a chord, a Pencil
+  run magnify 120 node magnify.cjs             # Magnify (v228): pinch / ctrl+wheel / + past the layout; a press, a stretch, two-finger pan
   run importfixes 900 node importfixes.cjs        # the v81 review round, a scripted worker (~2 min)
 
   # ---- The song library (v90), the shell -----------------------------------------------------------------

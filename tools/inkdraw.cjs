@@ -71,6 +71,17 @@ const { ok, done } = require('./lib/check.cjs');
   if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT + '-placed.png' });
   r = await read(); s = await src();
   ok(r && r.part === 'rh' && r.heads === 2 && /\[/.test(s.rh), `a chord in the right hand (${JSON.stringify(r)} · ${s.rh.slice(0, 24)})`);
+  // magnified (v228): a note drawn lands where it's drawn
+  S = await staff(2, 1);
+  await page.mouse.move((S.x0 + S.x1) / 2, S.ys[2]);
+  await page.keyboard.down('Control'); await page.mouse.wheel(0, -110); await page.keyboard.up('Control'); await page.waitForTimeout(300);
+  S = await staff(2, 1);
+  const zsp = S.sp; x = S.x0 + (S.x1 - S.x0) * 0.5; y = S.ys[1];
+  ok(zsp > sp * 2, `magnified: the staff space ${zsp.toFixed(1)} px (was ${sp.toFixed(1)})`);
+  await stroke(loop(x, y, zsp, false)); await stroke(line(x + 0.65 * zsp, y, x + 0.65 * zsp, y - 3.4 * zsp)); await wait();
+  r = await read();
+  ok(r && r.part === 'rh' && r.d === 48 && r.notes[0] === 'D5', `magnified: a half drawn on D5 in the right hand (${JSON.stringify(r)})`);
+  await page.click('#zoombtn'); await page.waitForTimeout(150); await page.click('#zoomlbl'); await page.click('#zoombtn'); await page.waitForTimeout(800);
   // far from the staves: not kept
   const before = JSON.stringify(await src());
   const far = await page.evaluate(() => { const r = document.getElementById('stage').getBoundingClientRect(); return { x: r.left + r.width * 0.5, y: r.bottom - 12 }; });
