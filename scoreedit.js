@@ -25,11 +25,11 @@ import {
   parseLyrics, lyricsText, partEvents, partText, totalOf, setLength, padParts, dropBar, syllableIndex, timeOf,
   spell, stepTo, posOf, pitchOfStep, durLetter, START_OCTAVE, placeEvent, eventAt, onsetOf,
   insertAt, removeRange, resize, isFill, fillersOf,
-} from "./composer.js?v=227";
-import { openMic, ANALYSIS_LAG, INPUT_LAG } from "./pitch.js?v=227";
-import { playClick } from "./piano.js?v=227";
-import { transcribe } from "./hummelody.js?v=227";
-import { readInk } from "./inkread.js?v=227";
+} from "./composer.js?v=228";
+import { openMic, ANALYSIS_LAG, INPUT_LAG } from "./pitch.js?v=228";
+import { playClick } from "./piano.js?v=228";
+import { transcribe } from "./hummelody.js?v=228";
+import { readInk } from "./inkread.js?v=228";
 const PN = ["voice", "rh", "lh"];
 const CLIP = "resonate.compose.clip";
 const HOLD_MS = 500;

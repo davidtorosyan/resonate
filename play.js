@@ -14,30 +14,30 @@
 //
 // A PDF only (added, not converted yet: docs/LIBRARY.md) opens straight into its PDF (📄's view, no
 // Verovio): ‹ › and the pedals turn its pages, the keyboard stays under it, ⟳ reads Convert.
-import { spaceChanged } from "./nav.js?v=227";
-import { SAMPLES, loadSong, songChoices, songRev } from "./catalog.js?v=227";
-import { prepare, buildView, VIEW_LABELS, keeps } from "./playprep.js?v=227";
-import { decorate, degreeOf, fullName, labelOf } from "./playnames.js?v=227";
-import { loadPiano, pianoNow, holdPiano, primeHold, playPiano, keepAlive, pianoBus } from "./piano.js?v=227";
-import { parseMusicXml, pickMelody, DEFAULT_TEMPO } from "./musicxml.js?v=227";
-import { timeline, track, onsets, nextOnset, barAt } from "./playtime.js?v=227";
-import { listPdfIds, getPdf, persistent, dbGen } from "./library.js?v=227";
-import * as lib from "./library.js?v=227"; // (getSong; getPages where this library has it)
-import { readLayout, matchMeasures, sheetPages, focusRects, musicPages } from "./pdfmap.js?v=227";
-import { mountKeyboard } from "./keyboard.js?v=227";
-import { chordMoments, romanOf } from "./chords.js?v=227";
-import { barsText, sliceMeasures, spanInfo, placeOf, textLegend } from "./scoretext.js?v=227";
-import { remote, hasAssistant, shareFocus, shareFingering } from "./assist.js?v=227";
-import { fingerText } from "./fingertext.js?v=227";
-import { fingeringFor, stats as fingStats } from "./fingering.js?v=227";
-import { sungXml } from "./unfoldxml.js?v=227";
-import { transposeXml, scoreShift, keyFor, fold, sungIds } from "./transposexml.js?v=227";
-import { transposeKey, keyName, keyWords, guessMinor, noteName } from "./music.js?v=227";
-import { fitOptions, fitKey as fitKeyOf } from "./fit.js?v=227";
-import { activeProfile } from "./profiles.js?v=227";
-import { buildScore, readSource } from "./composer.js?v=227";
-import { mountEditor } from "./scoreedit.js?v=227";
-import { corrReport, setCorrHidden, setCorrSkip, undoCorr, corrItems, applyItems } from "./corrections.js?v=227";
+import { spaceChanged } from "./nav.js?v=228";
+import { SAMPLES, loadSong, songChoices, songRev } from "./catalog.js?v=228";
+import { prepare, buildView, VIEW_LABELS, keeps } from "./playprep.js?v=228";
+import { decorate, degreeOf, fullName, labelOf } from "./playnames.js?v=228";
+import { loadPiano, pianoNow, holdPiano, primeHold, playPiano, keepAlive, pianoBus } from "./piano.js?v=228";
+import { parseMusicXml, pickMelody, DEFAULT_TEMPO } from "./musicxml.js?v=228";
+import { timeline, track, onsets, nextOnset, barAt } from "./playtime.js?v=228";
+import { listPdfIds, getPdf, persistent, dbGen } from "./library.js?v=228";
+import * as lib from "./library.js?v=228"; // (getSong; getPages where this library has it)
+import { readLayout, matchMeasures, sheetPages, focusRects, musicPages } from "./pdfmap.js?v=228";
+import { mountKeyboard } from "./keyboard.js?v=228";
+import { chordMoments, romanOf } from "./chords.js?v=228";
+import { barsText, sliceMeasures, spanInfo, placeOf, textLegend } from "./scoretext.js?v=228";
+import { remote, hasAssistant, shareFocus, shareFingering } from "./assist.js?v=228";
+import { fingerText } from "./fingertext.js?v=228";
+import { fingeringFor, stats as fingStats } from "./fingering.js?v=228";
+import { sungXml } from "./unfoldxml.js?v=228";
+import { transposeXml, scoreShift, keyFor, fold, sungIds } from "./transposexml.js?v=228";
+import { transposeKey, keyName, keyWords, guessMinor, noteName } from "./music.js?v=228";
+import { fitOptions, fitKey as fitKeyOf } from "./fit.js?v=228";
+import { activeProfile } from "./profiles.js?v=228";
+import { buildScore, readSource } from "./composer.js?v=228";
+import { mountEditor } from "./scoreedit.js?v=228";
+import { corrReport, setCorrHidden, setCorrSkip, undoCorr, corrItems, applyItems } from "./corrections.js?v=228";
 
 const $ = (id) => document.getElementById(id);
 const stage = $("stage"), msgEl = $("msg"), pgEl = $("pg");
@@ -85,6 +85,7 @@ const SPREAD = 110;
 // bigger in landscape too, not one absolute size (v79's 8 px from portrait made landscape smaller
 // than its default, and − / + never came back to the default).
 const STEP = 1.15, STEPS = 8, MIN_SP = 5;
+const MG = { z: 1, x: 0, y: 0, off: false }, MG_MAX = 6, MG_STEP = 1.25; // (the magnification past the largest layout, v228: "Magnify")
 // The smallest name letter on screen (CSS px): − to 6 or 5 px a staff space makes heads ~6 px —
 // a pill grows to hold a letter this size where it touches no other pill (playnames growPills).
 const MIN_LETTER = 8;
@@ -1317,6 +1318,7 @@ function show() {
   PB.litKey = "";
   drawSel(autoTurn ? "auto" : "place");
   ED?.ed.decorate(stage, ED.drawn?.ids, ED.drawn?.uids, ED.drawn?.hot);
+  mgApply();
   pager();
   // the next page(s), ready for the turn
   const lg = S.lgen;
@@ -1864,8 +1866,8 @@ function nextStep(dir) {
   return null;
 }
 function sizeButtons() {
-  smallerBtn.disabled = !S.ready || pdf.on || nextStep(-1) == null;
-  biggerBtn.disabled = !S.ready || pdf.on || nextStep(1) == null;
+  smallerBtn.disabled = !S.ready || pdf.on || (nextStep(-1) == null && MG.z <= 1.001);
+  biggerBtn.disabled = !S.ready || pdf.on || (nextStep(1) == null && MG.z >= MG_MAX - 0.001);
   namesBtn.disabled = chordsBtn.disabled = rhythmBtn.disabled = pdf.on;
   marksBtn.disabled = !S.ready || pdf.on;
   keysBtn.disabled = (pdf.on && !S.pdfOnly) || !keysRoom();
@@ -1876,8 +1878,10 @@ function sizeButtons() {
 }
 function resize(dir) {
   if (!S.ready || pdf.on) return;
+  // (v228) past the largest size the page allows, + magnifies; − takes that back first
+  if (dir < 0 && MG.z > 1.001) { mgStep(1 / MG_STEP); return; }
   const n = nextStep(dir);
-  if (n == null) return;
+  if (n == null) { if (dir > 0) mgStep(MG_STEP); return; }
   S.step = n;
   const z = S.sizes[sizeKind(S.view)];
   z.step = n;
@@ -1900,8 +1904,8 @@ function zoomShow(on) {
 }
 function zoomPaint() {
   const auto = S.auto || S.sp;
-  zoomLbl.textContent = auto && S.sp ? `${Math.round((100 * S.sp) / auto)}%` : "100%";
-  zoomLbl.disabled = !S.ready || pdf.on || !S.step;
+  zoomLbl.textContent = auto && S.sp ? `${Math.round((100 * S.sp * MG.z) / auto)}%` : "100%";
+  zoomLbl.disabled = !S.ready || pdf.on || (!S.step && MG.z <= 1.001);
 }
 function zoomPlace() {
   if (!zoomOpen()) return;
@@ -1911,7 +1915,9 @@ function zoomPlace() {
 }
 zoomBtn.addEventListener("click", () => zoomShow(!zoomOpen()));
 zoomLbl.addEventListener("click", () => {
-  if (!S.ready || pdf.on || !S.step) return;
+  if (!S.ready || pdf.on) return;
+  if (MG.z > 1.001) { MG.z = 1; MG.x = MG.y = 0; mgApply(); }
+  if (!S.step) return;
   const z = S.sizes[sizeKind(S.view)];
   S.step = z.step = 0;
   keep(z.key, null);
@@ -1921,6 +1927,108 @@ zoomLbl.addEventListener("click", () => {
 document.addEventListener("pointerdown", (e) => { if (zoomOpen() && !e.target.closest?.("#zoombtn, .size")) zoomShow(false); }, true);
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && zoomOpen()) { e.preventDefault(); e.stopPropagation(); zoomShow(false); zoomBtn.focus(); } }, true);
 addEventListener("resize", () => zoomPlace());
+
+// --- Magnify (v228; the owner: "I need to be able to zoom in way more") -------------------------
+// Past the largest layout (≥ 40 staff spaces across, a system a page), the pages themselves are
+// magnified, up to MG_MAX: two fingers pinch and pan (a pinch's fingers strike nothing — their
+// presses are cancelled once they move apart, together or along), a trackpad's pinch (ctrl + wheel)
+// zooms at the pointer and a wheel then pans, the size bubble's + goes on magnifying. A transform on
+// each .page (one origin: the stage's), so the editor, the Pencil and presses — all in screen px
+// (getScreenCTM, client rects) — work as they are. What lays things out inside a page measures it
+// unmagnified (mgFree), and colAt divides by the magnification.
+function mgPages() { return [...stage.querySelectorAll(":scope > .page")]; }
+function mgClamp() {
+  if (MG.z <= 1.001) { MG.z = 1; MG.x = MG.y = 0; return; }
+  const W = stage.clientWidth, H = stage.clientHeight;
+  MG.x = Math.min(0, Math.max(W - MG.z * W, MG.x));
+  MG.y = Math.min(0, Math.max(H - MG.z * H, MG.y));
+}
+function mgApply() {
+  mgClamp();
+  const on = MG.z > 1.001;
+  for (const pg of mgPages()) {
+    pg.style.transformOrigin = on ? `${-pg.offsetLeft}px ${-pg.offsetTop}px` : "";
+    pg.style.transform = on ? `translate(${MG.x}px, ${MG.y}px) scale(${MG.z})` : "";
+  }
+  stage.toggleAttribute("data-mag", on);
+  sizeButtons();
+  // (the editor's paddle and word field follow a scroll: the music moved)
+  stage.dispatchEvent(new Event("scroll"));
+}
+// to z, keeping the point (cx, cy) — client px — where it is (none: the stage's middle)
+function mgAt(z, cx, cy) {
+  const sr = stage.getBoundingClientRect();
+  const lx = (cx ?? sr.left + sr.width / 2) - sr.left - stage.clientLeft, ly = (cy ?? sr.top + sr.height / 2) - sr.top - stage.clientTop;
+  const px = (lx - MG.x) / MG.z, py = (ly - MG.y) / MG.z;
+  MG.z = Math.max(1, Math.min(MG_MAX, z));
+  MG.x = lx - MG.z * px; MG.y = ly - MG.z * py;
+  mgApply();
+}
+function mgStep(k) { mgAt(MG.z * k); }
+// f run with the pages unmagnified (it measures them to lay things out in their own units)
+function mgFree(f) {
+  return function (...a) {
+    if (MG.z <= 1.001 || MG.off) return f.apply(this, a);
+    MG.off = true;
+    const ps = mgPages(), was = ps.map((p) => p.style.transform);
+    for (const p of ps) p.style.transform = "none";
+    try { return f.apply(this, a); } finally { ps.forEach((p, i) => { p.style.transform = was[i]; }); MG.off = false; }
+  };
+}
+pageGeo = mgFree(pageGeo); drawSel = mgFree(drawSel); drawChords = mgFree(drawChords); drawRhythm = mgFree(drawRhythm);
+drawShade = mgFree(drawShade); drawCorr = mgFree(drawCorr); placeMarks = mgFree(placeMarks); inkOf = mgFree(inkOf); scoreCrop = mgFree(scoreCrop);
+{
+  const T = new Map(); // touches on the music: pointerId → { x, y }
+  let P = null;        // the pinch: { ids, d0, px, py (the page point under its middle), z0, on }
+  const two = () => { const [a, b] = P.ids.map((id) => T.get(id)); return a && b ? { d: Math.hypot(a.x - b.x, a.y - b.y), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } : null; };
+  addEventListener("pointerdown", (e) => {
+    if (e.pointerType !== "touch" || !e.isTrusted || pdf.on || !S.ready || !stage.contains(e.target)) return;
+    T.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (T.size === 2 && !P) {
+      P = { ids: [...T.keys()], on: false, z0: MG.z };
+      const g = two(), sr = stage.getBoundingClientRect();
+      P.d0 = Math.max(g.d, 1); P.c0 = { x: g.x, y: g.y };
+      P.px = (g.x - sr.left - stage.clientLeft - MG.x) / MG.z; P.py = (g.y - sr.top - stage.clientTop - MG.y) / MG.z;
+    }
+  }, true);
+  addEventListener("pointermove", (e) => {
+    if (!T.has(e.pointerId)) return;
+    T.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (!P || !P.ids.includes(e.pointerId)) return;
+    const g = two();
+    if (!g) return;
+    if (!P.on && (Math.abs(g.d - P.d0) > 14 || Math.hypot(g.x - P.c0.x, g.y - P.c0.y) > 14)) {
+      P.on = true;
+      // the fingers' presses: let go as a cancelled touch is (their sound cut, a drag dropped)
+      for (const id of P.ids) stage.dispatchEvent(new PointerEvent("pointercancel", { pointerId: id, pointerType: "touch", bubbles: true }));
+    }
+    if (!P.on) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    const sr = stage.getBoundingClientRect();
+    MG.z = Math.max(1, Math.min(MG_MAX, (P.z0 * g.d) / P.d0));
+    MG.x = g.x - sr.left - stage.clientLeft - MG.z * P.px;
+    MG.y = g.y - sr.top - stage.clientTop - MG.z * P.py;
+    mgApply();
+  }, true);
+  const up = (e) => {
+    if (!e.isTrusted || !T.has(e.pointerId)) return;
+    T.delete(e.pointerId);
+    if (P && P.ids.includes(e.pointerId)) {
+      if (P.on) { e.preventDefault(); e.stopImmediatePropagation(); P.done = true; }
+      P.ids = P.ids.filter((id) => id !== e.pointerId);
+      if (!P.ids.length) { if (P.done && MG.z < 1.08) { MG.z = 1; mgApply(); } P = null; }
+    }
+  };
+  addEventListener("pointerup", up, true);
+  addEventListener("pointercancel", up, true);
+  // a trackpad's pinch (ctrl + wheel) zooms at the pointer; magnified, a wheel pans
+  stage.addEventListener("wheel", (e) => {
+    if (pdf.on || !S.ready) return;
+    if (e.ctrlKey) { e.preventDefault(); mgAt(MG.z * Math.exp(-e.deltaY * 0.01), e.clientX, e.clientY); return; }
+    if (MG.z > 1.001) { e.preventDefault(); MG.x -= e.deltaX; MG.y -= e.deltaY; mgApply(); }
+  }, { passive: false });
+  addEventListener("resize", () => { if (MG.z > 1.001) mgApply(); });
+}
 
 // ---------------------------------------------------------------------------
 // The bar's panels (v200; the owner: as few buttons as possible, icons only, one concept each):
@@ -3474,7 +3582,7 @@ function colAt(x, y) {
     if (!best || dx < best.dx) best = { pg, r, dx };
   }
   if (!best) return null;
-  const px = x - best.r.left, py = y - best.r.top;
+  const px = (x - best.r.left) / MG.z, py = (y - best.r.top) / MG.z; // (magnified: the page's own units)
   let sys = null, sd = Infinity;
   for (const s of pageGeo(best.pg)) {
     if (!s.cols.length) continue;
@@ -5079,7 +5187,7 @@ async function pdfCheck(id, source) {
 }
 // A song's PDF from the cloud (sync.js fetchPdf: signed in, synced) → true when it's here now.
 async function cloudPdf(id) {
-  try { return await (await import("./sync.js?v=227")).fetchPdf(id); } catch (err) { console.warn("pdf from the cloud", err); return false; }
+  try { return await (await import("./sync.js?v=228")).fetchPdf(id); } catch (err) { console.warn("pdf from the cloud", err); return false; }
 }
 
 // (back from the PDF: the sheet is laid out again at once if the stage changed meanwhile — a rotation)
@@ -5696,7 +5804,7 @@ async function songMap(doc) {
     const kept = S.st.pdfMusic;
     if (kept && kept.n === n && Array.isArray(kept.music) && kept.music.length >= last) music = kept.music;
     else {
-      const { findStaves } = await import("./omr/pdfprep.js?v=227");
+      const { findStaves } = await import("./omr/pdfprep.js?v=228");
       const t0 = performance.now();
       music = await musicPages(doc, findStaves, { need: last });
       S.t.pdfMusic = ms(t0);
@@ -6825,7 +6933,7 @@ window.resonateDebug = () => {
       views: S.P ? Object.keys(S.P.views) : [], parts: S.P?.parts ?? [],
       keep: plan ? { ...plan, ids: S.v?.ids ?? [] } : null,
       pages: S.pages, page: S.page, shown: shownPages(), spread: S.spread, sp: S.sp, scale: S.scale, step: S.step, size: S.step ? S.sp : null,
-      sizeAuto: !S.step, auto: S.auto, sizes: JSON.parse(JSON.stringify(S.sizes)), cap: S.cap, base: S.base, mode: S.mode, device: device(), fitLog: S.fitLog.map((x) => ({ ...x })),
+      mag: { z: MG.z, x: MG.x, y: MG.y }, sizeAuto: !S.step, auto: S.auto, sizes: JSON.parse(JSON.stringify(S.sizes)), cap: S.cap, base: S.base, mode: S.mode, device: device(), fitLog: S.fitLog.map((x) => ({ ...x })),
       hold: S.hold ? { at: [S.hold.W, S.hold.H], from: [S.hold.from.W, S.hold.from.H], scale: S.hold.L.scale, fromScale: S.hold.from.vrv.scale } : null, vrv: S.vrv && { ...S.vrv },
       W: S.W, H: S.H, names: S.names, at: S.at, from: S.from, stepBar, firstShown: firstMeasureShown(),
       counts: { rendered, pitched: S.v?.pitched ?? 0, pages: S.counted.size }, countAll,
