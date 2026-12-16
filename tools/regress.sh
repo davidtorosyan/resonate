@@ -77,6 +77,7 @@ run tempomark 60 node tempomark.mjs             # pdfprep.js tempoMark: "= 104",
 run coachcases 60 node coachcases.mjs           # coach.js: every verdict's words; no digits, %, fail, score
 run composecases 60 node composecases.mjs       # composer.js: the notes' text → bars, ties, words, MusicXML, its text kept
 run hummelodycases 30 node hummelodycases.mjs   # hummelody.js: a hum or whistle → notes on the beat (the Score's ● Record)
+run inkcases 20 node inkcases.mjs   # inkread.js: a note drawn with the Pencil → its head, length, dot (the editor's Draw)
 run practicecases 120 node practicecases.mjs    # practice.js: phrases, verdicts, the ladder, a 500-step fuzz
 run guidedverdicts 300 node guidedverdicts.mjs  # synthetic rounds through features → grades → verdicts → words
 run earcases 900 node earcases.mjs              # Ear (E8): synthetic singers → ear.js judgeFree / judgeBeats / holds; the store, Pick words (~5 min; PLAY_SCORES: the owner's songs' lines)
@@ -141,6 +142,7 @@ if [ "$TIER" = main ]; then
   run repeatlyrics 200 node repeatlyrics.cjs     # repeats and their words: the PDF text's road map and verses, named D.S. / Coda, the sung view
   run scorekey 300 node scorekey.cjs           # the Score's key: Sing's key applied to the whole score (transposexml.js), the shell both ways
   run compose 300 node compose.cjs             # the Score's edit mode: New, typed parts, a tapped note, a key, saved, Done / ✎, a phone
+  run inkdraw 120 node inkdraw.cjs             # Draw (v227): notes drawn on the music — quarter, half, eighth, dotted, a chord, a Pencil
   run importfixes 900 node importfixes.cjs        # the v81 review round, a scripted worker (~2 min)
 
   # ---- The song library (v90), the shell -----------------------------------------------------------------
