@@ -46,7 +46,7 @@
 // must not read as "every song deleted". Every change announces itself with a "resonate:data"
 // event so the sync, when it runs, can follow.
 
-import { dbName } from "./space.js?v=228";
+import { dbName } from "./space.js?v=229";
 
 const STORE = "songs";
 const INDEX_KEY = "resonate.songs.index"; // [{ id, title, added, rev?, k, eng?, fail? }]
@@ -156,6 +156,7 @@ function entry(song) {
     ...(k === "conv" ? { eng: song.engine?.n || 0, ...(song.engine?.m ? { engm: song.engine.m } : {}), ...(song.raw?.xml ? { raw: 1 } : {}) } : {}),
     ...(k === "pdf" && song.conv ? { fail: 1 } : {}),
     ...(k === "xml" && song.source === "compose" ? { c: 1 } : {}), // (written here: Edit on its ⋯)
+    ...(typeof song.folder === "string" && song.folder ? { fo: song.folder } : {}), // (v229: the folder it's filed in — synced with its row)
     ...(song.shared ? { sh: 1, exp: song.shared.exp || 0, ...(song.shared.mine ? { shm: 1 } : {}) } : {}), // (v198: shared with this device by a link)
   };
 }
@@ -229,7 +230,7 @@ export async function addSong(title, xml, opts = {}) {
   const song = {
     id: newId(), title, xml, added: Date.now(), ...(opts.source ? { source: opts.source } : {}),
     ...(Array.isArray(opts.pages) ? { pages: opts.pages } : {}), ...(opts.engine ? { engine: opts.engine } : {}),
-    ...(opts.raw ? { raw: opts.raw } : {}),
+    ...(opts.raw ? { raw: opts.raw } : {}), ...(opts.folder ? { folder: String(opts.folder).slice(0, 80) } : {}),
   };
   await putSong(song, { quiet: true });
   if (opts.pdf) await putPdf(song.id, opts.pdf, opts.pdfName, { quiet: true });
@@ -263,6 +264,18 @@ export async function putSong(song, { quiet = false } = {}) {
   const list = readIndex();
   if (list) writeIndex([...list.filter((x) => x.id !== song.id), entry(song)]);
   if (!quiet) changed("song", song.id);
+}
+
+// File songs in a folder (v229; "" or null: in none). The folder rides on the song's sync row.
+export async function setFolder(ids, folder) {
+  const name = typeof folder === "string" ? folder.trim().slice(0, 80) : "";
+  for (const id of ids) {
+    const song = await getSong(id);
+    if (!song || (song.folder || "") === name) continue;
+    const { folder: _f, ...rest } = song;
+    await putSong(name ? { ...rest, folder: name } : rest, { quiet: true });
+  }
+  changed("song", ids[0]);
 }
 
 // New MusicXML for a song under the same id (its PDF processed again — or converted the first

@@ -7,16 +7,20 @@
 // them all. The conversions run one after another in the tray (tray.js: its queue), each row says
 // what its song is and where it is: "PDF only · 2d", "PDF · 2d" (converted), "queued", "converting
 // 3/7" — and, only when a newer engine would read it again, a quiet "v9 → v10" beside that.
-import { listSongs, addSong, addPdfSong, listPdfIds } from "../library.js?v=228";
-import { SAMPLES, songInfo } from "../catalog.js?v=228";
-import { readScoreFile, parseMusicXml } from "../musicxml.js?v=228";
-import { spaceChanged } from "../nav.js?v=228";
-import { forgetSong } from "../forget.js?v=228";
-import { titleFromFileName } from "../omr/importer.js?v=228";
-import { staleness, engineLabel, ENGINE_LABEL } from "../omr/engine.js?v=228";
-import { ic, fic, esc, openOverlay, closeOverlay, overlayOpen } from "./chrome.js?v=228";
-import { offers, takeOffer, listLinks, createLink, removeLink, copyShared } from "../shared.js?v=228";
-import { savedUser } from "../auth.js?v=228";
+import { listSongs, addSong, addPdfSong, listPdfIds } from "../library.js?v=229";
+import { SAMPLES, songInfo } from "../catalog.js?v=229";
+import { readScoreFile, parseMusicXml } from "../musicxml.js?v=229";
+import { spaceChanged } from "../nav.js?v=229";
+import { forgetSong } from "../forget.js?v=229";
+import { titleFromFileName } from "../omr/importer.js?v=229";
+import { staleness, engineLabel, ENGINE_LABEL } from "../omr/engine.js?v=229";
+import { ic, fic, esc, openOverlay, closeOverlay, overlayOpen } from "./chrome.js?v=229";
+import { offers, takeOffer, listLinks, createLink, removeLink, copyShared } from "../shared.js?v=229";
+import { savedUser } from "../auth.js?v=229";
+import { folderList, addFolder, renameFolder, removeFolder, moveFolder, fileSongs, cleanName } from "./folders.js?v=229";
+// (the sync's record of what reached the cloud — read once the sheet draws; the sync is running by then)
+let syncMod = null;
+const syncState = async (songs) => { try { syncMod ||= import("../sync.js?v=229"); return (await syncMod).songSyncState(songs); } catch { return null; } };
 
 const SONG_KEY = "resonate.sing.song";
 const $ = (id) => document.getElementById(id);
@@ -68,6 +72,9 @@ const MORE = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="
 const PEN = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>';
 const AGAIN = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><path d="M19.5 4v4.5H15"/></svg>';
 const BIN = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13M10 11v5.5M14 11v5.5"/></svg>';
+const FOLDER = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 7.5A2 2 0 0 1 5.5 5.5h4l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></svg>';
+const PLUS = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
+const NOCLOUD = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18h10.5a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.6 9.2 4.5 4.5 0 0 0 7 18z"/><path d="M4 4l16 16"/></svg>';
 const LINK = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>';
 const RC = 2 * Math.PI * 18;
 const ring = (f) => `<svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="18" fill="none" stroke="rgba(255,255,255,.08)" stroke-width="2.5"/><circle class="arc" cx="20" cy="20" r="18" fill="none" stroke="#ffe6a0" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="${(RC * Math.max(0.02, f || 0)).toFixed(1)} ${RC.toFixed(1)}" transform="rotate(-90 20 20)"/></svg>`;
@@ -98,6 +105,7 @@ export function mountSongs({ tray, view = () => null, onDeleted = () => {} }) {
   let syncProg = window.resonateSyncProg || { active: false, done: 0, of: 0 };
   let rendering = 0;
   let known = new Map(); // id → index entry (the list as drawn: the menu's choices)
+  let writtenAll = []; // (the written songs as drawn: the folders' contents)
   let pdfIds = new Set();
   // A render asked for while a row's ⋯ menu is open (the tray at a song's start or end, the sync, a
   // library write) waits until it closes: the menu stays where it is — an armed Delete too — and its
@@ -127,6 +135,7 @@ export function mountSongs({ tray, view = () => null, onDeleted = () => {} }) {
     const written = byRecent(mine.filter((s) => !s.sh && s.c), seen);
     mine = byRecent(mine.filter((s) => !s.sh && !s.c), seen);
     try { pdfs = new Set(await listPdfIds()); } catch {}
+    const ss = (await syncState([...mine, ...written])) || {};
     if (gen !== rendering) return;
     if (!rowMenu.hidden) { stale = true; return; }
     stale = false;
@@ -136,15 +145,26 @@ export function mountSongs({ tray, view = () => null, onDeleted = () => {} }) {
     const cur = openSongId();
     const q = tray.queueInfo();
     // (old: the engine's badge after the fact — "v9 → v10")
+    // (v229: a song not in the cloud says so — the owner: songs written on the iPad never reached the iPhone)
+    const NOSYNC = { full: ["This device only · cloud full", "The cloud has no room for it: it stays on this device. Delete a song to make room."], large: ["This device only · too large", "Over the cloud's 10 MB a file: it stays on this device."], waiting: ["Not synced yet", "It goes up with the next sync."] };
     const row = (id, title, { src = "xml", fact = "", menu = true, old = null, conv = false, f = 0 } = {}) => `<div class="songrow" data-id="${esc(id)}"><button class="song" type="button" data-id="${esc(id)}" ${id === cur ? "data-current" : ""} ${old ? "data-old" : ""}>
       <span class="tile" data-src="${conv ? "reading" : src}">${conv ? ring(f) : ""}${ic(src === "pdf" ? "doc" : "score")}</span>
-      <span class="mid"><span class="t">${esc(title)}</span>${fact ? `<span class="sl"><span class="s mono">${esc(fact)}</span>${off[id] ? `<span class="shr" title="A newer conversion of this PDF is shared — on the ⋯">${off[id].kind === "fixes" ? "fixes" : "newer"}</span>` : ""}${old ? `<span class="eng mono" title="Read by an older engine — Reconvert reads it with ${ENGINE_LABEL}">${esc(old)} → ${ENGINE_LABEL}</span>` : ""}</span>` : ""}</span></button>${menu ? `<button class="more" type="button" data-act="menu" aria-label="Song options" aria-haspopup="menu" aria-expanded="false">${MORE}</button>` : ""}</div>`;
+      <span class="mid"><span class="t">${esc(title)}</span>${fact ? `<span class="sl"><span class="s mono">${esc(fact)}</span>${ss[id] ? `<span class="nos" data-why="${ss[id]}" title="${esc(NOSYNC[ss[id]][1])}">${NOCLOUD}${esc(NOSYNC[ss[id]][0])}</span>` : ""}${off[id] ? `<span class="shr" title="A newer conversion of this PDF is shared — on the ⋯">${off[id].kind === "fixes" ? "fixes" : "newer"}</span>` : ""}${old ? `<span class="eng mono" title="Read by an older engine — Reconvert reads it with ${ENGINE_LABEL}">${esc(old)} → ${ENGINE_LABEL}</span>` : ""}</span>` : ""}</span></button>${menu ? `<button class="more" type="button" data-act="menu" aria-label="Song options" aria-haspopup="menu" aria-expanded="false">${MORE}</button>` : ""}</div>`;
     const reading = tray.readingRow();
     const rowOf = (s) => row(s.id, s.title, {
       src: s.k === "pdf" ? "pdf" : s.k === "conv" ? "conv" : "xml", fact: factOf(s, q),
       old: isOld(s) && q.running !== s.id ? engineLabel(s.eng, s.engm) : null, conv: q.running === s.id, f: q.fraction,
     });
-    const mineHtml = mine.map(rowOf).join(""), writtenHtml = written.map(rowOf).join("");
+    const mineHtml = mine.map(rowOf).join("");
+    // Written by you: each folder its own block (folds on its own), then the songs in none.
+    writtenAll = written;
+    const fl = folderList(written), shut = folded();
+    const fgroup = (name) => {
+      const in_ = written.filter((s) => s.fo === name), key = `f:${name}`, off = shut.has(key);
+      return `<div class="fgrp"${off ? " data-folded" : ""}><div class="fhead"><button class="fh" type="button" data-act="ffold" data-f="${esc(name)}" aria-expanded="${!off}">${CHEV}<span class="fi">${FOLDER}</span><span class="fn">${esc(name)}</span><span class="fc mono">${in_.length || ""}</span></button><button class="fplus" type="button" data-act="fnew" data-f="${esc(name)}" aria-label="New song in ${esc(name)}">${PLUS}</button></div><div class="frows"${off ? " hidden" : ""}>${in_.length ? in_.map(rowOf).join("") : `<div class="fempty">Empty — + writes a song here, or ⋯ › Move to folder</div>`}</div></div>`;
+    };
+    const loose = written.filter((s) => !s.fo || !fl.includes(s.fo));
+    const writtenHtml = fl.map(fgroup).join("") + (fl.length && loose.length ? `<div class="floose">Not in a folder</div>` : "") + loose.map(rowOf).join("");
     // The header: convert them all — or, while a queue runs, where it is and Stop.
     const waiting = new Set([...q.ids, q.running].filter(Boolean));
     const nConv = mine.filter((s) => s.k === "pdf" && !s.fail && !waiting.has(s.id) && pdfs.has(s.id)).length;
@@ -158,7 +178,7 @@ export function mountSongs({ tray, view = () => null, onDeleted = () => {} }) {
     const sp = syncLine();
     const samples = Object.entries(SAMPLES).map(([id, s], i) => ({ id, title: s.title, i }));
     body.innerHTML = sp +
-      (written.length ? section("written", "Written by you", written.length, writtenHtml) : "") +
+      (written.length || fl.length ? section("written", "Written by you", written.length, writtenHtml, `<button class="secbtn" type="button" data-act="folders">${FOLDER}Folders</button>`) : "") +
       (reading || mine.length ? section("mine", "My songs", mine.length, reading + mineHtml, acts) : "") +
       (shared.length ? section("shared", "Shared with you", shared.length, shared.map((s) => row(s.id, s.title, {
         src: s.k === "pdf" ? "pdf" : s.k === "conv" ? "conv" : "xml",
@@ -166,6 +186,7 @@ export function mountSongs({ tray, view = () => null, onDeleted = () => {} }) {
       })).join("")) : "") +
       section("samples", "Samples", samples.length, byRecent(samples, seen, (s) => -s.i).map((s) => row(s.id, s.title, { src: "sample", menu: false })).join(""));
     if (refocus) body.querySelector(`.songrow[data-id="${CSS.escape(refocus)}"] .more`)?.focus({ preventScroll: true });
+    drawFolders();
   }
   // The song being converted: its row's words and ring every second (not the whole list).
   function tick() {
@@ -198,6 +219,18 @@ export function mountSongs({ tray, view = () => null, onDeleted = () => {} }) {
       if (key === "mine") render(); // (its Convert all / Stop go with it)
       return;
     }
+    if (act === "ffold") {
+      const key = `f:${el.dataset.f}`, f = folded();
+      if (f.has(key)) f.delete(key); else f.add(key);
+      try { localStorage.setItem(FOLD_KEY, JSON.stringify([...f])); } catch {}
+      const off = f.has(key), g = el.closest(".fgrp");
+      g.toggleAttribute("data-folded", off);
+      g.querySelector(".frows").toggleAttribute("hidden", off);
+      el.setAttribute("aria-expanded", String(!off));
+      return;
+    }
+    if (act === "fnew") { newSong(el.dataset.f); return; }
+    if (act === "folders") { openFolders(); return; }
     if (act === "menu") {
       const id = el.closest(".songrow")?.dataset.id;
       if (rowMenu.dataset.id === id && !rowMenu.hidden) closeMenu();
@@ -229,7 +262,7 @@ export function mountSongs({ tray, view = () => null, onDeleted = () => {} }) {
     closeMenu();
     const q = tray.queueInfo();
     const waiting = q.running === id || q.ids.includes(id);
-    const item = (act, lead, text) => `<button class="prow" type="button" role="menuitem" data-act="${act}"><span class="lead ${lead}">${act === "delete" || act === "unshare" ? BIN : act === "convert" ? ic("score") : act === "edit" ? PEN : act === "share" || act === "copy" ? LINK : AGAIN}</span><span class="pl">${text}</span></button>`;
+    const item = (act, lead, text) => `<button class="prow" type="button" role="menuitem" data-act="${act}"><span class="lead ${lead}">${act === "delete" || act === "unshare" ? BIN : act === "convert" ? ic("score") : act === "edit" ? PEN : act === "move" ? FOLDER : act === "share" || act === "copy" ? LINK : AGAIN}</span><span class="pl">${text}</span></button>`;
     const items = [];
     if (s.sh) { // (a song shared with this device: make it mine, or let it go)
       items.push(item("copy", "l-xml", "Copy to my songs"), item("unshare", "l-del", "Remove"));
@@ -241,7 +274,7 @@ export function mountSongs({ tray, view = () => null, onDeleted = () => {} }) {
       if (s.k === "pdf") items.push(item("convert", "l-pdf", "Convert"));
       else if (s.k === "conv") items.push(item("reconvert", "l-xml", "Reconvert"));
     }
-    if (s.c) items.push(item("edit", "l-xml", "Edit"));
+    if (s.c) items.push(item("edit", "l-xml", "Edit"), item("move", "l-xml", s.fo ? `Move to folder<small>in ${esc(s.fo)}</small>` : "Move to folder"));
     if (savedUser()) items.push(item("share", "l-xml", "Share…"));
     items.push(item("delete", "l-del", "Delete"));
     showMenu(id, btn, items);
@@ -264,6 +297,20 @@ export function mountSongs({ tray, view = () => null, onDeleted = () => {} }) {
     if (!b || !id) return;
     const act = b.dataset.act;
     if (act === "share") { openShare(id); return; }
+    if (act === "move") { // (the menu turns into the folders to choose from)
+      const s = known.get(id), fl = folderList(writtenAll);
+      const opt = (name, label, lead) => `<button class="prow" type="button" role="menuitem" data-act="to" data-f="${esc(name)}"${(s?.fo || "") === name ? ' aria-current="true"' : ""}><span class="lead ${lead}">${name ? FOLDER : "–"}</span><span class="pl">${label}</span>${(s?.fo || "") === name ? '<span class="pv">✓</span>' : ""}</button>`;
+      rowMenu.innerHTML = fl.map((n) => opt(n, esc(n), "l-xml")).join("") + opt("", "No folder", "l-plain") + `<button class="prow" type="button" role="menuitem" data-act="tonew"><span class="lead l-plain">${PLUS}</span><span class="pl">New folder…</span></button>`;
+      rowMenu.querySelector(".prow")?.focus({ preventScroll: true });
+      return;
+    }
+    if (act === "to" || act === "tonew") {
+      let name = b.dataset.f || "";
+      if (act === "tonew") { name = cleanName(prompt("New folder", "") || ""); if (!name) return; }
+      closeMenu();
+      fileSongs([id], name, writtenAll).then(render);
+      return;
+    }
     if (act === "copy") {
       closeMenu();
       copyShared(id).then((nid) => { say("✓ Copied to my songs", "ok"); render(); openSong(nid); }).catch((err) => say(err.message || "Couldn't copy it.", "error"));
@@ -287,7 +334,7 @@ export function mountSongs({ tray, view = () => null, onDeleted = () => {} }) {
         return;
       }
       say("Getting its PDF…");
-      import("../sync.js?v=228").then((m) => m.fetchPdf(id)).catch(() => false).then((ok) => {
+      import("../sync.js?v=229").then((m) => m.fetchPdf(id)).catch(() => false).then((ok) => {
         if (!ok) return say("Its PDF isn't on this device — sign in with sync on to get it.", "error");
         say("");
         tray.convert([id], { force: true });
@@ -462,7 +509,7 @@ export function mountSongs({ tray, view = () => null, onDeleted = () => {} }) {
     render();
     sheet.hidden = false;
     songsBtn.setAttribute("aria-expanded", "true");
-    openOverlay("songs", () => { sheet.hidden = true; closeAdd(); closeMenu(); songsBtn.setAttribute("aria-expanded", "false"); });
+    openOverlay("songs", () => { sheet.hidden = true; closeAdd(); closeMenu(); closeFolders(); songsBtn.setAttribute("aria-expanded", "false"); });
   }
   songsBtn.addEventListener("click", () => (overlayOpen("songs") ? closeOverlay() : open()));
   addEventListener("resonate:data", () => { if (!sheet.hidden) render(); });
@@ -513,18 +560,102 @@ export function mountSongs({ tray, view = () => null, onDeleted = () => {} }) {
   $("add-pdf").addEventListener("click", () => { closeAdd(); pdfInput.click(); });
   $("add-xml").addEventListener("click", () => { closeAdd(); xmlInput.click(); });
   // New: a song written here — saved at once (empty), opened in the Score in edit mode (play.js)
-  $("add-new")?.addEventListener("click", async () => {
-    closeAdd();
+  $("add-new")?.addEventListener("click", () => { closeAdd(); newSong(""); });
+  async function newSong(folder) {
     if (spaceChanged()) return;
     try {
-      const { buildScore } = await import("../composer.js?v=228");
+      const { buildScore } = await import("../composer.js?v=229");
       const n = (await listSongs()).filter((x) => /^New song( \d+)?$/.test(x.title)).length;
       const title = n ? `New song ${n + 1}` : "New song";
-      const id = await addSong(title, buildScore({ title }).xml, { source: "compose" });
+      const id = await addSong(title, buildScore({ title }).xml, { source: "compose", folder });
       setOpenSong(id, { newSong: true });
       editSong(id);
     } catch (err) { console.warn("new song", err); say("Couldn't make a new song.", "error"); }
-  });
+  }
+
+  // --- Folders (v229): a sheet over Songs to manage them — make, rename, order, delete (its songs
+  // stay, in no folder) — and every written song with the folder it's in, to file many at once.
+  let fsheet = null;
+  function foldersEl() {
+    if (fsheet) return fsheet;
+    fsheet = document.createElement("div");
+    fsheet.className = "shareback";
+    fsheet.hidden = true;
+    fsheet.innerHTML = `<div class="sharesheet fsheet" role="dialog" aria-modal="true" aria-labelledby="fo-title">
+      <div class="sh-head"><div class="sh-t"><h3 id="fo-title">Folders</h3><small>For the songs you write</small></div>
+        <button type="button" class="sh-plus" data-fo="add" aria-label="New folder">+</button>
+        <button type="button" class="sh-x" data-fo="close" aria-label="Close">✕</button></div>
+      <div class="fo-body"></div></div>`;
+    sheet.append(fsheet);
+    fsheet.addEventListener("click", async (e) => {
+      e.stopPropagation();
+      const b = e.target.closest("[data-fo]");
+      if (!b) { if (e.target === fsheet) closeFolders(); return; }
+      const act = b.dataset.fo, name = b.dataset.f;
+      if (act === "close") return closeFolders();
+      if (act === "add") { const n = prompt("New folder", ""); if (cleanName(n)) { addFolder(n, writtenAll); drawFolders(); render(); } return; }
+      if (act === "up" || act === "down") { moveFolder(name, act === "up" ? -1 : 1, writtenAll); drawFolders(); render(); return; }
+      if (act === "rename") {
+        const n = prompt("Rename folder", name);
+        if (cleanName(n) && cleanName(n) !== name) {
+          const shut = folded(); // (folded stays folded under its new name)
+          if (shut.delete(`f:${name}`)) { shut.add(`f:${cleanName(n)}`); try { localStorage.setItem(FOLD_KEY, JSON.stringify([...shut])); } catch {} }
+          await renameFolder(name, n, writtenAll);
+          drawFolders();
+          render();
+        }
+        return;
+      }
+      if (act === "del") {
+        if (!b.hasAttribute("data-armed")) {
+          b.toggleAttribute("data-armed", true);
+          b.textContent = "Delete?";
+          setTimeout(() => { if (b.isConnected) { b.removeAttribute("data-armed"); b.textContent = "✕"; } }, 3000);
+          return;
+        }
+        await removeFolder(name, writtenAll);
+        drawFolders();
+        render();
+      }
+    });
+    fsheet.addEventListener("change", (e) => {
+      const sel = e.target.closest("select[data-song]");
+      if (!sel) return;
+      if (sel.value === "__new__") {
+        const n = cleanName(prompt("New folder", "") || "");
+        if (!n) { sel.value = known.get(sel.dataset.song)?.fo || ""; return; }
+        sel.value = "";
+        fileSongs([sel.dataset.song], n, writtenAll);
+        return;
+      }
+      fileSongs([sel.dataset.song], sel.value, writtenAll);
+    });
+    fsheet.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeFolders(); } });
+    return fsheet;
+  }
+  function drawFolders() {
+    if (!fsheet || fsheet.hidden) return;
+    const fl = folderList(writtenAll);
+    const count = (n) => writtenAll.filter((s) => s.fo === n).length;
+    const folders = fl.length
+      ? fl.map((n, i) => `<div class="fo-row"><span class="fi">${FOLDER}</span><button type="button" class="fo-name" data-fo="rename" data-f="${esc(n)}" title="Rename">${esc(n)}<small>${count(n) ? `${count(n)} song${count(n) === 1 ? "" : "s"}` : "empty"} · rename</small></button>
+          <button type="button" class="fo-b" data-fo="up" data-f="${esc(n)}" aria-label="Move up"${i ? "" : " disabled"}>↑</button><button type="button" class="fo-b" data-fo="down" data-f="${esc(n)}" aria-label="Move down"${i < fl.length - 1 ? "" : " disabled"}>↓</button>
+          <button type="button" class="sh-off" data-fo="del" data-f="${esc(n)}" aria-label="Delete folder — its songs stay">✕</button></div>`).join("")
+      : `<div class="sh-empty">No folders yet — tap + to make one</div>`;
+    const opts = (cur) => `<option value=""${cur ? "" : " selected"}>No folder</option>` + fl.map((n) => `<option value="${esc(n)}"${cur === n ? " selected" : ""}>${esc(n)}</option>`).join("") + `<option value="__new__">New folder…</option>`;
+    const songs = writtenAll.length
+      ? writtenAll.slice().sort((a, b) => a.title.localeCompare(b.title)).map((s) => `<label class="fo-song"><span class="t">${esc(s.title)}</span><select data-song="${esc(s.id)}" aria-label="Folder for ${esc(s.title)}">${opts(s.fo && fl.includes(s.fo) ? s.fo : "")}</select></label>`).join("")
+      : `<div class="sh-empty">No songs written yet</div>`;
+    fsheet.querySelector(".fo-body").innerHTML = `<div class="fo-lbl">Folders</div>${folders}<div class="fo-lbl">Songs</div><div class="fo-songs">${songs}</div><div class="sh-note">✕ deletes a folder — its songs stay, in no folder</div>`;
+  }
+  function openFolders() {
+    closeMenu();
+    const el = foldersEl();
+    el.hidden = false;
+    drawFolders();
+    el.querySelector(".sh-plus").focus({ preventScroll: true });
+  }
+  function closeFolders() { if (fsheet && !fsheet.hidden) { fsheet.hidden = true; body.querySelector('[data-act="folders"]')?.focus({ preventScroll: true }); } }
   $("add-link").addEventListener("click", () => {
     closeAdd();
     linkRow.hidden = false;
@@ -615,7 +746,8 @@ export function mountSongs({ tray, view = () => null, onDeleted = () => {} }) {
   }
 
   addEventListener("resonate:offers", () => { if (!sheet.hidden) render(); });
-  return { open, render, notice: say, close: () => overlayOpen("songs") && closeOverlay(), debug: () => ({ menu: rowMenu.hidden ? null : rowMenu.dataset.id || null, deleting }) };
+  addEventListener("resonate:syncdone", () => { if (!sheet.hidden) render(); });
+  return { open, render, notice: say, folders: openFolders, close: () => overlayOpen("songs") && closeOverlay(), debug: () => ({ menu: rowMenu.hidden ? null : rowMenu.dataset.id || null, deleting }) };
 }
 
 // The common wrong formats, said plainly (sing.js formatHint; a PDF goes to Add → PDF).
