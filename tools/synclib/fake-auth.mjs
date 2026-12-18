@@ -25,8 +25,10 @@ function write(r, op) {
   const C = W.cloud;
   const old = C.rows.get(key(r));
   if (old && Date.parse(r.modified_at) <= Date.parse(old.modified_at)) return null; // LWW
-  const live = [...C.rows.values()].filter((x) => !x.deleted && x.kind === 'song' && key(x) !== key(r)).length;
-  if (r.kind === 'song' && !r.deleted && (!old || old.deleted) && live >= W.limit) return 'limit';
+  // (20261218010000: songs written here — source "compose" — have their own room, W.written)
+  const wr = (x) => (x.data?.source ?? '') === 'compose';
+  const live = [...C.rows.values()].filter((x) => !x.deleted && x.kind === 'song' && key(x) !== key(r) && wr(x) === wr(r)).length;
+  if (r.kind === 'song' && !r.deleted && (!old || old.deleted) && live >= (wr(r) ? W.written ?? 100 : W.limit)) return 'limit';
   const row = { kind: r.kind, id: r.id, data: r.deleted ? null : r.data, deleted: !!r.deleted, modified_at: r.modified_at, updated_at: new Date(Date.UTC(2026, 10, 20) + ++C.t * 1000).toISOString() };
   C.rows.set(key(r), row);
   C.log.push(['write', key(r), r.deleted ? 'del' : JSON.stringify(r.data)]);

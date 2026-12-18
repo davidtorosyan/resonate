@@ -22,13 +22,15 @@
 // pages' "resonate:data" events (debounced), when the page becomes visible, and every 2 minutes
 // while it's open — one at a time across tabs (Web Locks).
 
-import { supabase, savedUser } from "./auth.js?v=228";
-import { activeSpace, SYNC_META } from "./space.js?v=228";
-import { listSongs, getSong, putSong, replaceSong, removeSong, getPdf, putPdf, listPdfIds, countVoices, countClips, listTakes, getTake, putTake, removeTake, persistent, dbGen, isMusicXml } from "./library.js?v=228";
-import { dropFromQueue } from "./omr/queue.js?v=228";
-import { deleteJobsFor } from "./omr/jobs.js?v=228";
+import { supabase, savedUser } from "./auth.js?v=229";
+import { activeSpace, SYNC_META } from "./space.js?v=229";
+import { listSongs, getSong, putSong, replaceSong, removeSong, getPdf, putPdf, listPdfIds, countVoices, countClips, listTakes, getTake, putTake, removeTake, persistent, dbGen, isMusicXml } from "./library.js?v=229";
+import { dropFromQueue } from "./omr/queue.js?v=229";
+import { deleteJobsFor } from "./omr/jobs.js?v=229";
 
 export const SONG_LIMIT = 20; // (the server's: 20261120010000_sync_limits_20.sql — applied before this ships)
+// Songs written here (source "compose") have their own room (v229, 20261218010000_written_songs_limit.sql).
+export const WRITTEN_LIMIT = 100;
 const FILE_LIMIT = 10 * 1024 * 1024;
 const TEXT_LIMIT = 64 * 1024 * 1024; // a downloaded file never unpacks to more than this
 export const OFF_KEY = "resonate.sync.off"; // this device doesn't sync (a device setting)
@@ -106,6 +108,11 @@ async function sha256(text) {
   return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+// A song's sync form (folder, v229: the folder it's filed in — only when set: a song in none has
+// the form v228 and before built, so nothing goes up again for it).
+const songForm = (title, added, source, sha, pdf, folder) => ({ title, added, source, sha, pdf, ...(typeof folder === "string" && folder ? { folder: folder.slice(0, 80) } : {}) });
+const isWritten = (meta, id, s) => (s ? !!s.c : meta.info[id]?.source === "compose");
+
 // The local things in their sync form ("kind:id" → { kind, id, data }), and which songs go.
 async function localItems(meta) {
   const items = new Map();
@@ -115,14 +122,18 @@ async function localItems(meta) {
   // A PDF only held for its PDF's size, now converted: its MusicXML goes up (the PDF if it can).
   for (const s of songs) if (meta.held[s.id] === "pdf-large" && s.k !== "pdf") delete meta.held[s.id];
   const cloud = (id) => { const m = meta.items[`song:${id}`]; return !!m && !m.del; };
-  let room = SONG_LIMIT - Object.entries(meta.items).filter(([k, m]) => k.startsWith("song:") && !m.del).length;
+  // Room in the cloud, apart for songs written here and the others (v229).
+  const byId = new Map(songs.map((s) => [s.id, s]));
+  const inCloud = Object.entries(meta.items).filter(([k, m]) => k.startsWith("song:") && !m.del).map(([k]) => k.slice(5));
+  const room = { w: WRITTEN_LIMIT, o: SONG_LIMIT };
+  for (const id of inCloud) room[isWritten(meta, id, byId.get(id)) ? "w" : "o"]--;
   // Room in the cloud again (a song deleted here or elsewhere): songs held for lack of it try again.
-  if (room > 0) for (const [sid, why] of Object.entries(meta.held)) if (why === "full") delete meta.held[sid];
+  for (const [sid, why] of Object.entries(meta.held)) if (why === "full" && room[isWritten(meta, sid, byId.get(sid)) ? "w" : "o"] > 0) delete meta.held[sid];
   const pdfs = new Set(await listPdfIds());
   const synced = new Set();
   for (const s of songs) {
     if (cloud(s.id)) synced.add(s.id);
-    else if (room > 0 && !meta.held[s.id]) { synced.add(s.id); room--; }
+    else { const r = s.c ? "w" : "o"; if (room[r] > 0 && !meta.held[s.id]) { synced.add(s.id); room[r]--; } }
   }
   for (const s of songs) {
     if (!synced.has(s.id)) continue;
@@ -140,7 +151,7 @@ async function localItems(meta) {
       info = meta.info[s.id] = { ...(info || {}), sha: isMusicXml(full.xml) ? await sha256(full.xml) : null, source: full.source || null, rev: s.rev ?? null };
     }
     // (v89's form exactly — the engine goes with the row, wireData)
-    put("song", s.id, { title: s.title, added: s.added, source: info.source, sha: pdfOnly ? null : info.sha, pdf: pdfs.has(s.id) });
+    put("song", s.id, songForm(s.title, s.added, info.source, pdfOnly ? null : info.sha, pdfs.has(s.id), s.fo));
   }
   // Settings, history and the last take: for songs in the cloud and the bundled samples.
   const ok = (id) => synced.has(id) || !isLibraryId(id);
@@ -160,7 +171,7 @@ async function localItems(meta) {
 // The sync form of what the cloud sent (what localItems would make of it once applied).
 function norm(kind, data) {
   if (!data) return null;
-  if (kind === "song") return { title: data.title, added: data.added, source: data.source ?? null, sha: data.sha ?? null, pdf: !!data.pdf }; // (no engine: engineOf)
+  if (kind === "song") return songForm(data.title, data.added, data.source ?? null, data.sha ?? null, !!data.pdf, data.folder); // (no engine: engineOf)
   if (kind === "take") return { takeId: data.takeId, at: data.at };
   if (kind === "profile") return { name: data.name ?? "", range: data.range ?? null };
   return data;
@@ -306,6 +317,7 @@ async function apply(sb, row, meta, changed, uid) {
       const engine = eng && { ...eng, at: m }; // (as stored: converted about when the row was written)
       const xmlPath = typeof data.xml?.path === "string" ? data.xml.path : null;
       const pdfPath = typeof data.pdf?.path === "string" ? data.pdf.path : null;
+      const folder = typeof data.folder === "string" && data.folder ? { folder: data.folder.slice(0, 80) } : {};
       // Its MusicXML from the cloud: the text; null when the file isn't there; false when it isn't MusicXML.
       const fetchXml = async () => {
         const blob = await sb.storage.from(BUCKET).download(xmlPath);
@@ -336,10 +348,10 @@ async function apply(sb, row, meta, changed, uid) {
           guard();
           await putPdf(id, buf, String(data.pdf.name ?? ""), { quiet: true });
           // (titleAuto: its title is still the file's — there's no renaming — so its first conversion names it)
-          await putSong({ id, title, xml: null, added: Number(data.added) || Date.now(), ...(data.source ? { source: String(data.source) } : {}), titleAuto: true }, { quiet: true });
+          await putSong({ id, title, xml: null, added: Number(data.added) || Date.now(), ...(data.source ? { source: String(data.source) } : {}), titleAuto: true, ...folder }, { quiet: true });
         } else {
           guard();
-          await putSong({ id, title, xml, added: Number(data.added) || Date.now(), ...(data.source ? { source: String(data.source) } : {}), ...(engine ? { engine } : {}) }, { quiet: true });
+          await putSong({ id, title, xml, added: Number(data.added) || Date.now(), ...(data.source ? { source: String(data.source) } : {}), ...(engine ? { engine } : {}), ...folder }, { quiet: true });
         }
       } else {
         // Here already: new content under the same id (its PDF processed again on another device,
@@ -362,6 +374,8 @@ async function apply(sb, row, meta, changed, uid) {
           if (ours !== theirs) keptSha = ours; // (the cloud's file wasn't there, or isn't MusicXML: ours stays, known as ours)
           if (ours && !theirs) pushOurs = true; // (a PDF only in the cloud: our conversion goes up)
         }
+        // (the folder it's filed in, as the cloud says — none: out of a folder)
+        if ((have.folder || "") !== (folder.folder || "")) { const cur = await getSong(id); if (cur) { const { folder: _f, ...rest } = cur; await putSong({ ...rest, ...folder }, { quiet: true }); } }
       }
       // Its original PDF (PDF → Song), when the cloud has it and this device doesn't — on a
       // best-effort basis: a PDF that can't be had (no room here…) never holds up the pull.
@@ -381,7 +395,7 @@ async function apply(sb, row, meta, changed, uid) {
       const stored = await getSong(id);
       const sha = !isMusicXml(stored?.xml) ? null : keptSha !== undefined ? keptSha : theirs;
       meta.info[id] = { sha, source: data.source ?? null, pdf: !!data.pdf, rev: stored?.rev ?? null };
-      if (!pushOurs) h = fingerprint({ title: stored?.title ?? title, added: stored?.added ?? data.added, source: meta.info[id].source, sha, pdf: !!(await getPdf(id)) });
+      if (!pushOurs) h = fingerprint(songForm(stored?.title ?? title, stored?.added ?? data.added, meta.info[id].source, sha, !!(await getPdf(id)), stored?.folder));
     }
     for (const [sid, why] of Object.entries(meta.held)) if (why === "full") delete meta.held[sid];
     changed.songs = true;
@@ -548,7 +562,7 @@ async function fillPdfs(sb, meta, uid, changed) {
       await putPdf(id, buf, "", { quiet: true });
       delete tries[id];
       const it = meta.items[`song:${id}`];
-      if (it) it.h = fingerprint({ title: song.title, added: song.added, source: info.source, sha: info.sha, pdf: true });
+      if (it) it.h = fingerprint(songForm(song.title, song.added, info.source, info.sha, true, song.folder));
       changed.songs = true;
     } catch (err) {
       if (!current(uid)) throw err;
@@ -759,6 +773,29 @@ export async function fetchPdf(id) {
   return true;
 }
 
+// Which of this device's songs aren't in the cloud, and why (v229, the Songs sheet): null when
+// this device doesn't sync (signed out, sync off — nothing is expected to be there); else
+// { id: "full" (no room: the 20 songs, or 100 written here), "large" (a file over 10 MB),
+// "waiting" (not up yet) }. Read from the sync's own record of what it pushed; no network.
+export function songSyncState(songs) {
+  const user = savedUser();
+  if (!user || syncOff() || activeSpace() !== user.id) return null;
+  const meta = loadMeta(user.id);
+  const byId = new Map(songs.map((s) => [s.id, s]));
+  const room = { w: WRITTEN_LIMIT, o: SONG_LIMIT };
+  for (const [k, m] of Object.entries(meta.items)) if (k.startsWith("song:") && !m.del) room[isWritten(meta, k.slice(5), byId.get(k.slice(5))) ? "w" : "o"]--;
+  const out = {};
+  for (const s of songs) {
+    if (s.sh) continue;
+    const m = meta.items[`song:${s.id}`], why = meta.held[s.id];
+    if (m && !m.del && m.up) continue;
+    if (why) out[s.id] = why === "full" ? "full" : "large";
+    else if (!m || m.del) out[s.id] = room[s.c ? "w" : "o"] > 0 ? "waiting" : "full";
+    else out[s.id] = "waiting";
+  }
+  return out;
+}
+
 // --- Running ------------------------------------------------------------------------------
 export const syncOff = () => { try { return localStorage.getItem(OFF_KEY) === "1"; } catch { return false; } };
 let approved = null; // per page load
@@ -816,6 +853,7 @@ async function pass() {
   saveMeta(meta);
   if (prog.active) progress({ active: false });
   await push(sb, uid, meta, local.items, changed);
+  try { window.dispatchEvent(new CustomEvent("resonate:syncdone")); } catch {} // (the Songs sheet's "on this device only")
   if (Object.keys(changed).length) {
     try { window.dispatchEvent(new CustomEvent("resonate:remote", { detail: changed })); } catch {}
   }

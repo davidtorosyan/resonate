@@ -26,6 +26,7 @@ const DEFAULT_DB = "resonate";
 // accidentals, sync on/off — stay with the device).
 export const DATA_KEYS = [
   "resonate.songs.index",     // My songs' list (library.js)
+  "resonate.songs.folders",   // the written songs' folders, in order (shell/folders.js; a song's own folder syncs with it)
   "resonate.sing.song",       // the song open last
   "resonate.sing.verse",
   "resonate.sing.keys",       // per song: key
@@ -202,7 +203,7 @@ export async function leave(uid) {
   if (db) {
     await deleteDbs(db);
     // An unfinished PDF → Song import of this account (its PDF, the engine's book) goes with it.
-    try { await (await import("./omr/jobs.js?v=228")).deleteJobsOf(db); } catch {}
+    try { await (await import("./omr/jobs.js?v=229")).deleteJobsOf(db); } catch {}
   }
   return true;
 }

@@ -5,7 +5,7 @@ const D = () => W.dev;
 // (as library.js: text that isn't MusicXML — a v89 device's "null" — is a PDF only)
 export const isMusicXml = (text) => typeof text === 'string' && /<score-(partwise|timewise)[\s>]/.test(text.slice(0, 65536));
 const kindOf = (s) => (!isMusicXml(s.xml) ? 'pdf' : s.source === 'pdf' ? 'conv' : 'xml');
-const entry = (s) => ({ id: s.id, title: s.title, added: s.added, ...(s.rev ? { rev: s.rev } : {}), k: kindOf(s), ...(kindOf(s) === 'conv' ? { eng: s.engine?.n || 0 } : {}) });
+const entry = (s) => ({ id: s.id, title: s.title, added: s.added, ...(s.rev ? { rev: s.rev } : {}), k: kindOf(s), ...(kindOf(s) === 'conv' ? { eng: s.engine?.n || 0 } : {}), ...(kindOf(s) === 'xml' && s.source === 'compose' ? { c: 1 } : {}), ...(s.folder ? { fo: s.folder } : {}) });
 export const listSongs = async () => [...D().songs.values()].map(entry).sort((a, b) => b.added - a.added);
 export const getSong = async (id) => (D().songs.has(id) ? structuredClone(D().songs.get(id)) : null);
 export const putSong = async (s) => { D().songs.set(s.id, structuredClone(s)); };

@@ -274,5 +274,31 @@ check(since(L).length === 0, `14: a new fingering alone sends nothing (${JSON.st
 
 // 10. Limit 20.
 check(S.SONG_LIMIT === 20, '10: SONG_LIMIT 20');
+
+// 15. v229: songs written here have their own room (100), past the 20; a folder goes across; what
+// didn't go up is said (songSyncState).
+{
+  W.limit = S.SONG_LIMIT; W.written = S.WRITTEN_LIMIT;
+  for (const r of [...W.cloud.rows.values()]) if (r.kind === 'song' && !r.deleted) r.deleted = true; // (an empty cloud: the earlier cases' songs gone)
+  const M = device('M'); M.ls.clear(); M.songs.clear(); M.pdfs.clear();
+  const mk = (i, src, extra = {}) => ({ id: `s000ab${src === 'compose' ? 'w' : 'f'}${String(i).padStart(3, '0')}`, title: `${src} ${i}`, xml: XML(`${src} ${i}`), added: 10000 + i, source: src, ...extra });
+  for (let i = 1; i <= 21; i++) { const s = mk(i, 'file'); M.songs.set(s.id, s); }
+  for (let i = 1; i <= 101; i++) { const s = mk(i, 'compose', i === 101 ? { folder: 'Cycle' } : {}); M.songs.set(s.id, s); }
+  await pass(); await pass();
+  const live = (src) => [...W.cloud.rows.values()].filter((r) => r.kind === 'song' && !r.deleted && (r.data.source === 'compose') === (src === 'compose')).length;
+  check(live('file') === 20 && live('compose') === 100, `15: 20 imported + 100 written in the cloud (${live('file')}, ${live('compose')})`);
+  device('M'); const st = S.songSyncState(await lib.listSongs());
+  const why = Object.entries(st).map(([id, w]) => `${id}:${w}`).sort();
+  check(why.length === 2 && Object.values(st).every((w) => w === 'full'), `15: the two left out say "full" (${why})`);
+  check(row('song', 's000abw101')?.data.folder === 'Cycle' && !('folder' in row('song', 's000abw100').data), `15: the folder rides on the row (${JSON.stringify(row('song', 's000abw101')?.data.folder)})`);
+  const N = device('N'); N.ls.clear(); N.songs.clear(); await pass();
+  check(N.songs.get('s000abw101')?.folder === 'Cycle', `15: another device files it the same (${N.songs.get('s000abw101')?.folder})`);
+  N.songs.get('s000abw100').folder = 'Cycle'; await pass();
+  device('M'); let Lm = W.cloud.log.length; await pass();
+  check(M.songs.get('s000abw100')?.folder === 'Cycle', `15: moved on N, filed on M (${M.songs.get('s000abw100')?.folder})`);
+  Lm = W.cloud.log.length; await pass();
+  check(since(Lm).length === 0, `15: then nothing echoes (${JSON.stringify(since(Lm).map((e) => e.slice(0, 2)))})`);
+  check(S.WRITTEN_LIMIT === 100, '15: WRITTEN_LIMIT 100');
+}
 console.log(fails ? `${fails} FAILED` : 'all ok');
 process.exit(fails ? 1 : 0);
