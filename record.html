@@ -8,7 +8,7 @@
     <link rel="icon" type="image/svg+xml" href="icons/icon.svg" />
     <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png" />
     <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
-    <script src="away.js?v=229" data-open="record"></script>
+    <script src="away.js?v=230" data-open="record"></script>
     <style>
       :root { color-scheme: dark; }
       * { box-sizing: border-box; }
@@ -183,6 +183,11 @@
       .seg button[hidden] { display: none; }
       .seg button:disabled { opacity: 0.3; cursor: default; }
       .seg button[data-active="true"] { background: rgba(120,200,255,0.3); color: #fff; }
+      #playbar { flex-wrap: wrap; row-gap: 0.4rem; }
+      #reading[hidden] { display: none; }
+      #reading[data-busy="true"] button[data-reading="generous"] { animation: rd-busy 1s ease-in-out infinite alternate; }
+      @keyframes rd-busy { from { opacity: 0.35; } to { opacity: 0.9; } }
+      @media (prefers-reduced-motion: reduce) { #reading[data-busy="true"] button[data-reading="generous"] { animation: none; opacity: 0.5; } }
       footer {
         padding: 0.9rem 1.25rem calc(1.25rem + env(safe-area-inset-bottom));
         display: flex;
@@ -225,7 +230,7 @@
         <a class="nav-link" href="tools.html">Tools</a>
       </div>
       <div class="header-right mono">
-        <span id="version">v229</span>
+        <span id="version">v230</span>
         <span id="status">idle</span>
       </div>
     </header>
@@ -245,6 +250,10 @@
           <button type="button" data-mode="notes" title="On piano">Notes</button>
           <button type="button" data-mode="both" title="Voice + piano">Both</button>
         </span>
+        <span id="reading" class="seg" role="group" aria-label="Pitch reading" hidden>
+          <button type="button" data-reading="normal" title="As heard live">Normal</button>
+          <button type="button" data-reading="generous" title="Forgiving: quiet, breathy, wobbly notes kept whole">Generous</button>
+        </span>
       </section>
       <section id="transcript-wrap">
         <div class="transcript-head mono">
@@ -260,6 +269,6 @@
     <footer>
       <button id="rec" type="button">Record</button>
     </footer>
-    <script type="module" src="record.js?v=229"></script>
+    <script type="module" src="record.js?v=230"></script>
   </body>
 </html>

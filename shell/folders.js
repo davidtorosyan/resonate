@@ -3,8 +3,8 @@
 // row — another device files it the same); the folders' order — and a folder with nothing in it
 // yet — is this account's on this device: `resonate.songs.folders` = [name] (a DATA_KEY). A name
 // on a song that isn't in the list joins it at the end.
-import { setFolder } from "../library.js?v=229";
-import { spaceChanged } from "../nav.js?v=229";
+import { setFolder } from "../library.js?v=230";
+import { spaceChanged } from "../nav.js?v=230";
 
 const KEY = "resonate.songs.folders";
 const read = () => { try { const v = JSON.parse(localStorage.getItem(KEY) || "[]"); return Array.isArray(v) ? v.filter((x) => typeof x === "string" && x) : []; } catch { return []; } };
