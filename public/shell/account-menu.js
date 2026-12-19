@@ -3,11 +3,11 @@
 // on a phone, a popover under the avatar on a tablet. Sign in goes to Passport through
 // account.html (v221); sign out stays on account.html (its order: sync, warn, stop the sync,
 // leave, sign out); the password is Passport's.
-import { savedUser } from "../auth.js?v=230";
-import { activeSpace } from "../space.js?v=230";
-import { activeProfile } from "../profiles.js?v=230";
-import { SHARPS } from "../music.js?v=230";
-import { ic, esc, openOverlay, closeOverlay, overlayOpen, go } from "./chrome.js?v=230";
+import { savedUser } from "../auth.js?v=231";
+import { activeSpace } from "../space.js?v=231";
+import { activeProfile } from "../profiles.js?v=231";
+import { SHARPS } from "../music.js?v=231";
+import { ic, esc, openOverlay, closeOverlay, overlayOpen, go } from "./chrome.js?v=231";
 
 const SYNC_OFF = "resonate.sync.off"; // (sync.js OFF_KEY, as account.js: this device doesn't sync)
 const $ = (id) => document.getElementById(id);
@@ -55,7 +55,7 @@ export function mountAccount() {
       const on = sw.getAttribute("aria-checked") !== "true";
       try { on ? localStorage.removeItem(SYNC_OFF) : localStorage.setItem(SYNC_OFF, "1"); } catch {}
       sw.setAttribute("aria-checked", String(on));
-      if (on) import("../sync.js?v=230").then((m) => { if (!m.syncOff()) { m.start(); m.syncNow(); } }).catch((err) => console.warn("sync", err));
+      if (on) import("../sync.js?v=231").then((m) => { if (!m.syncOff()) { m.start(); m.syncNow(); } }).catch((err) => console.warn("sync", err));
     }
   });
 

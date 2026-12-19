@@ -2,6 +2,7 @@
 // does; Generous must keep what Normal splits or misses together — quiet, breathy, wobbly, scooped,
 // dropping out, an octave slip — without making notes out of noise or silence.
 import { pitchTrack, segmentFrames, repairOctaves, readTake, NORMAL, GENEROUS } from "../public/pitchtrack.js";
+import { renderSinger } from "../public/testsinger.js";
 let fail = 0, n = 0;
 const ok = (c, m) => { n++; if (!c) { fail++; console.log("FAIL", m); } else console.log("ok -", m); };
 const SR = 48000;
@@ -54,9 +55,23 @@ const both = (a) => [readTake(a, NORMAL), readTake(a, GENEROUS)];
   const [nm, g] = both(voice([{ midi: 65, dur: 0.8, scoop: 2, scoopS: 0.2 }]));
   ok(notes(g) === "65", `scooped F4: normal ${notes(nm)}, generous ${notes(g)}`);
 }
-{ // a 120 ms dropout inside a held note: normal two notes, generous one
-  const [nm, g] = both(voice([{ midi: 60, dur: 0.6 }, { midi: null, dur: 0.12 }, { midi: 60, dur: 0.6 }]));
-  ok(nm.segments.length === 2 && g.segments.length === 1, `a dropout: normal ${nm.segments.length} notes, generous ${g.segments.length}`);
+{ // a 120 ms dropout inside a held note — the voice still there, breathy, its pitch lost: generous one note
+  // (v231: a 120 ms silence is a gap between two words, below)
+  const [nm, g] = both(voice([{ midi: 60, dur: 0.6 }, { midi: null, dur: 0.12, noise: 0.08 }, { midi: 60, dur: 0.6 }]));
+  ok(g.segments.length === 1, `a breathy dropout: normal ${nm.segments.length} notes, generous ${g.segments.length}`);
+}
+// Short words (v231; the owner: Generous was "cutting off short words"). Each piece of voice set off
+// by a gap or a consonant is a note however short; the pitch, from that word's own frames.
+const W = (ms) => ({ midi: null, dur: ms / 1000 });
+const words = (pieces) => readTake(voice([...pieces, W(150)]), GENEROUS);
+{
+  ok(notes(words([{ midi: 60, dur: 0.12 }, W(60), { midi: 62, dur: 0.12 }, W(60), { midi: 64, dur: 0.12 }, W(60), { midi: 62, dur: 0.4 }])) === "60 62 64 62",
+    "120 ms words a step apart, 60 ms gaps: four notes");
+  ok(notes(words([{ midi: 62, dur: 0.14 }, W(50), { midi: 64, dur: 0.8 }])) === "62 64", "a short pickup word before a long note stays");
+  ok(notes(words([{ midi: 64, dur: 0.8 }, W(50), { midi: 62, dur: 0.14 }, W(80), { midi: 60, dur: 0.6 }])) === "64 62 60", "a short word a step under a long one stays");
+  ok(notes(words([60, 62, 60, 59, 60].map((m) => ({ midi: m, dur: 0.13 })))) === "60 62 60 59 60", "130 ms notes sung legato: five");
+  ok(notes(words([{ midi: 60, dur: 0.15 }, W(50), { midi: 60, dur: 0.15 }, W(50), { midi: 60, dur: 0.15 }])) === "60 60 60", "three words on one pitch, 50 ms apart: three");
+  ok(notes(words([{ midi: 60, dur: 0.1 }, W(40), { midi: 64, dur: 0.1 }, W(40), { midi: 67, dur: 0.1 }, W(40), { midi: 72, dur: 0.4 }])) === "60 64 67 72", "100 ms words leaping: four");
 }
 { // repeated notes with a clear breath (250 ms) stay two in both
   const [nm, g] = both(voice([{ midi: 60, dur: 0.5 }, { midi: null, dur: 0.25 }, { midi: 60, dur: 0.5 }]));
@@ -87,6 +102,19 @@ const both = (a) => [readTake(a, NORMAL), readTake(a, GENEROUS)];
   const fr = pitchTrack(a.data, a.sampleRate, NORMAL);
   ok(fr.length > 60 && fr.every((f) => "rms" in f && "clarity" in f), "pitchTrack gives frames with rms and clarity");
   ok(notes(readTake(a, NORMAL)) === "60 62 60", `normal reads 60 62 60: ${notes(readTake(a, NORMAL))}`);
+}
+{ // the app's test singer (consonants, breath, scoops): a quick syllabic line and Amazing Grace's
+  const line = (ln) => { let t = 0.2; return ln.map(([text, midi, d]) => { const x = { t, d, midi, text }; t += d; return x; }); };
+  const fast = line([["it's", 64, .18], ["a", 64, .18], ["beau", 67, .18], ["ti", 69, .18], ["ful", 67, .18], ["day", 64, .6], ["and", 62, .15], ["I", 64, .15], ["can", 65, .15], ["see", 67, .5]]);
+  const q = 0.667, ag = line([["A", 63, q], ["ma", 68, 2 * q], ["zing", 72, q / 2], ["grace", 72, q / 2], ["how", 70, q], ["sweet", 68, 2 * q], ["the", 72, q], ["sound", 72, q], ["that", 70, q], ["saved", 68, 2 * q]]);
+  const read = (ns, who, p) => notes(readTake({ data: renderSinger(ns, who), sampleRate: 48000, start: 0 }, p));
+  for (const who of ["perfect", "human"]) {
+    const g = read(fast, who, GENEROUS);
+    // ("it's a": one pitch, only an s between — read as one note; a known limit)
+    ok(/^64 (64 )?67 69 67 64 62 64 65 67$/.test(g), `${who}, a quick syllabic line: generous ${g} (normal ${read(fast, who, NORMAL)})`);
+    const a = read(ag, who, GENEROUS);
+    ok(a === "63 68 72 72 70 68 72 72 70 68", `${who}, Amazing Grace: generous ${a} (normal ${read(ag, who, NORMAL)})`);
+  }
 }
 console.log(`${n - fail}/${n} passed`);
 process.exit(fail ? 1 : 0);
