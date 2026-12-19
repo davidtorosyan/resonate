@@ -77,6 +77,7 @@ run tempomark 60 node tempomark.mjs             # pdfprep.js tempoMark: "= 104",
 run coachcases 60 node coachcases.mjs           # coach.js: every verdict's words; no digits, %, fail, score
 run composecases 60 node composecases.mjs       # composer.js: the notes' text → bars, ties, words, MusicXML, its text kept
 run hummelodycases 30 node hummelodycases.mjs   # hummelody.js: a hum or whistle → notes on the beat (the Score's ● Record)
+run pitchtrackcases 60 node pitchtrackcases.mjs   # pitchtrack.js: the Record page's Normal / Generous readings of a take
 run inkcases 20 node inkcases.mjs   # inkread.js: a note drawn with the Pencil → its head, length, dot (the editor's Draw)
 run practicecases 120 node practicecases.mjs    # practice.js: phrases, verdicts, the ladder, a 500-step fuzz
 run guidedverdicts 300 node guidedverdicts.mjs  # synthetic rounds through features → grades → verdicts → words

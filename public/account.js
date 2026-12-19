@@ -7,8 +7,8 @@
 // then sync.js); signing out removes the account's data from the device and brings the shelved
 // data back (leave). Passport sends people back here (?signedin=1, or ?then=<page> when another
 // page found a session this device hadn't taken up yet — nav.js) so that happens before the app.
-import { supabase, savedUser, STORAGE_KEY, PASSPORT, passportSignIn, accountUrl } from "./auth.js?v=229";
-import { ensureSpace, activeSpace, adopt, enter, leave, park } from "./space.js?v=229";
+import { supabase, savedUser, STORAGE_KEY, PASSPORT, passportSignIn, accountUrl } from "./auth.js?v=230";
+import { ensureSpace, activeSpace, adopt, enter, leave, park } from "./space.js?v=230";
 
 const ADOPT = "resonate.adopt"; // { email: null, at }: this device left for Passport to sign in or make an account
 const SYNC_OFF = "resonate.sync.off"; // (sync.js OFF_KEY: this device doesn't sync)
@@ -97,7 +97,7 @@ async function showCloud() {
 // (on only from that device; off from here too), this one renamed.
 let A = null; // assist.js, once loaded
 async function showAssist() {
-  try { A = A || await import("./assist.js?v=229"); } catch (err) { console.warn("assist", err); return; }
+  try { A = A || await import("./assist.js?v=230"); } catch (err) { console.warn("assist", err); return; }
   const { data } = await sb.from("assistant_settings").select("start_delay_s,review_after_remote").maybeSingle();
   $("delay").value = String(data?.start_delay_s ?? 4);
   if (!$("delay").value) $("delay").value = "4";
@@ -176,7 +176,7 @@ function showAdmin(on) {
   $("admin").hidden = !on;
   if (!on || adminOn) return;
   adminOn = true;
-  import("./admin.js?v=229").then((m) => m.mountAdmin({ $, sb, me: session.user }))
+  import("./admin.js?v=230").then((m) => m.mountAdmin({ $, sb, me: session.user }))
     .catch((err) => { console.warn("admin", err); adminOn = false; });
 }
 
@@ -205,7 +205,7 @@ async function settle(s) {
 }
 async function startSync() {
   try {
-    const m = await import("./sync.js?v=229");
+    const m = await import("./sync.js?v=230");
     if (!m.syncOff()) m.start();
     return m;
   } catch (err) { console.warn("sync", err); return null; }
@@ -260,7 +260,7 @@ $("signout").addEventListener("click", () => busy(async () => {
     if (text && !confirm(text)) return;
   }
   // No sync from here on (a pass under way could otherwise write into the data coming back).
-  if (m || window.resonateSync) { try { await (m || await import("./sync.js?v=229")).stop(); } catch {} }
+  if (m || window.resonateSync) { try { await (m || await import("./sync.js?v=230")).stop(); } catch {} }
   // The account's data goes before the session does: other tabs, told of the sign-out, then
   // find nothing to put away (space.js park). (Another account found active is parked.)
   // This device only — other devices stay signed in. (Offline, or when the server fails, the

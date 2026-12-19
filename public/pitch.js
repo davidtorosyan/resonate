@@ -1,5 +1,5 @@
 // Mic + YIN pitch detection: the tuner's (shell/tuner.js), Sing's, Record's and Voice's.
-import { activeProfile } from "./profiles.js?v=229";
+import { activeProfile } from "./profiles.js?v=230";
 
 export const MIN_RMS = 0.012;    // loudness gate (−38 dB) until this device's volume is calibrated
 export const GATE_DB = 6;        // a calibrated gate: this far above the room's noise, or under your quietest hold when that's higher
@@ -113,7 +113,8 @@ export function createReader(analyser, sampleRate, gate = micGate(), maxFreq = M
 }
 
 // YIN (de Cheveigné & Kawahara, 2002), bounded to the vocal range.
-export function createYin(sampleRate, size, maxFreq = MAX_FREQ) {
+// threshold: the dip a lag must reach to count (0.2 live; a forgiving offline read may relax it — pitchtrack.js)
+export function createYin(sampleRate, size, maxFreq = MAX_FREQ, threshold = 0.2) {
   const minTau = Math.max(2, Math.floor(sampleRate / maxFreq));
   const maxTau = Math.min((size >> 1) - 1, Math.floor(sampleRate / MIN_FREQ));
   const yinBuf = new Float32Array(maxTau + 1);
@@ -136,7 +137,7 @@ export function createYin(sampleRate, size, maxFreq = MAX_FREQ) {
     }
     let tau = -1;
     for (let i = minTau; i <= maxTau; i++) {
-      if (yinBuf[i] < 0.2) {
+      if (yinBuf[i] < threshold) {
         while (i + 1 <= maxTau && yinBuf[i + 1] < yinBuf[i]) i++;
         tau = i;
         break;

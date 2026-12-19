@@ -2,10 +2,11 @@
 // notes you sang, and play it back (your voice and/or the notes on piano).
 // Song-based scoring lives on the Sing page (sing.js).
 
-import { noteName as nameOf, BLACK, median, centsLabel } from "./music.js?v=229";
-import { openMic, ANALYSIS_LAG } from "./pitch.js?v=229";
-import { startCapture, playVoice } from "./capture.js?v=229";
-import { loadPiano, pianoReady, playPiano, scheduleAhead, keepAlive, ownContext, sleepAudio } from "./piano.js?v=229";
+import { noteName as nameOf, BLACK, median, centsLabel } from "./music.js?v=230";
+import { openMic, ANALYSIS_LAG } from "./pitch.js?v=230";
+import { trackPitch, repairOctaves, segmentFrames, GENEROUS } from "./pitchtrack.js?v=230";
+import { startCapture, playVoice } from "./capture.js?v=230";
+import { loadPiano, pianoReady, playPiano, scheduleAhead, keepAlive, ownContext, sleepAudio } from "./piano.js?v=230";
 
 // (In the one-page shell this page is mounted in a sheet: its own elements first — sing.html has a
 // #play and a #status too. On record.html resonateRecord isn't set: the document.)
@@ -24,6 +25,7 @@ const accBtn = $("accidentals");
 const playbarEl = $("playbar");
 const playBtn = $("play");
 const playModesEl = $("play-modes");
+const readingEl = $("reading");
 
 // --- Tunables -------------------------------------------------------------
 const SMOOTH_MS = 100;      // median window for the live pitch used to segment
@@ -36,6 +38,15 @@ const MAX_TAKE_SEC = 300;   // auto-stop (raw audio is ~11 MB/min)
 
 const ACC_KEY = "resonate.accidentals";
 const PLAYMODE_KEY = "resonate.playMode";
+const READING_KEY = "resonate.record.reading";
+
+// Two readings of a take (v230): Normal = what the take showed live; Generous = the recording read
+// again, forgiving (pitchtrack.js GENEROUS: quieter and breathier sound, octave slips folded back,
+// wobbles, scoops and short dropouts kept as one note). Flip between them after a take.
+let reading = "normal";
+try { reading = localStorage.getItem(READING_KEY) === "generous" ? "generous" : "normal"; } catch {}
+let readings = null; // { normal: { frames, segments }, generous: { frames, segments } | null (reading) }
+let readGen = 0;
 
 let useFlats = false;
 try { useFlats = localStorage.getItem(ACC_KEY) === "flat"; } catch {}
@@ -395,6 +406,8 @@ async function startRecording() {
     capture = await startCapture(mic.ac, mic.source);
     frames = [];
     segments = [];
+    readings = null;
+    readGen++;
     cur = null;
     pend = null;
     smooth = [];
@@ -452,11 +465,73 @@ async function stopRecording() {
   statusEl.textContent = "idle";
   canvas.dataset.pannable = frames.length ? "true" : "false";
   scrollT = 0;
+  readTakeAgain();
   showTakeResult();
   renderTranscript();
   transcriptEl.scrollTop = 0;
   render();
 }
+
+// After a take: keep the live reading as Normal, read the recording again as Generous (off the page's
+// thread), and show the one chosen.
+function readTakeAgain() {
+  if (!frames.length) { readings = null; updateReadingUI(); return; }
+  readings = { normal: { frames, segments }, generous: null };
+  const gen = ++readGen;
+  const done = (r) => {
+    if (gen !== readGen || !readings) return;
+    readings.generous = { frames: r.frames, segments: r.segments };
+    if (reading === "generous") showReading();
+    updateReadingUI();
+  };
+  if (voice) {
+    trackPitch(voice, { preset: GENEROUS }).then(done, (err) => {
+      console.warn("Generous reading failed; using the live frames", err);
+      done(fromFrames(readings.normal.frames));
+    });
+  } else done(fromFrames(frames)); // (no recording kept: the live frames, read generously)
+  if (reading === "generous") showReading();
+  updateReadingUI();
+}
+
+function fromFrames(fr) {
+  const fixed = repairOctaves(fr);
+  return { frames: fixed, segments: segmentFrames(fixed, GENEROUS) };
+}
+
+function showReading() {
+  const r = readings && (readings[reading] || (reading === "generous" ? null : readings.normal));
+  if (!r) return;
+  frames = r.frames;
+  segments = r.segments;
+  selected = -1;
+  hasPitch = false;
+  rangeLo = 48; rangeHi = 72;
+  for (const f of frames) if (f.midi != null) expandRange(f.midi);
+  if (playing) startPlayback(playhead);
+  showTakeResult();
+  renderTranscript();
+  render();
+}
+
+function updateReadingUI() {
+  if (!readingEl) return;
+  readingEl.hidden = recording || !readings;
+  for (const b of readingEl.querySelectorAll("button")) {
+    b.dataset.active = b.dataset.reading === reading ? "true" : "false";
+    b.setAttribute("aria-pressed", b.dataset.active);
+  }
+  readingEl.dataset.busy = readings && !readings.generous ? "true" : "false";
+}
+
+readingEl?.addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-reading]");
+  if (!b || recording) return;
+  reading = b.dataset.reading;
+  try { localStorage.setItem(READING_KEY, reading); } catch {}
+  showReading();
+  updateReadingUI();
+});
 
 // ---------------------------------------------------------------------------
 // Playback: voice = the recording; notes = a piano note per detected note;
@@ -566,7 +641,8 @@ function showPlayingNote() {
 }
 
 function updatePlayUI() {
-  playbarEl.hidden = recording || (!voice && !segments.length);
+  playbarEl.hidden = recording || (!voice && !segments.length && !readings);
+  updateReadingUI();
   playBtn.textContent = playing ? "■ Stop" : "▶ Play";
   playBtn.dataset.playing = playing ? "true" : "false";
   const mode = effectiveMode();
@@ -688,4 +764,4 @@ window.resonateRecord = Object.assign(window.resonateRecord || {}, {
 });
 
 // Debug hook for automated tests / poking around in devtools.
-window.resonateDebug = () => ({ voice, segments, frames, duration, playing, playhead, cursorT });
+window.resonateDebug = () => ({ voice, segments, frames, duration, playing, playhead, cursorT, reading, readings });
